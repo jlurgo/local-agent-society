@@ -5,6 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="las-archived" content="{{archived}}">
+<meta name="las-agent" content="{{name}}">
 <title>{{title}}</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&display=swap">
@@ -132,9 +133,9 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 
 /* ── the page's mic: hold to talk, release to send (only when served by the backend) ── */
 .talk { position: fixed; right: 20px; bottom: 20px; z-index: 10; display: flex; align-items: center; gap: 12px; flex-direction: row-reverse; pointer-events: none; }
-.talk button.mic { pointer-events: auto; width: 64px; height: 64px; border-radius: 50%; padding: 0; display: grid; place-items: center; background: var(--agent); color: var(--on-agent);
+.talk :is(button, a).mic { pointer-events: auto; text-decoration: none; width: 64px; height: 64px; border-radius: 50%; padding: 0; display: grid; place-items: center; background: var(--agent); color: var(--on-agent);
   box-shadow: 0 0 0 3px var(--sheet), 0 6px 18px oklch(from var(--agent) .2 .05 h / .35); touch-action: none; -webkit-user-select: none; user-select: none; position: relative; }
-.talk button.mic svg { width: 28px; height: 28px; fill: currentColor; }
+.talk :is(button, a).mic svg { width: 28px; height: 28px; fill: currentColor; }
 .talk button.mic::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--accent); opacity: 0; transform: scale(calc(1 + var(--level, 0) * .5)); transition: transform .08s linear; }
 .talk[data-state=rec] button.mic { background: var(--bad); color: #fff; }
 .talk[data-state=rec] button.mic::after { opacity: .9; border-color: var(--bad); }
@@ -297,6 +298,16 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   // backend keeps it in ~/.las/audio and the agent gets the words, like a widget dictation.
   const served = /^https?:$/.test(location.protocol) && !location.pathname.startsWith('/device/');
   const pageAgent = decodeURIComponent((location.pathname.match(/\/agents\/([^/]+)\/page/) || [])[1] || '');
+  // Opened as a file, the browser gives no mic: the same button takes you to the served page, which has one.
+  const named = $('meta[name=las-agent]')?.content;
+  if (location.protocol === 'file:' && named && !archive) {
+    const talk = document.body.appendChild(make('div', { className: 'talk' }));
+    const go = talk.appendChild(make('a', { className: 'mic', href: `http://localhost:8700/agents/${encodeURIComponent(named)}/page/${location.hash}`,
+      title: es ? 'Abrir con micrófono (este archivo no puede usarlo)' : 'Open with the microphone (this file cannot use it)' }));
+    go.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59a6 6 0 0 0 5-5.91Z"/></svg>';
+    go.setAttribute('aria-label', go.title);
+    talk.appendChild(make('p', { className: 'say', textContent: es ? 'Tocá para abrir con micrófono' : 'Tap to open with the mic' }));
+  }
   if (served && pageAgent && !archive && navigator.mediaDevices?.getUserMedia) {
     const talk = document.body.appendChild(make('div', { className: 'talk' }));
     const mic = talk.appendChild(make('button', { className: 'mic', type: 'button', title: es ? `Mantené apretado para hablarle a ${pageAgent}` : `Hold to talk to ${pageAgent}` }));
