@@ -431,3 +431,29 @@ def share_cmd(card_id, to, out):
                 else f"[{me}] Sharing the card “{title}” with you: {target} — open it in a browser.")
         api.post("/agents/send", {"to": to, "message": text, "source": "agent", "from_agent": me})
         click.echo(f"Sent to {to}.")
+
+
+PINS = Path("communication-files") / "pins.json"
+
+
+def set_pin(folder: Path, card_id: str, pinned: bool = True) -> list[str]:
+    """Pin (or unpin) a card: pinned cards lead the page, last pinned first. Same file the page's 📌 writes."""
+    f = folder / PINS
+    try:
+        pins = [p for p in json.loads(f.read_text(encoding="utf-8")) if isinstance(p, str)]
+    except (OSError, ValueError, TypeError):
+        pins = []
+    pins = [p for p in pins if p != card_id] + ([card_id] if pinned else [])
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(pins) + "\n", encoding="utf-8")
+    return pins
+
+
+@page.command("pin")
+@click.argument("card_id")
+@click.option("--off", is_flag=True, help="Unpin it: back to its own place.")
+def pin_cmd(card_id, off):
+    """Keep a card first on the page (the 📌 on its header), on every screen showing it."""
+    folder, _config = _agent()
+    pins = set_pin(folder, card_id, not off)
+    click.echo("pinned: " + (", ".join(pins) if pins else "(none)"))

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from pathlib import Path
 
 # A tag starts with a letter (so "#12" — an issue or PR number — is not a
 # topic), then letters, digits, '-' or '_'; unicode letters count ("#diseño").
@@ -43,3 +44,19 @@ def majority_locale(locales: list[str | None], default: str = "en-US") -> str:
         return default
     counts = Counter(seen)
     return max(seen, key=lambda loc: (counts[loc], -seen.index(loc)))
+
+
+# LAS's own language (the general page, its labels): set with `las lang`, else the voices decide.
+SETTINGS_FILE = Path.home() / ".las" / "settings.json"
+
+
+def las_locale(agent_locales: list[str | None], settings_file: Path | None = None) -> str:
+    """`las lang es|en` wins; on `auto` (the default) the language most agents' voices speak."""
+    import json
+    try:
+        chosen = json.loads((settings_file or SETTINGS_FILE).read_text(encoding="utf-8")).get("locale")
+    except (OSError, ValueError):
+        chosen = None
+    if isinstance(chosen, str) and chosen and chosen != "auto":
+        return chosen
+    return majority_locale(agent_locales)

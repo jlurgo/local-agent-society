@@ -51,7 +51,7 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(_threading, "Thread", _NoStartThread)
     import backend.main as main
     monkeypatch.undo()
-    for attr, file in (("REGISTRY_FILE", "registry.json"), ("SESSIONS_FILE", "sessions.json"), ("INACTIVE_FILE", "inactive.json"), ("PINNED_FILE", "pinned.json"),
+    for attr, file in (("REGISTRY_FILE", "registry.json"), ("SESSIONS_FILE", "sessions.json"), ("INACTIVE_FILE", "inactive.json"),
                        ("PORTS_FILE", "ports.json"), ("ARCHIVED_AGENTS_FILE", "archived-agents.json")):
         monkeypatch.setattr(main, attr, tmp_path / file)
     monkeypatch.setattr(main, "_vortexia_publish", lambda *a, **k: True)
@@ -189,18 +189,6 @@ def test_an_exact_prefix_matches_only_the_root_and_its_anchors():
     assert 'u starts with "https://las.x/"' + ")" not in s
 
 
-def test_a_pinned_card_is_kept_for_every_screen(app):
-    _main, client, _session = app
-    assert client.get("/society/state").json()["pinned"] == []
-    res = client.post("/society/pin", json={"agent": "Relay"})
-    assert res.status_code == 200 and res.json()["pinned"] == ["Relay"]
-    assert client.get("/device/society/state").json()["pinned"] == ["Relay"]   # the phone sees the same pin
-    assert client.post("/society/pin", json={"agent": "Nobody"}).status_code == 404
-    assert client.post("/society/pin", json={"agent": "Relay"}, headers={"Origin": "https://evil.example"}).status_code == 403
-    client.post("/society/pin", json={"agent": "Relay", "pinned": False})
-    assert client.get("/society/state").json()["pinned"] == []
-
-
 # ── las open ──
 
 def test_las_open_opens_the_general_page_or_an_agents_once(monkeypatch):
@@ -216,3 +204,16 @@ def test_las_open_opens_the_general_page_or_an_agents_once(monkeypatch):
     CliRunner().invoke(mod.open_page, ["team-knowledge"])   # no page yet: the general page, zoomed into it
     assert opened[-1][0] == "https://las.x/#/Team%20Knowledge"
     assert CliRunner().invoke(mod.open_page, ["nobody"]).exit_code != 0
+
+
+def test_las_speaks_its_set_language_else_the_voices(tmp_path):
+    from cli.society import las_locale
+    f = tmp_path / "settings.json"
+    assert las_locale(["es-MX", "es-MX", "en-US"], f) == "es-MX"          # nothing set: the voices decide
+    f.write_text('{"locale": "en-US"}'); assert las_locale(["es-MX", "es-MX"], f) == "en-US"
+    f.write_text('{"locale": "auto"}'); assert las_locale(["es-MX"], f) == "es-MX"
+
+
+def test_the_app_name_is_never_translated():
+    text = (Path(__file__).parent.parent / "cli" / "society_template.html").read_text(encoding="utf-8")
+    assert "Sociedad" not in text and "sociedad" not in text

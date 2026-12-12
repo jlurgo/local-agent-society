@@ -185,3 +185,11 @@ def test_an_open_page_tab_is_reused_not_duplicated(monkeypatch):
     assert "NEW TAB" not in calls and "file:///x/communication.html" in calls[0] and "http://localhost:8700/agents/Robo/page/" in calls[0]
     script = browser._script("Google Chrome", "http://a/#x", ["http://a/"])
     assert 'if application "Google Chrome" is running' in script and "active tab index" in script
+
+
+def test_a_pinned_card_is_kept_beside_the_page(tmp_path):
+    from cli.commands.page import set_pin
+    assert set_pin(tmp_path, "a") == ["a"]
+    assert set_pin(tmp_path, "b") == ["a", "b"]
+    assert set_pin(tmp_path, "a", False) == ["b"]
+    assert (tmp_path / "communication-files" / "pins.json").read_text().strip() == '["b"]'

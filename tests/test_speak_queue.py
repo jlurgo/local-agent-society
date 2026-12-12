@@ -469,3 +469,16 @@ def test_short_addresses_lead_to_the_society_and_to_an_agent(app_module, client,
     assert client.get("/nobody", follow_redirects=False).status_code == 404
     assert client.get("/front").json()["url"].startswith("http://las.localhost")
     assert re.fullmatch(app_module.LOCAL_ORIGIN, "http://las.localhost:8700") and not re.fullmatch(app_module.LOCAL_ORIGIN, "http://evil.com")
+
+
+def test_page_cards_can_be_pinned_for_every_screen(app_module, client, tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "REGISTRY_FILE", tmp_path / "registry.json")
+    (tmp_path / "registry.json").write_text(json.dumps({"dev-LAS": {"path": str(tmp_path)}}))
+    assert client.get("/agents/dev-LAS/pins").json() == {"pins": []}
+    assert client.post("/agents/dev-LAS/pins", json={"card": "front-door"}).json()["pins"] == ["front-door"]
+    assert client.get("/device/agents/dev-LAS/pins").json() == {"pins": ["front-door"]}
+    assert client.get("/dev-las/communication-files/pins.json").status_code == 200   # served beside the page
+    assert client.post("/agents/dev-LAS/pins", json={"card": "../x"}).status_code == 422
+    assert client.post("/agents/dev-LAS/pins", json={"card": "a"}, headers={"Origin": "https://evil.example"}).status_code == 403
+    client.post("/agents/dev-LAS/pins", json={"card": "front-door", "pinned": False})
+    assert client.get("/agents/dev-LAS/pins").json() == {"pins": []}

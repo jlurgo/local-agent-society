@@ -1863,38 +1863,10 @@ def _speaking_now() -> list[str]:
                        if p.get("granted") and p["playing"].is_set() and not p["done"].is_set()})
 
 
-# Pinned cards: the agents the human keeps at the top of the society, on every screen (Mac and phone alike).
-PINNED_FILE = DATA_DIR / "society-pinned.json"
-_pinned_lock = threading.Lock()
-
-
-class PinRequest(BaseModel):
-    agent: str
-    pinned: bool = True
-
-
-@app.post("/society/pin")
-@app.post("/device/society/pin")
-def society_pin(body: PinRequest, request: Request):
-    """Pin (or unpin) an agent's card: it moves to the top band of the society view."""
-    origin = request.headers.get("origin")
-    if origin and not request.url.path.startswith("/device/") and not re.fullmatch(LOCAL_ORIGIN, origin):
-        raise HTTPException(403, "only the society page can pin")
-    with _registry_lock:
-        if body.agent not in load_json(REGISTRY_FILE, {}):
-            raise HTTPException(404, f"no agent {body.agent!r}")
-    with _pinned_lock:
-        pinned = [n for n in load_json(PINNED_FILE, []) if n != body.agent]
-        if body.pinned:
-            pinned.append(body.agent)
-        save_json(PINNED_FILE, pinned)
-    return {"ok": True, "pinned": pinned}
-
-
 def _society_state_body() -> dict:
     from cli.commands.page import on_color
     from cli.hierarchy import parent_of
-    from cli.society import majority_locale, topics_of
+    from cli.society import las_locale, topics_of
     with _registry_lock:
         registry = load_json(REGISTRY_FILE, {})
     with _inactive_lock:
@@ -1930,11 +1902,9 @@ def _society_state_body() -> dict:
             "has_page": bool(folder) and (Path(folder) / "communication.html").is_file(),
             "speaking": name in speaking,
         })
-    with _pinned_lock:
-        pinned = [n for n in load_json(PINNED_FILE, []) if n in live]
     return {"env": os.environ.get("VORTEXIA_ENV_NAME") or None,
-            "locale": majority_locale([a["locale"] for a in agents]),
-            "agents": agents, "topics": topics_of(titles), "pinned": pinned}
+            "locale": las_locale([a["locale"] for a in agents]),
+            "agents": agents, "topics": topics_of(titles)}
 
 
 @app.get("/society/state")
@@ -1965,10 +1935,10 @@ def society_page_root(request: Request):
 
 @app.get("/device/society/", response_class=HTMLResponse)
 def society_page():
-    """The society view. Its language is the one most agents here speak."""
-    from cli.society import majority_locale
+    """The general LAS page. Its language: `las lang`, else the one most agents' voices speak."""
+    from cli.society import las_locale
     registry = load_json(REGISTRY_FILE, {})
-    lang = majority_locale([_agent_config(n, registry).get("locale") for n in registry])
+    lang = las_locale([_agent_config(n, registry).get("locale") for n in registry])
     page = SOCIETY_TEMPLATE.read_text(encoding="utf-8").replace("{{lang}}", lang)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
@@ -2187,6 +2157,50 @@ def _agent_folder(name: str) -> Path:
     if not path:
         raise HTTPException(404, f"no agent named {name}")
     return Path(path)
+
+
+# Pinned cards of an agent's page: their ids, in pin order, beside the page (communication-files/pins.json),
+# so every screen showing the page — the Mac's browser, the phone — keeps the same ones on top.
+PINS_FILE = "pins.json"
+_pins_lock = threading.Lock()
+
+
+def _pins_path(name: str) -> Path:
+    return _agent_folder(name) / PAGE_DIR / PINS_FILE
+
+
+def _read_pins(name: str) -> list[str]:
+    pins = load_json(_pins_path(name), [])
+    return [p for p in pins if isinstance(p, str)] if isinstance(pins, list) else []
+
+
+class PinRequest(BaseModel):
+    card: str
+    pinned: bool = True
+
+
+@app.get("/agents/{name}/pins")
+@app.get("/device/agents/{name}/pins")
+def page_pins(name: str):
+    """The cards pinned to the top of NAME's page."""
+    return {"pins": _read_pins(name)}
+
+
+@app.post("/agents/{name}/pins")
+@app.post("/device/agents/{name}/pins")
+def page_pin(name: str, body: PinRequest, request: Request):
+    """Pin (or unpin) one card of NAME's page: a pinned card stays first on the page."""
+    origin = request.headers.get("origin")
+    if origin and not request.url.path.startswith("/device/") and not re.fullmatch(LOCAL_ORIGIN, origin):
+        raise HTTPException(403, "only the agent's own page can pin")
+    if not re.fullmatch(r"[A-Za-z0-9][\w.-]{0,80}", body.card):
+        raise HTTPException(422, "not a card id")
+    with _pins_lock:
+        pins = [p for p in _read_pins(name) if p != body.card] + ([body.card] if body.pinned else [])
+        path = _pins_path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        save_json(path, pins)
+    return {"ok": True, "pins": pins}
 
 
 def _page_file(name: str, rel: str) -> Path:

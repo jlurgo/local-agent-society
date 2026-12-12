@@ -113,6 +113,15 @@ button.copy:hover, button.copy:focus-visible, button.copy.done { opacity: 1; col
 button.copy:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 button.copy.done { color: var(--ok) !important; }
 .card > header > button.copy { top: 12px; right: 12px; color: var(--on-agent) !important; background: transparent !important; opacity: .7; }
+/* pin one card: it stays first on the page, on every screen (communication-files/pins.json, kept by the backend) */
+.card > header > button.pin { all: unset; box-sizing: border-box; position: absolute; top: 12px; right: 84px; z-index: 2; width: 30px; height: 30px; display: grid; place-items: center;
+  cursor: pointer; border-radius: 6px; color: var(--on-agent); opacity: .7; }
+.card > header > button.pin:is(:hover, :focus-visible), .card > header > button.pin[aria-pressed=true] { opacity: 1; }
+.card > header > button.pin:focus-visible { outline: 3px solid var(--on-agent); }
+.card > header > button.pin svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; transform: rotate(35deg); transition: transform .15s; }
+.card > header > button.pin[aria-pressed=true] svg { fill: currentColor; transform: none; }
+.card.pinned > header { box-shadow: inset 0 6px 0 var(--on-agent); }
+.contents li.pinned a span::before { content: "📌 "; }
 /* share one card: beside its copy button, a small menu that grows down from it */
 .card > header > button.share { all: unset; box-sizing: border-box; position: absolute; top: 12px; right: 48px; z-index: 2; width: 30px; height: 30px; display: grid; place-items: center;
   cursor: pointer; border-radius: 6px; color: var(--on-agent); opacity: .7; }
@@ -330,6 +339,38 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } });
   }
   const pageAgentName = /^https?:$/.test(location.protocol) ? ($('meta[name=las-agent]')?.content || '') : '';
+  // Pins: the backend keeps them (/agents/<name>/pins), so the Mac's tab and the phone show the same cards on top.
+  const pinBase = (location.pathname.startsWith('/device/') ? '/device' : '') + `/agents/${encodeURIComponent(pageAgentName)}/pins`;
+  let pins = [];
+  const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>';
+  const applyPins = () => {
+    const main = $('main.cards'); if (!main) return;
+    const order = [...pins].reverse().map(id => cards.find(c => c.id === id)).filter(Boolean);
+    for (const c of cards) {
+      const on = pins.includes(c.id), b = $(':scope > header > button.pin', c);
+      c.classList.toggle('pinned', on);
+      if (b) { b.setAttribute('aria-pressed', String(on)); b.title = on ? (es ? 'Soltar: vuelve a su lugar' : 'Unpin: back to its place') : (es ? 'Fijar arriba' : 'Pin to the top'); b.setAttribute('aria-label', b.title); }
+    }
+    // Unpinned cards go back to their own order (newest first, as written); pinned ones lead, last pinned first.
+    const rest = cards.filter(c => !pins.includes(c.id)), lead = order;
+    [...lead, ...rest].forEach(c => main.appendChild(c));
+    const ol = $('.contents ol');
+    if (ol) {
+      const items = new Map([...ol.children].map(li => [$('a', li)?.getAttribute('href')?.slice(1), li]));
+      [...lead, ...rest].forEach(c => { const li = items.get(c.id); if (li) { li.classList.toggle('pinned', pins.includes(c.id)); ol.appendChild(li); } });
+    }
+  };
+  function pinButton(c, h) {
+    const b = h.appendChild(make('button', { className: 'pin', type: 'button', innerHTML: PIN }));
+    b.addEventListener('click', async e => {
+      e.preventDefault(); e.stopPropagation();
+      const on = !pins.includes(c.id);
+      pins = [...pins.filter(id => id !== c.id), ...(on ? [c.id] : [])];
+      applyPins();
+      try { const r = await fetch(pinBase, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ card: c.id, pinned: on }) }); if (r.ok) { pins = (await r.json()).pins; applyPins(); } } catch {}
+    });
+  }
+  if (!archive && pageAgentName) fetch(pinBase, { cache: 'no-store' }).then(r => r.ok ? r.json() : { pins: [] }).then(d => { pins = d.pins || []; applyPins(); }).catch(() => {});
   for (const c of cards) {
     const title = $('h2', c)?.textContent.trim() || c.id, ref = `[${agentName} — ${title}]\n`;
     const h = $(':scope > header', c), body = $(':scope > .body', c);
@@ -338,6 +379,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
       return ref + [lead && read(lead), ...(body ? [...body.children].filter(b => !b.matches('script, style, [hidden]')).map(text) : [])].filter(Boolean).join('\n\n');
     }));
     if (h && !single && !c.hasAttribute('data-noshare')) shareButton(c, h, title);
+    if (h && !archive && pageAgentName) pinButton(c, h);
     if (!body) continue;
     for (const t of body.querySelectorAll('table')) {
       if (t.closest('[data-nocopy]')) continue;
