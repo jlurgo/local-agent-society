@@ -668,6 +668,22 @@ svg.talkwire circle { fill: var(--accent); }
     if (current && !byName.has(current)) { history.replaceState({}, '', urlOf(null)); return show(null, false); }
     if (current) renderAgent(current); else renderSociety();
   };
+  // One live tab: a newer copy takes over (see the agent page); the older one closes or steps aside.
+  if ('BroadcastChannel' in window && window.top === window) {
+    const bc = new BroadcastChannel('las-tab:' + location.pathname), born = Date.now();
+    bc.postMessage({ hello: born });
+    bc.onmessage = ({ data }) => {
+      if (!data || !(data.hello > born)) return;
+      bc.close();
+      if (history.length <= 1) window.close();
+      const veil = document.body.appendChild(document.createElement('div'));
+      veil.style.cssText = 'position:fixed;inset:0;z-index:99;display:grid;place-content:center;gap:18px;text-align:center;background:var(--paper,Canvas);color:var(--ink,CanvasText);font:700 28px/1.2 var(--display,system-ui)';
+      veil.innerHTML = `<p>${es ? 'La sociedad está abierta en otra pestaña.' : 'The society is open in another tab.'}</p>`;
+      const b = veil.appendChild(document.createElement('button'));
+      b.textContent = es ? 'Usar esta pestaña' : 'Use this tab'; b.onclick = () => location.reload();
+      b.style.cssText = 'justify-self:center;font:700 17px/1 inherit;padding:12px 18px';
+    };
+  }
   (async () => {
     await load();
     const n = hashName();

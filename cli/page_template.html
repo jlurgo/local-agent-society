@@ -147,6 +147,9 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 @media (max-width: 800px) { body { font-size: 18px; } .cover { min-height: 72svh; } }
 @media (max-width: 520px) { body { font-size: 17px; } .cover { min-height: 60svh; } .cover-text .deck { font-size: 24px; } .goals { font-size: 16px; } .contents li a { font-size: 18px; } }
 
+.veil { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; gap: 18px; text-align: center; background: oklch(from var(--agent) l c h / .94); color: var(--on-agent); font: 700 clamp(22px, 3vw, 34px)/1.2 var(--display); }
+.veil button { justify-self: center; background: var(--on-agent); color: var(--agent); font: 700 17px/1 var(--display); }
+
 /* ── the page's mic: hold to talk, release to send (only when served by the backend) ── */
 .talk { position: fixed; right: 20px; bottom: 20px; z-index: 10; display: flex; align-items: center; gap: 12px; flex-direction: row-reverse; pointer-events: none; }
 .talk :is(button, a).mic { pointer-events: auto; text-decoration: none; width: 64px; height: 64px; border-radius: 50%; padding: 0; display: grid; place-items: center; background: var(--agent); color: var(--on-agent);
@@ -290,7 +293,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     const url = `/agents/${encodeURIComponent(pageAgentName)}/share/${encodeURIComponent(c.id)}`;
     const file = async () => new File([await (await fetch(url)).blob()], `${pageAgentName}-${c.id}.html`, { type: 'text/html' });
     if (!servedPage) {
-      menu.append(make('a', { href: `http://localhost:8700/agents/${encodeURIComponent($('meta[name=las-agent]')?.content || '')}/page/#${c.id}`,
+      menu.append(make('a', { href: `http://las.localhost:8700/agents/${encodeURIComponent($('meta[name=las-agent]')?.content || '')}/page/#${c.id}`,
         textContent: es ? 'Abrir la página servida para compartir' : 'Open the served page to share' }));
     } else {
       menu.append(make('a', { href: url + '?download=1', download: `${pageAgentName}-${c.id}.html`, textContent: es ? 'Descargar la tarjeta (.html)' : 'Download the card (.html)' }));
@@ -372,7 +375,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   const named = $('meta[name=las-agent]')?.content;
   if (location.protocol === 'file:' && named && !archive) {
     const talk = document.body.appendChild(make('div', { className: 'talk' }));
-    const go = talk.appendChild(make('a', { className: 'mic', href: `http://localhost:8700/agents/${encodeURIComponent(named)}/page/${location.hash}`,
+    const go = talk.appendChild(make('a', { className: 'mic', href: `http://las.localhost:8700/agents/${encodeURIComponent(named)}/page/${location.hash}`,
       title: es ? 'Abrir con micrófono (este archivo no puede usarlo)' : 'Open with the microphone (this file cannot use it)' }));
     go.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59a6 6 0 0 0 5-5.91Z"/></svg>';
     go.setAttribute('aria-label', go.title);
@@ -452,6 +455,21 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     });
     mic.addEventListener('pointercancel', () => stop(false));
     addEventListener('keydown', e => { if (e.key === 'Escape' && rec) { stop(false); tell(es ? 'Cancelado.' : 'Cancelled.', 2000); } });
+  }
+
+  // One live tab per page: a newer copy (opened by `las page` where the browser can't be asked for its tabs)
+  // takes over, and this older one closes itself if it can, or steps aside with a way back.
+  if ('BroadcastChannel' in window && !single && window.top === window) {   // an iframe (the society view's zoom) is not a tab
+    const bc = new BroadcastChannel('las-tab:' + location.pathname), born = Date.now();
+    bc.postMessage({ hello: born });
+    bc.onmessage = ({ data }) => {
+      if (!data || !(data.hello > born)) return;
+      bc.close();
+      if (history.length <= 1) window.close();
+      const veil = document.body.appendChild(make('div', { className: 'veil' }));
+      veil.append(make('p', { textContent: es ? 'Esta página está abierta en otra pestaña.' : 'This page is open in another tab.' }),
+        make('button', { type: 'button', textContent: es ? 'Usar esta pestaña' : 'Use this tab', onclick: () => location.reload() }));
+    };
   }
 
   // `las page done` rewrites communication-files/stamp.js. An open tab offers the news; nothing moves until you click.

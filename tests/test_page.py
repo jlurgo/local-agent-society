@@ -174,3 +174,14 @@ def test_one_card_exports_as_a_standalone_page_with_its_images_inside(tmp_path):
     title, out = pg.export_card(folder, "uno")
     assert title == "Uno" and 'data-kind="card"' in out and "data:image/png;base64," in out
     assert "communication-files/dot.png" not in out and "<title>Uno — Robo</title>" in out
+
+
+def test_an_open_page_tab_is_reused_not_duplicated(monkeypatch):
+    from cli import browser
+    calls = []
+    monkeypatch.setattr(browser, "focus_existing", lambda url, match: calls.append(match) or True)
+    monkeypatch.setattr(browser.webbrowser, "open", lambda url: calls.append("NEW TAB"))
+    assert browser.open_once("http://las.localhost:8700/agents/Robo/page/", browser.prefixes("/agents/Robo/page/", "file:///x/communication.html")) == "focused"
+    assert "NEW TAB" not in calls and "file:///x/communication.html" in calls[0] and "http://localhost:8700/agents/Robo/page/" in calls[0]
+    script = browser._script("Google Chrome", "http://a/#x", ["http://a/"])
+    assert 'if application "Google Chrome" is running' in script and "active tab index" in script

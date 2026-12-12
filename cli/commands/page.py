@@ -185,7 +185,9 @@ def _where(path: Path, card: dict) -> str:
     return f"{path}:{card['start']}-{card['end']}"
 
 
-BACKEND = "http://localhost:8700"
+from cli import browser
+
+BACKEND = browser.FRONT
 
 
 def page_url(folder: Path, card_id: str = "") -> str:
@@ -199,7 +201,8 @@ def page_url(folder: Path, card_id: str = "") -> str:
     if name:
         url = f"{BACKEND}/agents/{urllib.parse.quote(name)}/page/"
         try:
-            with urllib.request.urlopen(url, timeout=1.5) as res:
+            # asked at 127.0.0.1 (every OS resolves it); shown as las.localhost (every browser does)
+            with urllib.request.urlopen(url.replace(BACKEND, "http://127.0.0.1:8700"), timeout=1.5) as res:
                 if res.status == 200:
                     return url + anchor
         except Exception:
@@ -208,7 +211,14 @@ def page_url(folder: Path, card_id: str = "") -> str:
 
 
 def _open(path: Path, card_id: str = "") -> None:
-    webbrowser.open(page_url(path.parent, card_id))
+    """One tab per page: an open one is brought forward (and moved to the card), never a second one."""
+    import urllib.parse
+    url = page_url(path.parent, card_id)
+    config = agent_config_path(path.parent)
+    name = json.loads(config.read_text(encoding="utf-8")).get("name") if config else ""
+    match = browser.prefixes(f"/agents/{urllib.parse.quote(name)}/page/" if name else "/-none-/", (path.parent / PAGE).as_uri())
+    if browser.open_once(url, match) == "focused":
+        click.echo("(the page was already open — brought it forward)")
 
 
 @click.group("page", invoke_without_command=True)

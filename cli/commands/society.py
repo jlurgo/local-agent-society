@@ -11,7 +11,9 @@ from urllib.parse import quote
 
 import click
 
-SOCIETY_URL = "http://localhost:8700/society/"
+from cli import browser
+
+SOCIETY_URL = browser.FRONT + "/society/"
 
 
 def society_url(agent: str | None = None) -> str:
@@ -28,5 +30,5 @@ def society(agent, print_only):
     if print_only:
         click.echo(url)
         return
-    webbrowser.open(url)
-    click.echo(url)
+    how = browser.open_once(url, browser.prefixes("/society/"))
+    click.echo(f"{url}  ({'tab reused' if how == 'focused' else 'opened'})")

@@ -15,6 +15,7 @@ could, so N agents reporting in the same second produced N overlapping
 voices (four clips synthesized within 2s in session/widget.log).
 """
 import json
+import re
 import sys
 import threading
 import time
@@ -454,3 +455,13 @@ def test_voice_from_the_page_is_kept_and_queued_only_from_this_machine(app_modul
     assert ok.status_code == 200 and ok.json()["audio"]["path"] == "/x.wav" and calls == [("Robo", 8, "audio/wav")]
     assert client.post("/agents/Robo/voice", content=b"x", headers={"content-type": "audio/wav", "origin": "https://evil.example"}).status_code == 403
     assert client.post("/agents/Robo/voice", content=b"x", headers={"content-type": "text/plain"}).status_code == 415
+
+
+def test_short_addresses_lead_to_the_society_and_to_an_agent(app_module, client, tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "REGISTRY_FILE", tmp_path / "registry.json")
+    (tmp_path / "registry.json").write_text(json.dumps({"dev-LAS": {"path": str(tmp_path)}}))
+    assert client.get("/", follow_redirects=False).headers["location"] == "/society/"
+    assert client.get("/dev-las", follow_redirects=False).headers["location"] == "/agents/dev-LAS/page/"
+    assert client.get("/nobody", follow_redirects=False).status_code == 404
+    assert client.get("/front").json()["url"].startswith("http://las.localhost")
+    assert re.fullmatch(app_module.LOCAL_ORIGIN, "http://las.localhost:8700") and not re.fullmatch(app_module.LOCAL_ORIGIN, "http://evil.com")

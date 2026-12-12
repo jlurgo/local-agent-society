@@ -10,6 +10,7 @@ from typing import Optional
 import hashlib
 import json
 import os
+import urllib.parse
 import re
 import shlex
 import subprocess
@@ -39,6 +40,9 @@ from cli import audio_store
 from cli.terminal import hangup_tty, ring_bell, session_title_text, set_terminal_title, tty_of_pid
 
 app = FastAPI(title="Local Agent Society", version="1.0.0")
+
+# A page served by this backend, under any loopback name (las.localhost: backend/front_door.py).
+LOCAL_ORIGIN = r"https?://((?:[a-z0-9-]+\.)*localhost|127\.0\.0\.1|\[::1\])(:\d+)?"
 
 DATA_DIR = Path(__file__).parent / "data"
 DATA_DIR.mkdir(exist_ok=True)
@@ -2185,7 +2189,7 @@ async def agent_voice(name: str, request: Request):
     this agent as a mic dictation, with the recording's path."""
     _agent_folder(name)
     origin = request.headers.get("origin")
-    if origin and not re.fullmatch(r"https?://(localhost|127\.0\.0\.1)(:\d+)?", origin):
+    if origin and not re.fullmatch(LOCAL_ORIGIN, origin):
         raise HTTPException(403, "only the agent's own page can send voice")
     mime = (request.headers.get("content-type") or "").split(";")[0].strip()
     if not mime.startswith("audio/"):
@@ -2228,7 +2232,7 @@ def share_card_to(name: str, card_id: str, body: ShareRequest, request: Request)
     from cli.commands import page as page_cmd
     import click as _click
     origin = request.headers.get("origin")
-    if origin and not re.fullmatch(r"https?://(localhost|127\.0\.0\.1)(:\d+)?", origin):
+    if origin and not re.fullmatch(LOCAL_ORIGIN, origin):
         raise HTTPException(403, "only the agent's own page can share")
     folder = _agent_folder(name)
     try:
@@ -3403,3 +3407,62 @@ def widget(name: str):
   <div class="name">{name}</div>
 </body>
 </html>"""
+
+
+# ── The front door and short addresses ───────────────────────────────────────
+# http://las.localhost → the society; http://las.localhost/dev-las → that agent's page.
+# Port 80 is opened only by the launchd backend (LAS_FRONT_DOOR=1 in serve.sh), never by tests.
+import front_door as _front_door
+
+_front_open = False
+
+
+def _open_front_door() -> None:
+    global _front_open
+    with _ports_lock:
+        ports = load_json(PORTS_FILE, {})
+        holder = ports.get(str(_front_door.FRONT_PORT))
+        if holder and holder.get("app") != _front_door.APP:
+            print(f"[front-door] port {_front_door.FRONT_PORT} belongs to {holder.get('app')} — using :8700", flush=True)
+            return
+    bound = _front_door.open_door(int(os.getenv("LAS_BACKEND_PORT") or 8700))
+    if not bound:
+        print(f"[front-door] port {_front_door.FRONT_PORT} unavailable — using http://{_front_door.HOST}:8700", flush=True)
+        return
+    _front_open = True
+    with _ports_lock:
+        ports = load_json(PORTS_FILE, {})
+        ports[str(_front_door.FRONT_PORT)] = {"app": _front_door.APP, "local_agent": "LAS", "path": str(Path(__file__).resolve().parent),
+                                             "claimed_at": datetime.now().isoformat()}
+        save_json(PORTS_FILE, ports)
+    print(f"[front-door] http://{_front_door.HOST} → :8700 ({', '.join(bound)})", flush=True)
+
+
+if os.getenv("LAS_FRONT_DOOR") == "1":
+    _open_front_door()
+
+
+@app.get("/front")
+def front_info():
+    """The address to show a human: http://las.localhost, or with :8700 when port 80 isn't ours."""
+    return {"url": _front_door.base_url(_front_open), "front_door": _front_open}
+
+
+@app.get("/", include_in_schema=False)
+def front_root():
+    return RedirectResponse("/society/", status_code=307)
+
+
+def _agent_by_loose_name(key: str) -> str | None:
+    norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    names = list(load_json(REGISTRY_FILE, {}).keys())
+    return next((n for n in names if n == key), None) or next((n for n in names if norm(n) == norm(key)), None)
+
+
+# Registered last: every real route matches first.
+@app.get("/{short}", include_in_schema=False)
+def front_agent(short: str):
+    name = _agent_by_loose_name(short)
+    if not name:
+        raise HTTPException(404, f"no agent named {short} — see http://{_front_door.HOST}/")
+    return RedirectResponse(f"/agents/{urllib.parse.quote(name)}/page/", status_code=307)

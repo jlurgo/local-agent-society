@@ -32,4 +32,5 @@ export PYTHONPATH="$SCRIPT_DIR/.."
 # which proxies /device/* to loopback (vortexia docs/adr/0001 §8).
 # LAS_BACKEND_HOST overrides it for a deliberate, temporary exception.
 HOST="${LAS_BACKEND_HOST:-127.0.0.1}"
+export LAS_FRONT_DOOR=1   # http://las.localhost (front_door.py)
 exec "$VENV/bin/python" -m uvicorn main:app --host "$HOST" --port $PORT

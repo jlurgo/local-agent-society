@@ -166,11 +166,12 @@ def test_the_template_has_no_unfilled_placeholders_but_lang():
 def test_las_society_opens_the_view(monkeypatch):
     from cli.commands import society as mod
     opened = []
-    monkeypatch.setattr(mod.webbrowser, "open", opened.append)
+    monkeypatch.setattr(mod.browser, "open_once", lambda url, match: opened.append((url, match)) or "opened")
     assert CliRunner().invoke(mod.society, []).exit_code == 0
-    assert opened == ["http://localhost:8700/society/"]
+    assert opened[0][0] == "http://las.localhost:8700/society/"
+    assert "http://localhost:8700/society/" in opened[0][1]   # an older tab at the old address is reused too
     out = CliRunner().invoke(mod.society, ["Team Knowledge", "--print"])
-    assert out.output.strip() == "http://localhost:8700/society/#/Team%20Knowledge" and len(opened) == 1
+    assert out.output.strip() == "http://las.localhost:8700/society/#/Team%20Knowledge" and len(opened) == 1
 
 
 def test_las_society_is_registered():
