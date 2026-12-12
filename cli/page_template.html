@@ -329,7 +329,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); btn.focus(); } });
     addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } });
   }
-  const pageAgentName = decodeURIComponent((location.pathname.match(/\/agents\/([^/]+)\/page/) || [])[1] || '');
+  const pageAgentName = /^https?:$/.test(location.protocol) ? ($('meta[name=las-agent]')?.content || '') : '';
   for (const c of cards) {
     const title = $('h2', c)?.textContent.trim() || c.id, ref = `[${agentName} — ${title}]\n`;
     const h = $(':scope > header', c), body = $(':scope > .body', c);
@@ -370,7 +370,8 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   // (no echo cancellation, noise suppression or gain), at the mic's own rate, sent whole as a 24-bit WAV; the
   // backend keeps it in ~/.las/audio and the agent gets the words, like a widget dictation.
   const served = /^https?:$/.test(location.protocol) && !location.pathname.startsWith('/device/');
-  const pageAgent = decodeURIComponent((location.pathname.match(/\/agents\/([^/]+)\/page/) || [])[1] || '');
+  // served at /agents/<Name>/page/ or at the short address /<name>/: the real name is in the page itself
+  const pageAgent = served ? ($('meta[name=las-agent]')?.content || '') : '';
   // Opened as a file, the browser gives no mic: the same button takes you to the served page, which has one.
   const named = $('meta[name=las-agent]')?.content;
   if (location.protocol === 'file:' && named && !archive) {

@@ -13,12 +13,11 @@ import click
 
 from cli import browser
 
-SOCIETY_URL = browser.FRONT + "/society/"
 
 
 def society_url(agent: str | None = None) -> str:
     """The view's URL, zoomed into `agent` when given (#/<name>)."""
-    return SOCIETY_URL + (f"#/{quote(agent, safe='')}" if agent else "")
+    return browser.front() + "/society/" + (f"#/{quote(agent, safe='')}" if agent else "")
 
 
 @click.command("society")

@@ -14,14 +14,29 @@ import subprocess
 import sys
 import webbrowser
 
-FRONT = "http://las.localhost:8700"
+FRONT = "http://las.localhost:8700"   # always works; https://las.<machine> once the front door is installed
 LOOPBACK = ("http://las.localhost:8700", "http://las.localhost", "http://localhost:8700", "http://127.0.0.1:8700")
+_front: str | None = None
+
+
+def front() -> str:
+    """The address to show the human: https://las.<machine> (front door installed) or FRONT."""
+    global _front
+    if _front is None:
+        import json
+        import urllib.request
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:8700/front", timeout=1.5) as r:
+                _front = json.load(r).get("url") or FRONT
+        except Exception:
+            _front = FRONT
+    return _front
 CHROMIUM = ("Google Chrome", "Brave Browser", "Microsoft Edge", "Arc", "Chromium")
 
 
 def prefixes(path: str, file_uri: str | None = None) -> list[str]:
     """Every address the same page can be open at: `path` like /agents/dev-LAS/page/."""
-    out = [base + path for base in LOOPBACK]
+    out = [base + path for base in dict.fromkeys((front(), *LOOPBACK))]
     if file_uri:
         out.append(file_uri)
     return out

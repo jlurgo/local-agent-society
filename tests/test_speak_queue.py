@@ -461,7 +461,10 @@ def test_short_addresses_lead_to_the_society_and_to_an_agent(app_module, client,
     monkeypatch.setattr(app_module, "REGISTRY_FILE", tmp_path / "registry.json")
     (tmp_path / "registry.json").write_text(json.dumps({"dev-LAS": {"path": str(tmp_path)}}))
     assert client.get("/", follow_redirects=False).headers["location"] == "/society/"
-    assert client.get("/dev-las", follow_redirects=False).headers["location"] == "/agents/dev-LAS/page/"
+    (tmp_path / "communication.html").write_text("<html>dev</html>")
+    assert client.get("/dev-las", follow_redirects=False).headers["location"] == "/dev-las/"
+    assert client.get("/dev-las/").text == "<html>dev</html>" and client.get("/DEV-LAS/communication.html").status_code == 200
+    assert client.get("/dev-las/.las-agent.json").status_code == 404
     assert client.get("/nobody", follow_redirects=False).status_code == 404
     assert client.get("/front").json()["url"].startswith("http://las.localhost")
     assert re.fullmatch(app_module.LOCAL_ORIGIN, "http://las.localhost:8700") and not re.fullmatch(app_module.LOCAL_ORIGIN, "http://evil.com")

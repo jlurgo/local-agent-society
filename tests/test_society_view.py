@@ -166,6 +166,7 @@ def test_the_template_has_no_unfilled_placeholders_but_lang():
 def test_las_society_opens_the_view(monkeypatch):
     from cli.commands import society as mod
     opened = []
+    monkeypatch.setattr(mod.browser, "front", lambda: "http://las.localhost:8700")
     monkeypatch.setattr(mod.browser, "open_once", lambda url, match: opened.append((url, match)) or "opened")
     assert CliRunner().invoke(mod.society, []).exit_code == 0
     assert opened[0][0] == "http://las.localhost:8700/society/"

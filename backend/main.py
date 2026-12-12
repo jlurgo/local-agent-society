@@ -42,7 +42,7 @@ from cli.terminal import hangup_tty, ring_bell, session_title_text, set_terminal
 app = FastAPI(title="Local Agent Society", version="1.0.0")
 
 # A page served by this backend, under any loopback name (las.localhost: backend/front_door.py).
-LOCAL_ORIGIN = r"https?://((?:[a-z0-9-]+\.)*localhost|127\.0\.0\.1|\[::1\])(:\d+)?"
+LOCAL_ORIGIN = r"https?://((?:[a-z0-9-]+\.)*localhost|las\.[a-z0-9-]+|127\.0\.0\.1|\[::1\])(:\d+)?"   # las.<machine>: front_door.py
 
 DATA_DIR = Path(__file__).parent / "data"
 DATA_DIR.mkdir(exist_ok=True)
@@ -3445,7 +3445,9 @@ if os.getenv("LAS_FRONT_DOOR") == "1":
 @app.get("/front")
 def front_info():
     """The address to show a human: http://las.localhost, or with :8700 when port 80 isn't ours."""
-    return {"url": _front_door.base_url(_front_open), "front_door": _front_open}
+    env = os.environ.get("VORTEXIA_ENV_NAME")
+    return {"url": _front_door.base_url(_front_open, env), "front_door": _front_open or _front_door.installed(env),
+            "machine_host": _front_door.machine_host(env)}
 
 
 @app.get("/", include_in_schema=False)
@@ -3459,10 +3461,18 @@ def _agent_by_loose_name(key: str) -> str | None:
     return next((n for n in names if n == key), None) or next((n for n in names if norm(n) == norm(key)), None)
 
 
-# Registered last: every real route matches first.
+# Registered last: every real route matches first. The page is served AT the short
+# address (las.<machine>/dev-las/), so the address bar keeps what the human typed.
 @app.get("/{short}", include_in_schema=False)
 def front_agent(short: str):
+    if not _agent_by_loose_name(short):
+        raise HTTPException(404, f"no agent named {short} — the society is at /")
+    return RedirectResponse(f"/{urllib.parse.quote(short)}/", status_code=307)
+
+
+@app.get("/{short}/{rel:path}", include_in_schema=False)
+def front_agent_page(short: str, rel: str = ""):
     name = _agent_by_loose_name(short)
     if not name:
-        raise HTTPException(404, f"no agent named {short} — see http://{_front_door.HOST}/")
-    return RedirectResponse(f"/agents/{urllib.parse.quote(name)}/page/", status_code=307)
+        raise HTTPException(404, f"no agent named {short} — the society is at /")
+    return FileResponse(_page_file(name, rel), headers={"Cache-Control": "no-store"})

@@ -187,7 +187,6 @@ def _where(path: Path, card: dict) -> str:
 
 from cli import browser
 
-BACKEND = browser.FRONT
 
 
 def page_url(folder: Path, card_id: str = "") -> str:
@@ -199,10 +198,10 @@ def page_url(folder: Path, card_id: str = "") -> str:
     config = agent_config_path(folder)
     name = json.loads(config.read_text(encoding="utf-8")).get("name") if config else None
     if name:
-        url = f"{BACKEND}/agents/{urllib.parse.quote(name)}/page/"
+        url = f"{browser.front()}/{urllib.parse.quote(name.lower().replace(' ', '-'))}"   # the short address: las.<machine>/<agent>
         try:
             # asked at 127.0.0.1 (every OS resolves it); shown as las.localhost (every browser does)
-            with urllib.request.urlopen(url.replace(BACKEND, "http://127.0.0.1:8700"), timeout=1.5) as res:
+            with urllib.request.urlopen(f"http://127.0.0.1:8700/agents/{urllib.parse.quote(name)}/page/", timeout=1.5) as res:
                 if res.status == 200:
                     return url + anchor
         except Exception:
