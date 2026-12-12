@@ -1985,6 +1985,22 @@ def enqueue_speak(req: SpeakRequest):
     return {"ok": True, "queue_length": length}
 
 
+@app.post("/queue/react")
+def react_silently(req: SpeakRequest):
+    """A silent answer: an emoji or a few words that show in the agent's chat
+    (widget, phone) but are never spoken and never wait in the queue — for an
+    agent that would only repeat what others in the queue already said
+    ("received", "agreed"). The turn hook counts it as the turn's report."""
+    text = req.text.strip()
+    if not text:
+        raise HTTPException(422, "empty reaction")
+    envelope = {"id": uuid.uuid4().hex, "from": "queue", "to": req.name, "source": "system",
+                "kind": "react", "text": text, "ts": int(time.time() * 1000)}
+    if not _vortexia_publish(SPEAK_TOPIC, envelope):
+        raise HTTPException(503, "vortexia is not reachable")
+    return {"ok": True}
+
+
 @app.post("/queue/ack")
 def ack_speak(req: SpeakAckRequest):
     """The widget playing a speak envelope reports `started`, asks `playing`

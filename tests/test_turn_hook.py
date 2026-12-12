@@ -166,3 +166,8 @@ def test_the_report_is_the_opening_paragraph_up_to_the_length_hint():
     assert th.opening("Uno. Dos.\n\nOtro párrafo.", 280) == "Uno. Dos", "only the first paragraph"
     assert th.opening("# Solo un título", 40) == "Solo un título"
     assert th.report_text("X", {"locale": "es-MX", "response_length_hint": 280}, "Hecho. Todo bien.") == "Reportando: Hecho. Todo bien. X."
+
+
+def test_a_silent_reaction_counts_as_the_turns_report():
+    fetch = lambda u: {"messages": [{"kind": "react", "text": "👍"}]} if "/chat" in u else {"count": 0}
+    assert th.spoke_since("Alpha", 1000, fetch) is True

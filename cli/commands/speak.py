@@ -18,9 +18,19 @@ def _agent_json():
 @click.command()
 @click.argument("text")
 @click.option("--name", default=None, help="Speaker label (default: from agent config or CLI)")
-def speak(text, name):
-    """Enqueue a TTS message — spoken by NAME's widget, in its own Kokoro voice (`tts_voice`)."""
+@click.option("--silent", is_flag=True, help="Show it in the chat only, never spoken (an emoji: 👍 👆 👎).")
+def speak(text, name, silent):
+    """Enqueue a TTS message — spoken by NAME's widget, in its own Kokoro voice (`tts_voice`).
+
+    \b
+      las speak "Listo, el backend responde."     # spoken, in its turn
+      las speak --silent "👍"                     # chat only: agreeing with what is already queued
+    """
     agent = _agent_json()
     name = name or agent.get("name", "CLI")
+    if silent:
+        api.post("/queue/react", {"text": text, "name": name})
+        click.echo(f"Shown silently [{name}]: {text}")
+        return
     api.post("/queue/speak", {"text": text, "name": name})
     click.echo(f"Queued [{name}]: {text}")

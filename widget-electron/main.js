@@ -2800,7 +2800,7 @@ async function connectVortexia(name, win) {
     if (win.isDestroyed()) return;
     // las/speak is a shared topic (every agent's widget subscribes to it);
     // only forward speak requests actually addressed to this agent.
-    if (envelope && envelope.kind === 'speak' && envelope.to !== name) return;
+    if (envelope && (envelope.kind === 'speak' || envelope.kind === 'react') && envelope.to !== name) return;
     // `las mute` / the tray's "Mute all agents": every widget stops its clip now.
     if (envelope && envelope.kind === 'speak-stop') { win.webContents.send('speech:stop'); return; }
     // A neighbor machine's mic opened/closed (backend/neighbors.py): pause or resume here too.

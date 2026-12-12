@@ -66,10 +66,14 @@ def request_text(name: str, texts: list[str], wait_s: float) -> str:
         + (f" for more than {int(wait_s)} s" if wait_s else "")
         + " (the user was talking, or other agents were speaking), so they were taken off the queue "
         "and will NOT be spoken. Replace them with ONE spoken message that summarizes them coherently, "
-        "in your own language: where things stand NOW — if something was turned on and then off, "
-        "say only how it ended up. It may run longer than one message, but it must stand on its own, "
+        "in your own language: where things stand NOW, not the story. Later messages correct earlier ones — "
+        "if one said 'I think it is A' and a later one 'it was not A, it is B', say it is B, and mention A only "
+        "if knowing it was tried matters to the user. If something was turned on and then off, say only how it "
+        "ended up; drop steps a later message completed. It may run longer than one message, but it must stand on its own, "
         f"with a clear start and end. Send it with `las speak \"...\" --name {name}` the moment it is written "
         "and nothing else (no reply to this message). Never ask the user whether to speak it: the voice is how "
         "they hear before they read. If it piles up again, it comes back merged with the next ones; that is "
-        "expected. Your queued messages, oldest first:\n" + lines
+        "expected. First look at what other agents have queued (`las queue ls`): if your summary would only repeat them "
+        f"(received, agreed), do not speak it — answer silently with `las speak --silent \"👍\" --name {name}` instead. "
+        "Your queued messages, oldest first:\n" + lines
     )

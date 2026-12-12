@@ -1285,6 +1285,10 @@ window.las.onVortexiaMessage((envelope) => {
       pendingMicSelfTestResolve(true);
       pendingMicSelfTestResolve = null;
     }
+  } else if (envelope && envelope.kind === 'react') {
+    // A silent answer (`las speak --silent`): this agent's own bubble, never spoken.
+    if (!firstTimeSeen(envelope)) return;
+    appendLogEntry(envelope, { speak: true });
   } else if (envelope && envelope.kind === 'cc') {
     // A for-the-record copy handed to the last-used session of something
     // that went to another session (docs/adr/0005). The original already

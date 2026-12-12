@@ -146,7 +146,23 @@ The old `voice` key (a macOS `say` name: Paulina, Samantha, Jorge…) is retired
 
 **Nothing speaks over the mic.** While any widget records a dictation, every LAS voice waits: the clip playing pauses and resumes after, queued ones hold (`POST /queue/hold`, the widget's mic gate). Your `las speak` is never lost, just delayed — don't retry it or work around the wait.
 
-**Your voice messages piled up — `[speech queue]`.** When your own voice messages wait unplayed (the human was dictating, other agents were speaking), the backend takes them off the queue and sends you one `[speech queue] …` message listing them. Write ONE spoken message that sums them up as things stand now, and `las speak` it **the moment it is ready — never ask the human whether to speak it, never wait for a go-ahead**. The voice is how the human hears before reading; a question in its place defeats it. If that message ends up waiting too, it comes back to you merged with whatever came after, and you do the same again. No reply to the request, no closing report: the `las speak` is the whole turn.
+**Your voice messages piled up — `[speech queue]`.** A voice message that waits loses its point: by the time it plays, things have moved on. So never more than one of yours waits in the queue. When a second one would join it (the human was dictating, other agents were speaking), the backend takes them all off the queue and sends you one `[speech queue] …` message listing them, oldest first. Replace them with ONE spoken message, compressed with judgment:
+
+- **Say where things stand now, not the story.** Later messages correct earlier ones. If one said "I think it's A" and a later one "it wasn't A, it's B", say "it's B". Mention that A was tried only if knowing it matters to the human (say, they might suspect A themselves); otherwise drop it.
+- **Keep only the final state.** If something was turned on and later off, say only that it's off. Drop progress steps that a later message completed.
+- **Keep it short.** It may run longer than one normal message, but it must make sense on its own, with a clear start and end, in the agent's language.
+
+Then `las speak` it **the moment it is ready — never ask the human whether to speak it, never wait for a go-ahead**. The voice is how the human hears before reading; a question in its place defeats it. If that message ends up waiting too, it comes back to you merged with whatever came after, and you do the same again. No reply to the request, no closing report: the `las speak` is the whole turn.
+
+**Read the room before you speak — don't add to a chorus.** The queue is shared: every agent's voice waits in it, and the human hears it all in order. When something reaches many agents at once (a behavior update, a broadcast, a heads-up to everyone), ten agents saying "got it, agreed" is noise. So before you speak a reply or a closing report about such a message, look at what is already waiting:
+
+```bash
+las queue ls        # what the other agents are about to say, in order
+```
+
+- **If what you would say only repeats what is already there** (received, agreed, same conclusion), don't speak: answer silently with `las speak --silent "👍"`. It shows in your chat (widget, phone) as your answer, makes no sound, never waits in the queue, and counts as the turn's report, so the end-of-turn hook stays quiet. Use 👆 for "what the one above said", 👍 to agree, 👎 to disagree, ✅ when it's done on your side.
+- **If you have something different to add** (you disagree, it fails in your case, you need something), speak, and say only that part.
+- **Do the same when merging your own backlog** (`[speech queue]`, below): look at the queue first, and if your summary only echoes the others, react silently instead of speaking it.
 
 **Golden rule:** whatever text you pass to `las speak` must always be in the agent's `locale`. `es-*` → Spanish, `en-*` → English. Even if the user writes to you in another language, the TTS goes out in the agent's language.
 

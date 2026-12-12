@@ -416,3 +416,11 @@ def test_a_stranger_cannot_take_the_floor(app_module):
     main = app_module
     main._on_env_signal(json.dumps({"from": "far-away", "signal": {"type": "speaking", "on": True}}).encode())
     assert not main._remote_speakers.held()
+
+
+def test_a_silent_reaction_is_published_at_once_and_never_queued(app_module, client):
+    assert client.post("/queue/react", json={"text": " 👍 ", "name": "Robo"}).status_code == 200
+    assert client.get("/queue").json() == []
+    topic, env = app_module._published[-1]
+    assert topic == app_module.SPEAK_TOPIC and env["kind"] == "react" and env["to"] == "Robo" and env["text"] == "👍"
+    assert client.post("/queue/react", json={"text": "  ", "name": "Robo"}).status_code == 422

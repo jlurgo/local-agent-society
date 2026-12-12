@@ -91,7 +91,7 @@ def spoke_since(name: str, since_ms: int, fetch=None) -> bool | None:
         body = get(f"{BACKEND}/agents/{quoted}/chat?after={int(since_ms)}&limit=200")
     except Exception:
         return None
-    if any(m.get("kind") == "speak" for m in body.get("messages", [])):
+    if any(m.get("kind") in ("speak", "react") for m in body.get("messages", [])):   # react = a silent answer
         return True
     try:
         pending = get(f"{BACKEND}/queue/pending/{quoted}?after={int(since_ms)}")

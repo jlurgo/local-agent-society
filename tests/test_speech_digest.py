@@ -46,3 +46,13 @@ def test_defaults_merge_as_soon_as_a_second_clip_arrives():
 def test_the_request_says_speak_it_at_once_never_ask():
     text = d.request_text("Robo", ["uno", "dos"], 0)
     assert "the moment it is written" in text and "Never ask the user whether to speak it" in text
+
+
+def test_the_request_asks_for_the_conclusion_not_the_story():
+    text = d.request_text("Robo", ["creo que es A", "no era A, es B"], 0)
+    assert "say it is B" in text and "not the story" in text
+
+
+def test_the_request_offers_a_silent_answer_when_it_would_only_echo_the_queue():
+    text = d.request_text("Robo", ["recibido"], 0)
+    assert "las queue ls" in text and 'las speak --silent \"👍\" --name Robo' in text
