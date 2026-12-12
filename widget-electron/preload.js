@@ -136,7 +136,12 @@ contextBridge.exposeInMainWorld('las', {
    * live-TTY injectToSession). No target here: WHICH of the agent's
    * sessions hears it is the agent's own `sessions.target`
    * (.las-agent.json, the children button), applied by the backend. */
-  sendToSelf: (name, text) => ipcRenderer.invoke('vortexia:send', name, text),
+  sendToSelf: (name, text, opts) => ipcRenderer.invoke('vortexia:send', name, text, opts || null),
+  // The raw recording kept on disk (cli/audio_store.py): begin → chunks → end.
+  audioWanted: () => ipcRenderer.invoke('audio:wanted'),
+  audioBegin: (name, rate, channels) => ipcRenderer.invoke('audio:begin', name, rate, channels),
+  audioChunk: (id, buffer) => ipcRenderer.send('audio:chunk', id, buffer),
+  audioEnd: (id, keep, lang) => ipcRenderer.invoke('audio:end', id, keep, lang),
 
 
   /** Connected runtime sessions of this agent — its children — with the

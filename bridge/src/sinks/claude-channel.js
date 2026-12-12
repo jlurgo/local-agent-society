@@ -248,7 +248,7 @@ export class ClaudeChannelSink {
         content: e.text,
         // meta keys must be identifiers (letters/digits/underscore); `source`
         // is taken by Claude Code for the server name, hence sender/origin.
-        meta: { kind: e.kind, sender: e.from, origin: e.source, msg_id: e.id, ts: String(e.ts), agent: ctx.agent },
+        meta: { kind: e.kind, sender: e.from, origin: e.source, msg_id: e.id, ts: String(e.ts), agent: ctx.agent, ...audioMeta(e) },
       },
     });
     this.delivered += 1;
@@ -275,4 +275,15 @@ export async function idleClaudeServer({ transport = new StdioServerTransport(),
     stdin.once('end', resolve);
     stdin.once('close', resolve);
   });
+}
+
+/** A dictation's recording (cli/audio_store.py): its path, and what helps read it, as channel attributes. */
+export function audioMeta(e) {
+  const a = e && e.audio;
+  if (!a || typeof a.path !== 'string' || !a.path) return {};
+  return {
+    audio: a.path,
+    ...(typeof a.lang === 'string' && a.lang ? { audio_lang: a.lang } : {}),
+    ...(Number.isFinite(a.duration_ms) ? { audio_s: String(Math.round(a.duration_ms / 100) / 10) } : {}),
+  };
 }

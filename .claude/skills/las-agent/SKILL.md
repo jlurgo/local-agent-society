@@ -118,6 +118,15 @@ las agent poll --timeout 2    # prints anything queued; the mailbox keeps everyt
 
 **If you ARE such a turn** — `LAS_VOICE_SESSION=1` is in your environment, and the appended system prompt says so: none of this skill's session-start work applies. Do not run `las bridge status`, `las agent register` or `las agent poll`, do not ack probes, do not set titles, do not `las speak` (no closing report either: your final message IS the report, LAS speaks it), and never tell the human about live delivery or `las claude --resume` — this session is connected by design. Just do the task and end with a short answer in the agent's language, plain spoken sentences, no markdown. The end-of-turn hooks stay out of voice turns by themselves.
 
+### A dictation comes with its recording
+
+Every mic dictation is also kept as sound: a raw WAV (no echo cancellation, noise suppression or automatic gain; the mic's own rate, 24-bit, up to stereo) under `~/.las/audio/<agent>/<date>/`. The message carries its path: on the channel as attributes `audio="/…/HHMMSS-id.wav"`, `audio_lang="es"` (when the human picked a dictation language) and `audio_s="12.3"`; typed into a PTY runtime as a trailing `[audio: /…wav]`; to a connected command as `$LAS_AUDIO`.
+
+- **The text is what you act on.** It is the widget's transcription. You can't listen to the file yourself; Claude Code reads images and PDFs, not audio.
+- **The path is for going back to the sound**: when the words look wrong, re-transcribe it with a better tool if this machine has one, or ask the human to repeat. The same goes for a dictation whose words say nothing ("[Música]", a hum): the recording may be a sung or played idea. Never delete or move these files.
+- **They are the human's raw material.** Later, music helpers will work from them. Treat them like the human's own recordings: don't compress, convert or copy them elsewhere unless asked.
+- **The policy is the human's**: `las audio` shows the folder, how much is kept and the policy. By default the newest 10 stay untouched, older ones become Apple Lossless (same sound, about half the size), and past 20 GB the agent's chat shows a silent warning; nothing is ever deleted on its own. To change it: `las audio set --keep-raw N --older lossless|compact|keep --budget-gb N --quality max|voice`. `las audio prune --older-than DAYS` is the only command that deletes, and it asks first.
+
 ### Mic self-test ping — reply "OK" immediately
 
 Double-clicking the widget's mic (`runMicSelfTest()` in `widget-electron/renderer/widget.js`) doesn't just confirm the microphone captures audio (the 👍) — it also publishes into this agent's own vortexia inbox, the same path as a real dictation, an exact sentinel message:

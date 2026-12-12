@@ -46,7 +46,9 @@ def format_injection(envelope: dict) -> str:
     sender = envelope.get("from") or "?"
     origin = envelope.get("source") or "agent"
     who = "mic" if origin == "human" else sender
-    return f"[LAS message from {who}] {envelope.get('text', '')}"
+    audio = envelope.get("audio") if isinstance(envelope.get("audio"), dict) else {}
+    tail = f" [audio: {audio['path']}]" if isinstance(audio.get("path"), str) and audio.get("path") else ""
+    return f"[LAS message from {who}] {envelope.get('text', '')}{tail}"
 
 
 def _copy_winsize(src_fd: int, dst_fd: int) -> None:

@@ -100,7 +100,7 @@ test('wiring: the page loads the model and views before widget.js, and widget.js
 test('wiring: the per-item mic sends where its recording started, not to this agent', () => {
   const widget = read('renderer', 'widget.js');
   assert.match(widget, /const destination = micDestination;/);
-  assert.match(widget, /sendDictation\(destination, result\.text\)/);
+  assert.match(widget, /sendDictation\(destination, result\.text[,)]/);
   const preload = read('preload.js');
   assert.match(preload, /sendHuman: \(toName, text, opts\) => ipcRenderer\.invoke\('vortexia:send', toName, text, opts/);
   const main = read('main.js');
@@ -246,7 +246,7 @@ test('wiring: the tile bar floats above the tile, and every action is handled', 
   for (const a of ['mic', 'keyboard', 'exit', 'settings', 'open', 'speaker', 'find', 'log']) {
     assert.ok(widget.includes(`action === '${a}'`), `${a} handled in societyHandlers`);
   }
-  assert.match(widget, /sendDictation\(keyboardDestination, text\)/, 'the tile ⌨ sends where it was aimed');
+  assert.match(widget, /sendDictation\(keyboardDestination, text[,)]/, 'the tile ⌨ sends where it was aimed');
   const main = read('main.js');
   assert.ok(main.includes("ipcMain.handle('agent:show-settings'"));
   assert.match(main, /webContents\.send\('prefs:changed', next\)/, 'a friend\'s mute is applied live by its window');

@@ -13,6 +13,7 @@ from cli.commands.shell_init import shell_init
 from cli.commands.vocab import vocab_cmd
 from cli.commands.map import map_group
 from cli.commands.page import page
+from cli.commands.audio import audio
 from cli.commands.hook import hook
 from cli.commands.pair import pair
 from cli.commands.mute import mute_cmd, unmute_cmd
@@ -79,6 +80,7 @@ cli.add_command(agent)
 cli.add_command(widget)
 cli.add_command(map_group, name="map")
 cli.add_command(page)
+cli.add_command(audio)
 cli.add_command(widgets_all, name="widgets")
 cli.add_command(link)
 cli.add_command(ports)

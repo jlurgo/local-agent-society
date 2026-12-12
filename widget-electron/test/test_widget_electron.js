@@ -242,7 +242,7 @@ test('the ⌨ keyboard button sits next to the mic and sends exactly where a dic
   const js = stripComments(readSrc('renderer', 'widget.js'));
   // Same path as the mic: the face ⌨ aims at nothing (null = the agent's own
   // inbox, its sessions.target picks the terminal); a society tile's ⌨ aims it.
-  assert.match(js, /sendDictation\(keyboardDestination, text\)/);
+  assert.match(js, /sendDictation\(keyboardDestination, text[,)]/);
   assert.match(js, /keyboardEl\.addEventListener\('click'[\s\S]{0,160}setKeyboardDestination\(null\)/);
   // Typing anywhere on the focused widget opens it — outside form fields, never on shortcuts.
   assert.match(js, /document\.addEventListener\('keydown'/);
@@ -292,8 +292,8 @@ test('speaker button toggles the existing mute pref (no new pref key)', () => {
 test('mic dictation publishes via vortexia (sendToSelf), not a direct live write into the linked terminal', () => {
   const src = readSrc('renderer', 'widget.js');
   const body = extractFunctionBody(src, 'async function stopRecordingAndTranscribe()');
-  assert.match(body, /sendDictation\(destination,\s*result\.text\)/);
-  assert.match(extractFunctionBody(src, 'function sendDictation(destination, text)'), /if \(!destination\) return window\.las\.sendToSelf\(agentName,\s*text\)/,
+  assert.match(body, /sendDictation\(destination,\s*result\.text[,)]/);
+  assert.match(extractFunctionBody(src, 'function sendDictation(destination, text, audio = null)'), /if \(!destination\) return window\.las\.sendToSelf\(agentName,\s*text[,)]/,
     'mic result must be sent via sendToSelf — direct terminal injection (writeToTty) is iTerm2/AppleScript-specific and not portable, explicitly rejected for dictation in favor of vortexia');
   assert.doesNotMatch(body, /window\.las\.writeToTty/,
     'mic must NOT use writeToTty — that stays reserved for the Clear button\'s "/clear", a different use case (act on a live session now vs. queue for next session start)');
@@ -1645,9 +1645,11 @@ test('the mic target is not a window pref: DEFAULT_PREFS has no micTarget and th
 
 test('a dictation and the self-test are sent with NO target — the backend applies the agent\'s sessions.target', () => {
   const src = readSrc('renderer', 'widget.js');
-  assert.match(extractFunctionBody(src, 'function sendDictation(destination, text)'), /window\.las\.sendToSelf\(agentName,\s*text\)/, 'the face mic (no destination) names no session');
+  assert.match(extractFunctionBody(src, 'function sendDictation(destination, text, audio = null)'), /window\.las\.sendToSelf\(agentName,\s*text[,)]/, 'the face mic (no destination) names no session');
   assert.match(src, /window\.las\.sendToSelf\(agentName,\s*MIC_SELFTEST_PING\)/);
-  assert.match(readSrc('preload.js'), /sendToSelf:\s*\(name,\s*text\)\s*=>\s*ipcRenderer\.invoke\('vortexia:send',\s*name,\s*text\)/);
+  // Its only option is the recording (cli/audio_store.py) — never a session.
+  assert.match(readSrc('preload.js'), /sendToSelf:\s*\(name,\s*text,\s*opts\)\s*=>\s*ipcRenderer\.invoke\('vortexia:send',\s*name,\s*text,\s*opts \|\| null\)/);
+  assert.match(extractFunctionBody(src, 'function sendDictation(destination, text, audio = null)'), /sendToSelf\(agentName, text, audio \? \{ audio \} : null\)/);
 });
 
 test('vortexia:send goes through the backend /agents/send (source human, no session choice of its own) and falls back to a direct agent-inbox publish only when the backend is unreachable', () => {
@@ -2146,7 +2148,7 @@ test('map: the 🎤 badge sits on the tile the mic talks to; dropping it moves s
   const dest = extractFunctionBody(widget, 'async function defaultDestination()');
   assert.match(dest, /await refreshSessions\(\)/, 're-read, so a drop in the map window counts at once');
   assert.match(dest, /sessionsPolicy\.mic_to/);
-  assert.match(extractFunctionBody(widget, 'async function sendDictation(destination, text)'), /await defaultDestination\(\)/);
+  assert.match(extractFunctionBody(widget, 'async function sendDictation(destination, text, audio = null)'), /await defaultDestination\(\)/);
 });
 
 test('settings: Voice output (reply_output) — Auto names where it goes now, Mac or a phone pin it', () => {

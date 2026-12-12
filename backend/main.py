@@ -35,6 +35,7 @@ from cli.agent_config import (MAIN_SCREEN_KEY, on_main_screen, ARCHIVE_KEY, arch
                               write_agent_config)
 from cli.path_utils import agent_config_path
 from cli import voice_catalog
+from cli import audio_store
 from cli.terminal import hangup_tty, ring_bell, session_title_text, set_terminal_title, tty_of_pid
 
 app = FastAPI(title="Local Agent Society", version="1.0.0")
@@ -496,6 +497,16 @@ class InjectRequest(BaseModel):
     # unaffected since pydantic ignores unknown fields by default.
 
 
+class AudioRef(BaseModel):
+    """The recording a dictation was transcribed from (cli/audio_store.py): kept on disk, quality as recorded."""
+    path:        str = Field(max_length=1024)
+    duration_ms: Optional[int] = None
+    rate:        Optional[int] = None
+    channels:    Optional[int] = None
+    lang:        Optional[str] = Field(default=None, max_length=16)
+    format:      Optional[str] = Field(default=None, max_length=32)
+
+
 class SendRequest(BaseModel):
     """Generic point-to-point OR scope-broadcast send — see send_message().
     Exactly one of `to`/`scope` must be set; pydantic doesn't express an
@@ -528,6 +539,8 @@ class SendRequest(BaseModel):
     # recipient's own `sessions.cc_default` (its .las-agent.json) turns this
     # on for every send; this flag turns it on for this one.
     cc:           bool          = False
+    # A dictation's own sound: where its recording is kept, so the recipient can go back to it.
+    audio:        Optional[AudioRef] = None
 
 
 class SessionRegisterRequest(BaseModel):
@@ -1985,6 +1998,49 @@ def enqueue_speak(req: SpeakRequest):
     return {"ok": True, "queue_length": length}
 
 
+# ── Dictation audio (cli/audio_store.py) ─────────────────────────────────────
+
+class AudioSettingsPatch(BaseModel):
+    quality:   Optional[str] = None
+    keep_raw:  Optional[int] = None
+    older:     Optional[str] = None
+    budget_gb: Optional[float] = None
+
+
+@app.get("/audio")
+def audio_status():
+    """Where dictation audio is kept, how much there is, and the policy."""
+    return {"dir": str(audio_store.AUDIO_DIR), **audio_store.usage(), "settings": audio_store.load_settings()}
+
+
+@app.put("/audio/settings")
+def audio_settings(patch: AudioSettingsPatch):
+    return audio_store.save_settings(patch.model_dump(exclude_none=True))
+
+
+class AudioSaved(BaseModel):
+    agent: str
+
+
+@app.post("/audio/maintain")
+def audio_maintain(body: AudioSaved):
+    """Called by the widget after it wrote a recording: compress the older ones,
+    and past the budget show the human a silent warning in that agent's chat."""
+    def run():
+        try:
+            result = audio_store.maintain()
+        except Exception as exc:
+            logger.warning(f"[audio] maintain failed: {exc}")
+            return
+        if result["compressed"]:
+            logger.info(f"[audio] compressed {len(result['compressed'])} older recording(s)")
+        if result["warning"]:
+            _vortexia_publish(SPEAK_TOPIC, {"id": uuid.uuid4().hex, "from": "queue", "to": body.agent, "source": "system",
+                                            "kind": "react", "text": result["warning"], "ts": int(time.time() * 1000)})
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
 @app.post("/queue/react")
 def react_silently(req: SpeakRequest):
     """A silent answer: an emoji or a few words that show in the agent's chat
@@ -2675,7 +2731,7 @@ def _kind_for(kind: str | None, target_session: dict, policy: dict) -> str | Non
     return KIND_COMMAND if accepts_only_commands(descriptor_for(policy, target_session.get("runtime", ""))) else None
 
 
-def _route_send(*, to: str | None, scope: str | None, message: str, source: str, sender: str, session: str | None = None, all_sessions: bool = False, cc: bool = False, kind: str | None = None, via: str | None = None) -> dict:
+def _route_send(*, to: str | None, scope: str | None, message: str, source: str, sender: str, session: str | None = None, all_sessions: bool = False, cc: bool = False, kind: str | None = None, via: str | None = None, audio: dict | None = None) -> dict:
     """Single delivery path for both /agents/send and the legacy
     /agents/{name}/inject — one implementation, two request shapes on top
     of it (DRY: this used to be duplicated between the two endpoints).
@@ -2731,7 +2787,7 @@ def _route_send(*, to: str | None, scope: str | None, message: str, source: str,
 
     registry = load_json(REGISTRY_FILE, {})
     if "@" not in to and to in registry:
-        envelope = {"from": sender, "to": to, "source": source, "text": message, "ts": ts, **({"kind": kind} if kind else {}), **({"via": via} if via else {})}
+        envelope = {"from": sender, "to": to, "source": source, "text": message, "ts": ts, **({"kind": kind} if kind else {}), **({"via": via} if via else {}), **({"audio": audio} if audio else {})}
         policy = sessions_config(_agent_config(to, registry))
         with _sessions_lock:
             sessions = _load_sessions(to)
@@ -2819,7 +2875,7 @@ def send_message(body: SendRequest):
     if bool(body.to) == bool(body.scope):
         raise HTTPException(status_code=422, detail="exactly one of `to` or `scope` must be set")
     sender = body.from_agent or body.source or "external"
-    return _route_send(to=body.to, scope=body.scope, message=body.message, source=body.source, sender=sender, session=body.session, all_sessions=body.all_sessions, cc=body.cc, kind=body.kind, via=body.via)
+    return _route_send(to=body.to, scope=body.scope, message=body.message, source=body.source, sender=sender, session=body.session, all_sessions=body.all_sessions, cc=body.cc, kind=body.kind, via=body.via, audio=body.audio.model_dump(exclude_none=True) if body.audio else None)
 
 
 @app.post("/agents/{name}/inject")

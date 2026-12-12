@@ -43,6 +43,7 @@ const { app, BrowserWindow, ipcMain, screen, session, powerMonitor, shell, clipb
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const crypto = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
 const Store = require('electron-store');
 const { createTray, fetchMuteAll, setMuteAll } = require('./tray');
@@ -1577,6 +1578,94 @@ function nameForWindow(win) {
   return null;
 }
 
+// ── dictation audio kept on disk (cli/audio_store.py) ─────────────────────
+// The renderer streams a raw copy of each dictation here; it becomes a 24-bit
+// WAV at the mic's own rate under ~/.las/audio/<agent>/<date>/. The policy
+// (keep the newest N untouched, compress older ones, warn past a budget) runs
+// in the backend after each save: POST /audio/maintain.
+const AUDIO_DIR = process.env.LAS_AUDIO_DIR || path.join(os.homedir(), '.las', 'audio');
+const audioTakes = new Map();   // id -> { fd, tmp, final, rate, channels, frames, agent }
+
+function audioWanted() {
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(AUDIO_DIR, 'settings.json'), 'utf8'));
+    return s.quality !== 'voice';
+  } catch {
+    return true;   // no settings yet: the default is max
+  }
+}
+
+function wavHeader(rate, channels, dataBytes) {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + dataBytes, 4); h.write('WAVE', 8);
+  h.write('fmt ', 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(channels, 22);
+  h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * channels * 3, 28); h.writeUInt16LE(channels * 3, 32); h.writeUInt16LE(24, 34);
+  h.write('data', 36); h.writeUInt32LE(dataBytes, 40);
+  return h;
+}
+
+function floatTo24(buffer) {
+  const f = new Float32Array(buffer);
+  const out = Buffer.alloc(f.length * 3);
+  for (let i = 0; i < f.length; i++) {
+    const s = Math.max(-1, Math.min(1, f[i]));
+    out.writeIntLE(Math.round(s < 0 ? s * 0x800000 : s * 0x7fffff), i * 3, 3);
+  }
+  return out;
+}
+
+ipcMain.handle('audio:wanted', () => audioWanted());
+
+ipcMain.handle('audio:begin', (_event, agent, rate, channels) => {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const id = crypto.randomBytes(4).toString('hex');
+  const safe = String(agent || 'agent').replace(/[^A-Za-z0-9._ -]+/g, '_').replace(/^[ .]+|[ .]+$/g, '') || 'agent';
+  const dir = path.join(AUDIO_DIR, safe, day);
+  fs.mkdirSync(dir, { recursive: true });
+  const final = path.join(dir, `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${id}.wav`);
+  const tmp = `${final}.partial`;
+  const fd = fs.openSync(tmp, 'w');
+  fs.writeSync(fd, wavHeader(rate, channels, 0));
+  audioTakes.set(id, { fd, tmp, final, rate, channels, frames: 0, agent });
+  return id;
+});
+
+ipcMain.on('audio:chunk', (_event, id, buffer) => {
+  const take = audioTakes.get(id);
+  if (!take) return;
+  try {
+    const pcm = floatTo24(buffer);
+    fs.writeSync(take.fd, pcm);
+    take.frames += pcm.length / 3 / take.channels;
+  } catch (err) {
+    log.warn('mic', `raw recording write failed: ${err && err.message ? err.message : err}`);
+  }
+});
+
+ipcMain.handle('audio:end', async (_event, id, keep, lang) => {
+  const take = audioTakes.get(id);
+  if (!take) return null;
+  audioTakes.delete(id);
+  const bytes = take.frames * take.channels * 3;
+  try {
+    if (!keep || !take.frames) {
+      fs.closeSync(take.fd);
+      fs.unlinkSync(take.tmp);
+      return null;
+    }
+    fs.writeSync(take.fd, wavHeader(take.rate, take.channels, bytes), 0, 44, 0);
+    fs.closeSync(take.fd);
+    fs.renameSync(take.tmp, take.final);
+  } catch (err) {
+    log.warn('mic', `raw recording not kept: ${err && err.message ? err.message : err}`);
+    return null;
+  }
+  fetch(`${REGISTRY_URL}/audio/maintain`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: take.agent }), signal: AbortSignal.timeout(5000) }).catch(() => {});
+  return { path: take.final, duration_ms: Math.round((take.frames / take.rate) * 1000), rate: take.rate, channels: take.channels, format: 'wav-pcm24', ...(lang ? { lang } : {}) };
+});
+
 ipcMain.handle('vortexia:send', async (event, toName, text, opts) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   const fromName = win ? nameForWindow(win) : null;
@@ -1608,6 +1697,8 @@ async function sendHumanMessage(fromName, toName, text, opts) {
     const body = { message: text, to: toName, source: 'human', from_agent: fromName };
     // One session of the recipient (a tile/row of the society drawer), instead of its own `sessions.target`.
     if (opts && typeof opts.session === 'string' && opts.session) body.session = opts.session;
+    // The dictation's own recording (cli/audio_store.py), so the agent can go back to the sound.
+    if (opts && opts.audio && typeof opts.audio.path === 'string') body.audio = opts.audio;
     const res = await fetch(`${REGISTRY_URL}/agents/send`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
     reachedBackend = true;
     const json = await res.json().catch(() => ({}));
