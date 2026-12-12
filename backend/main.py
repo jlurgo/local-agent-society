@@ -2111,6 +2111,45 @@ async def agent_voice(name: str, request: Request):
     return {"ok": True, "audio": saved["audio"], "queued": saved["queued"]}
 
 
+class ShareRequest(BaseModel):
+    to: str
+
+
+@app.get("/agents/{name}/share/{card_id}")
+def share_card(name: str, card_id: str, download: bool = False):
+    """One card as a standalone HTML (cli/commands/page.py export_card): opens anywhere."""
+    from cli.commands import page as page_cmd
+    import click as _click
+    try:
+        title, doc = page_cmd.export_card(_agent_folder(name), card_id)
+    except _click.ClickException as exc:
+        raise HTTPException(404, exc.message)
+    headers = {"Cache-Control": "no-store"}
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="{re.sub(r"[^A-Za-z0-9._-]+", "-", name)}-{card_id}.html"'
+    return HTMLResponse(doc, headers=headers)
+
+
+@app.post("/agents/{name}/share/{card_id}")
+def share_card_to(name: str, card_id: str, body: ShareRequest, request: Request):
+    """Write the card to ~/.las/shared and tell another agent where it is."""
+    from cli.commands import page as page_cmd
+    import click as _click
+    origin = request.headers.get("origin")
+    if origin and not re.fullmatch(r"https?://(localhost|127\.0\.0\.1)(:\d+)?", origin):
+        raise HTTPException(403, "only the agent's own page can share")
+    folder = _agent_folder(name)
+    try:
+        title, target = page_cmd.share_file(folder, card_id)
+    except _click.ClickException as exc:
+        raise HTTPException(404, exc.message)
+    config = load_json(folder / ".las-agent.json", {})
+    es = str(config.get("locale") or "").startswith("es")
+    text = (f"[{name}] Te comparto la tarjeta «{title}»: {target} — abrila en el navegador." if es
+            else f"[{name}] Sharing the card “{title}” with you: {target} — open it in a browser.")
+    return send_message(SendRequest(to=body.to, message=text, source="agent", from_agent=name))
+
+
 @app.post("/queue/react")
 def react_silently(req: SpeakRequest):
     """A silent answer: an emoji or a few words that show in the agent's chat

@@ -74,8 +74,9 @@ def _render(config: dict, kind: str, archived: int) -> str:
         "lang": config.get("locale") or "en-US", "kind": kind, "archived": str(archived),
         "color": color, "on_color": on_color(color), "name": name,
         "title": f"{name}, {archive_word.lower()}" if kind == "archive" else name,
-        "short": archive_word if kind == "archive" else config.get("short_description") or "",
-        "long": "" if kind == "archive" else config.get("long_description") or "",
+        "short": archive_word if kind == "archive" else ("Tarjeta compartida" if es else "Shared card") if kind == "card"
+                 else config.get("short_description") or "",
+        "long": "" if kind in ("archive", "card") else config.get("long_description") or "",
     }
     return re.sub(r"\{\{(\w+)\}\}", lambda m: html.escape(values[m[1]]), _read(TEMPLATE))
 
@@ -356,3 +357,65 @@ def sync_cmd(every):
             what = exc.message
         if what not in ("no page", "no agent"):
             click.echo(f"  {name}: {what}")
+
+
+# ── Share one card ───────────────────────────────────────────────────────────
+SHARED_DIR = Path.home() / ".las" / "shared"
+_FILE_REF = re.compile(r"""(?P<pre>(?:src|href|poster)=["']|url\(["']?)communication-files/(?P<rel>[^"')?#]+)""")
+
+
+def export_card(folder: Path, card_id: str) -> tuple[str, str]:
+    """One card as a standalone HTML: the agent's look, the card, its images inlined.
+
+    Opens anywhere (a mail attachment, another machine, AirDrop) with nothing
+    else: no stamp polling, no mic, no links back. Returns (title, html).
+    """
+    import base64
+    import mimetypes
+    config_file = agent_config_path(folder)
+    config = json.loads(config_file.read_text(encoding="utf-8")) if config_file else {}
+    card = _find(folder / PAGE, card_id) or _find(folder / ARCHIVE, card_id)
+    if not card:
+        raise click.ClickException(f"no card {card_id} in {folder / PAGE}")
+    doc = _render(config, "card", 0)
+    at = doc.index("\n", doc.index(CARDS_MARK)) + 1
+    doc = doc[:at] + card["block"] + doc[at:]
+    doc = re.sub(r"<title>.*?</title>", lambda _m: f"<title>{html.escape(card['title'])} — {html.escape(config.get('name') or '')}</title>", doc, count=1, flags=re.S)
+
+    def inline(m: re.Match) -> str:
+        file = (folder / FILES / m["rel"]).resolve()
+        if not file.is_relative_to((folder / FILES).resolve()) or not file.is_file() or file.stat().st_size > 25 * 1024 * 1024:
+            return m[0]
+        mime = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+        return f"{m['pre']}data:{mime};base64,{base64.b64encode(file.read_bytes()).decode()}"
+    return card["title"], _FILE_REF.sub(inline, doc)
+
+
+def share_file(folder: Path, card_id: str, out: Path | None = None) -> tuple[str, Path]:
+    """Write the exported card to `out` (default ~/.las/shared/<agent>-<card>.html)."""
+    title, doc = export_card(folder, card_id)
+    config_file = agent_config_path(folder)
+    name = (json.loads(config_file.read_text(encoding="utf-8")).get("name") if config_file else None) or folder.name
+    target = out or SHARED_DIR / f"{re.sub(r'[^A-Za-z0-9._-]+', '-', name)}-{card_id}.html"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _write(target, doc)
+    return title, target
+
+
+@page.command("share")
+@click.argument("card_id")
+@click.option("--to", "to", default=None, help="Send it to another agent (a message with the file's path).")
+@click.option("--out", type=click.Path(dir_okay=False, path_type=Path), default=None, help="Where to write it (default ~/.las/shared/).")
+def share_cmd(card_id, to, out):
+    """One card as a standalone HTML file — for a mail, another machine, another agent."""
+    folder, config = _agent()
+    title, target = share_file(folder, card_id, out)
+    click.echo(target)
+    if to:
+        from cli import api
+        me = config.get("name") or folder.name
+        es = str(config.get("locale") or "").startswith("es")
+        text = (f"[{me}] Te comparto la tarjeta «{title}»: {target} — abrila en el navegador." if es
+                else f"[{me}] Sharing the card “{title}” with you: {target} — open it in a browser.")
+        api.post("/agents/send", {"to": to, "message": text, "source": "agent", "from_agent": me})
+        click.echo(f"Sent to {to}.")

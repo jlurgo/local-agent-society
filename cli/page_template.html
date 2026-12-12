@@ -52,8 +52,8 @@ img, video, svg, canvas, iframe { display: block; max-width: 100%; }
 .goals { list-style: none; margin: 6px 0 0; padding: 0; font: 500 18px/1.4 var(--display); }
 .goals li { padding: 11px 0; border-top: 2px solid currentColor; }
 .goals:not(:has(li)) { display: none; }
-[data-kind=archive] .cover { min-height: 0; }
-[data-kind=archive] .masthead { font-size: clamp(40px, 8vw, 110px); }
+[data-kind=archive] .cover, [data-kind=card] .cover { min-height: 0; }
+[data-kind=archive] .masthead, [data-kind=card] .masthead { font-size: clamp(40px, 8vw, 110px); }
 
 /* ── contents ── */
 .contents { max-width: 1400px; margin: 0 auto; padding: clamp(28px, 5vw, 64px) var(--gutter); font-family: var(--display); }
@@ -113,6 +113,22 @@ button.copy:hover, button.copy:focus-visible, button.copy.done { opacity: 1; col
 button.copy:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 button.copy.done { color: var(--ok) !important; }
 .card > header > button.copy { top: 12px; right: 12px; color: var(--on-agent) !important; background: transparent !important; opacity: .7; }
+/* share one card: beside its copy button, a small menu that grows down from it */
+.card > header > button.share { all: unset; box-sizing: border-box; position: absolute; top: 12px; right: 48px; z-index: 2; width: 30px; height: 30px; display: grid; place-items: center;
+  cursor: pointer; border-radius: 6px; color: var(--on-agent); opacity: .7; }
+.card > header > button.share:hover, .card > header > button.share:focus-visible, .card > header > button.share[aria-expanded=true] { opacity: 1; }
+.card > header > button.share:focus-visible { outline: 3px solid var(--on-agent); }
+.card > header > button.share svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.share-menu { position: absolute; top: 46px; right: 12px; z-index: 5; background: var(--sheet); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 10px 30px oklch(0 0 0 / .18);
+  display: grid; min-width: 230px; padding: 6px; font: 600 15px/1.3 var(--display); }
+.share-menu[hidden] { display: none; }
+.share-menu > :is(button, a) { all: unset; cursor: pointer; padding: 10px 12px; border-radius: 4px; }
+.share-menu > :is(button, a):is(:hover, :focus-visible) { background: var(--tint); color: var(--accent); }
+.share-menu .to { display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--line); margin-top: 4px; }
+.share-menu select { flex: 1; font: inherit; padding: 6px; background: var(--sheet); color: var(--ink); border: 1px solid var(--line); }
+.share-menu .to button { padding: 6px 12px; }
+.share-menu .note { padding: 6px 12px; font-weight: 500; font-size: 13px; color: var(--ink-2); }
+.share-menu .note:empty { display: none; }
 :is(p, h3, h4, ul, ol).copyable:not(:hover, :focus-within) > button.copy:not(.done) { opacity: 0; }   /* text only shows it on hover */
 .panel.copyable > button.copy, pre.copyable > button.copy, figure.copyable > button.copy { background: var(--tint) !important; }
 /* tables: a narrow rail at the right edge — the table's button on the header row, one per row below; one per column in the header */
@@ -167,7 +183,8 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 <!-- las:script — rewritten by `las page` -->
 <script>
 (() => {
-  const root = document.documentElement, es = root.lang.startsWith('es'), archive = root.dataset.kind === 'archive';
+  // kind: page | archive | card (one card exported to share: no live parts, no navigation)
+  const root = document.documentElement, es = root.lang.startsWith('es'), archive = root.dataset.kind !== 'page', single = root.dataset.kind === 'card';
   const $ = (s, el = document) => el.querySelector(s);
   const make = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
   const day = iso => new Intl.DateTimeFormat(root.lang, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
@@ -180,12 +197,14 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     $('header', c).append(make('p', { className: 'dates', textContent: when }));
   }
   const nav = $('.contents');
-  if (cards.length) nav.append(make('ol', {}, ...cards.map(c => make('li', {}, make('a', { href: '#' + c.id },
+  if (single) nav.remove();
+  else if (cards.length) nav.append(make('ol', {}, ...cards.map(c => make('li', {}, make('a', { href: '#' + c.id },
     make('span', { textContent: $('h2', c).textContent }), make('time', { dateTime: c.dataset.updated, textContent: day(c.dataset.updated) }))))));
   else nav.append(make('p', { className: 'empty', textContent: archive ? (es ? 'No hay tarjetas archivadas.' : 'No archived cards.')
     : (es ? 'Pedime que te explique algo en profundidad y lo armo acá, en una tarjeta.' : 'Ask me to explain something in depth and I will build it here, on a card.') }));
   const archived = +$('meta[name=las-archived]').content;
-  if (archive) nav.append(make('a', { className: 'more', href: 'communication.html', textContent: es ? 'Volver a la página' : 'Back to the page' }));
+  if (single) { /* nothing to go back to */ }
+  else if (archive) nav.append(make('a', { className: 'more', href: 'communication.html', textContent: es ? 'Volver a la página' : 'Back to the page' }));
   else if (archived) nav.append(make('a', { className: 'more', href: 'communication-archive.html', textContent: es ? `Archivo (${archived})` : `Archive (${archived})` }));
 
   // The name fills the cover, whatever its length.
@@ -258,6 +277,56 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     if (b.matches('ol')) return [...b.querySelectorAll(':scope > li')].map((li, i) => `${i + 1}. ${read(li)}`).join('\n');
     return read(b);
   };
+  // Share one card: a standalone HTML of just that card (its look, its images inside), made by the backend
+  // (`las page share`). Download it, hand it to the system's share sheet (mail, AirDrop, Messages), or send it
+  // to another agent. A page opened as a file has no backend to ask: it only offers the served page.
+  function shareButton(c, h, title) {
+    const servedPage = /^https?:$/.test(location.protocol) && pageAgentName;
+    const btn = h.appendChild(make('button', { className: 'share', type: 'button', title: es ? 'Compartir esta tarjeta' : 'Share this card' }));
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
+    btn.setAttribute('aria-label', btn.title); btn.setAttribute('aria-expanded', 'false');
+    const menu = h.appendChild(make('div', { className: 'share-menu', hidden: true }));
+    const note = make('p', { className: 'note' });
+    const url = `/agents/${encodeURIComponent(pageAgentName)}/share/${encodeURIComponent(c.id)}`;
+    const file = async () => new File([await (await fetch(url)).blob()], `${pageAgentName}-${c.id}.html`, { type: 'text/html' });
+    if (!servedPage) {
+      menu.append(make('a', { href: `http://localhost:8700/agents/${encodeURIComponent($('meta[name=las-agent]')?.content || '')}/page/#${c.id}`,
+        textContent: es ? 'Abrir la página servida para compartir' : 'Open the served page to share' }));
+    } else {
+      menu.append(make('a', { href: url + '?download=1', download: `${pageAgentName}-${c.id}.html`, textContent: es ? 'Descargar la tarjeta (.html)' : 'Download the card (.html)' }));
+      if (navigator.canShare) {
+        const sys = menu.appendChild(make('button', { type: 'button', textContent: es ? 'Compartir… (mail, AirDrop, Mensajes)' : 'Share… (mail, AirDrop, Messages)' }));
+        sys.addEventListener('click', async () => {
+          try { const f = await file(); if (navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title }); else location.href = url + '?download=1'; }
+          catch (e) { if (e.name !== 'AbortError') note.textContent = e.message; }
+        });
+      }
+      const to = menu.appendChild(make('div', { className: 'to' }));
+      const pick = to.appendChild(make('select', { ariaLabel: es ? 'Agente' : 'Agent' }));
+      const send = to.appendChild(make('button', { type: 'button', textContent: es ? 'Enviar' : 'Send' }));
+      send.addEventListener('click', async () => {
+        if (!pick.value) return;
+        note.textContent = es ? 'Enviando…' : 'Sending…';
+        try {
+          const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: pick.value }) });
+          if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+          note.textContent = es ? `Enviada a ${pick.value}.` : `Sent to ${pick.value}.`;
+        } catch (e) { note.textContent = (es ? 'No se pudo enviar: ' : 'Could not send: ') + e.message; }
+      });
+      btn.addEventListener('click', async () => {
+        if (pick.options.length) return;
+        try {
+          const names = Object.keys(await (await fetch('/agents')).json()).filter(n => n !== pageAgentName).sort((a, b) => a.localeCompare(b));
+          pick.append(make('option', { value: '', textContent: es ? 'Enviar a un agente…' : 'Send to an agent…' }), ...names.map(n => make('option', { value: n, textContent: n })));
+        } catch {}
+      });
+    }
+    menu.append(note);
+    btn.addEventListener('click', () => { menu.hidden = !menu.hidden; btn.setAttribute('aria-expanded', String(!menu.hidden)); if (menu.hidden) note.textContent = ''; });
+    addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); btn.focus(); } });
+    addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } });
+  }
+  const pageAgentName = decodeURIComponent((location.pathname.match(/\/agents\/([^/]+)\/page/) || [])[1] || '');
   for (const c of cards) {
     const title = $('h2', c)?.textContent.trim() || c.id, ref = `[${agentName} — ${title}]\n`;
     const h = $(':scope > header', c), body = $(':scope > .body', c);
@@ -265,6 +334,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
       const lead = $('.lead', h);
       return ref + [lead && read(lead), ...(body ? [...body.children].filter(b => !b.matches('script, style, [hidden]')).map(text) : [])].filter(Boolean).join('\n\n');
     }));
+    if (h && !single && !c.hasAttribute('data-noshare')) shareButton(c, h, title);
     if (!body) continue;
     for (const t of body.querySelectorAll('table')) {
       if (t.closest('[data-nocopy]')) continue;

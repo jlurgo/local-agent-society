@@ -159,3 +159,18 @@ def test_sync_gives_an_old_page_the_new_script_and_never_creates_one(agent, tmp_
     (bare / mod.PAGE).write_text("<html>mine</html>", encoding="utf-8")
     assert mod.sync_folder(bare) == "made by hand, left alone"
     assert html_of(bare) == "<html>mine</html>"
+
+
+def test_one_card_exports_as_a_standalone_page_with_its_images_inside(tmp_path):
+    from cli.commands import page as pg
+    folder = tmp_path / "robo"
+    (folder / "communication-files").mkdir(parents=True)
+    (folder / ".las-agent.json").write_text('{"name": "Robo", "color": "#3366ff", "locale": "es-AR"}')
+    (folder / "communication-files" / "dot.png").write_bytes(b"\x89PNG fake")
+    doc = pg._render({"name": "Robo", "color": "#3366ff", "locale": "es-AR"}, "page", 0)
+    at = doc.index("\n", doc.index(pg.CARDS_MARK)) + 1
+    card = '<!-- card:uno -->\n<article class="card" id="uno" data-created="2026-12-01T10:00" data-updated="2026-12-01T10:00"><header><h2>Uno</h2></header><div class="body"><img src="communication-files/dot.png"></div></article>\n<!-- /card:uno -->\n'
+    (folder / "communication.html").write_text(doc[:at] + card + doc[at:])
+    title, out = pg.export_card(folder, "uno")
+    assert title == "Uno" and 'data-kind="card"' in out and "data:image/png;base64," in out
+    assert "communication-files/dot.png" not in out and "<title>Uno — Robo</title>" in out
