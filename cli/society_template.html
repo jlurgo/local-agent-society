@@ -6,15 +6,16 @@
      language as the agent page (cli/page_template.html): one ink per agent, Archivo + Literata. -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Society</title>
+<title>LAS — Local Agent Society</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&display=swap">
 <style>
 /* The page itself is printed in a neutral ink; every card re-inks itself with its agent's color (.ink). */
 :root {
-  --agent: oklch(.56 .012 85);
+  --agent: #2a2b63; /* the app's own indigo (widget-electron/build/icon.png): paper, ink and lines all derive from it */
+  --mint: #8fe3c9;  /* the icon's nodes */
   --on-agent: #ffffff;
-  color-scheme: light dark;
+  color-scheme: light; /* a page to read: always the light paper, whatever the system theme */
   --ok: light-dark(#0b7a3e, #5fd394); --warn: light-dark(#9a5b00, #f5b544); --bad: light-dark(#c01f2e, #ff7b81);
   --display: Archivo, "Helvetica Neue", Arial, sans-serif;
   --text: Literata, Charter, Georgia, serif;
@@ -31,6 +32,7 @@
   --ink-2: light-dark(oklch(from var(--agent) .43 min(c, .05) h), oklch(from var(--agent) .76 min(c, .03) h));
   --accent: light-dark(oklch(from var(--agent) min(l, .48) c h), oklch(from var(--agent) max(l, .76) min(c, .16) h));
 }
+:root { --paper: oklch(.955 .014 280); --sheet: oklch(.99 .004 280); } /* the society's own paper: a quiet grey-indigo, the app's hue without its weight */
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 18px/1.55 var(--text); overflow-x: clip; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; }
@@ -44,6 +46,7 @@ html.zoomed { overflow: hidden; }
 /* ── level 1: the society ── */
 .mast { padding: clamp(26px, 5vw, 64px) var(--gutter) clamp(18px, 3vw, 36px); display: grid; gap: 14px; max-width: 1600px; margin: 0 auto; }
 .mast h1 { font-weight: 900; font-size: clamp(64px, 13vw, 196px); line-height: .8; letter-spacing: -.045em; }
+.mast .full { margin: 0; font: 800 clamp(26px, 3.4vw, 48px)/1.05 var(--display); letter-spacing: -.025em; color: var(--ink); }
 .mast .sum { font: 600 clamp(19px, 1.9vw, 26px)/1.3 var(--display); letter-spacing: -.01em; max-width: 60ch; color: var(--ink-2); }
 .mast .sum b { color: var(--ink); font-weight: 750; }
 .mast .roll { display: flex; height: 10px; margin-top: 8px; }
@@ -191,7 +194,8 @@ svg.talkwire circle { fill: var(--accent); }
 <body>
 <main id="society">
   <header class="mast">
-    <h1 data-t="title"></h1>
+    <h1>LAS</h1>
+    <p class="full">Local Agent Society</p>
     <p class="sum"></p>
     <div class="roll" aria-hidden="true"></div>
   </header>
@@ -258,7 +262,6 @@ svg.talkwire circle { fill: var(--accent); }
   const tell = (type, agent) => { try { (window.ReactNativeWebView || null)?.postMessage(JSON.stringify({ type, agent })); if (parent !== window) parent.postMessage({ type, agent }, '*'); } catch {} };
 
   document.title = T.title;
-  $('[data-t=title]').textContent = T.title;
 
   let S = { agents: [], topics: [], env: null }, byName = new Map(), etag = '', current = null, focusTag = null;
   const kidsOf = name => S.agents.filter(a => a.parent === name);
