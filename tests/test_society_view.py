@@ -199,3 +199,20 @@ def test_a_pinned_card_is_kept_for_every_screen(app):
     assert client.post("/society/pin", json={"agent": "Relay"}, headers={"Origin": "https://evil.example"}).status_code == 403
     client.post("/society/pin", json={"agent": "Relay", "pinned": False})
     assert client.get("/society/state").json()["pinned"] == []
+
+
+# ── las open ──
+
+def test_las_open_opens_the_general_page_or_an_agents_once(monkeypatch):
+    from cli.commands import open_cmd as mod
+    opened = []
+    monkeypatch.setattr(mod.browser, "front", lambda: "https://las.x")
+    monkeypatch.setattr(mod.browser, "open_once", lambda url, match: opened.append((url, match)) or "focused")
+    monkeypatch.setattr(mod, "_agents", lambda: [{"name": "dev-LAS", "has_page": True}, {"name": "Team Knowledge", "has_page": False}])
+    out = CliRunner().invoke(mod.open_page, [])
+    assert out.exit_code == 0 and opened[-1][0] == "https://las.x/" and "https://las.x/$" in opened[-1][1] and "tab reused" in out.output
+    CliRunner().invoke(mod.open_page, ["DEV-las"])
+    assert opened[-1][0] == "https://las.x/dev-las/" and "https://las.x/dev-las/" in opened[-1][1] and "https://las.x/dev-las$" in opened[-1][1]
+    CliRunner().invoke(mod.open_page, ["team-knowledge"])   # no page yet: the general page, zoomed into it
+    assert opened[-1][0] == "https://las.x/#/Team%20Knowledge"
+    assert CliRunner().invoke(mod.open_page, ["nobody"]).exit_code != 0

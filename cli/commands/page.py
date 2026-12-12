@@ -216,6 +216,9 @@ def _open(path: Path, card_id: str = "") -> None:
     config = agent_config_path(path.parent)
     name = json.loads(config.read_text(encoding="utf-8")).get("name") if config else ""
     match = browser.prefixes(f"/agents/{urllib.parse.quote(name)}/page/" if name else "/-none-/", (path.parent / PAGE).as_uri())
+    if name:   # and at its short address, the one page_url gives: las.<machine>/<agent>/
+        short = urllib.parse.quote(name.lower().replace(" ", "-"))
+        match += browser.prefixes(f"/{short}/") + browser.prefixes(f"/{short}$")
     if browser.open_once(url, match) == "focused":
         click.echo("(the page was already open — brought it forward)")
 

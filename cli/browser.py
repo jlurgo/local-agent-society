@@ -89,10 +89,65 @@ end if
 return ""'''
 
 
+# Chromium browsers are reached by process id through ScriptingBridge, not by name: AppleScript's
+# `tell application "Google Chrome"` picks ONE running instance, and an automation Chrome (wavi's
+# WhatsApp profile, a test browser) is often the one it picks. Only the human's own instances are
+# asked: no --user-data-dir, no --remote-debugging, no helper (--type=). Those are never touched.
+_JXA = r"""
+ObjC.import('ScriptingBridge');
+function run(argv) {
+  const [pid, url, match] = [parseInt(argv[0]), argv[1], JSON.parse(argv[2])];
+  const app = $.SBApplication.applicationWithProcessIdentifier(pid);
+  const get = (o, k) => o.performSelector(k);
+  const hit = u => match.some(p => p.endsWith('$') ? (u === p.slice(0, -1) || u.startsWith(p.slice(0, -1) + '#')) : u.startsWith(p));
+  const wins = get(app, 'windows'); let kept = null; const extra = [];
+  for (let i = 0; i < wins.count; i++) {
+    const w = wins.objectAtIndex(i), tabs = get(w, 'tabs');
+    for (let j = 0; j < tabs.count; j++) {
+      const t = tabs.objectAtIndex(j), u = ObjC.unwrap(get(t, 'URL')) || '';
+      if (!hit(u)) continue;
+      if (kept) extra.push(t); else kept = { w, t, j, u };
+    }
+  }
+  if (!kept) return '';
+  extra.forEach(t => t.performSelector('close'));   // one page, one tab: the copies go
+  if (kept.u !== url) kept.t.performSelectorWithObject('setURL:', $(url));
+  kept.w.performSelectorWithObject('setActiveTabIndex:', $.NSNumber.numberWithInt(kept.j + 1));
+  kept.w.performSelectorWithObject('setIndex:', $.NSNumber.numberWithInt(1));
+  app.activate;
+  return 'found';
+}
+"""
+
+
+def _human_pids(app: str) -> list[int]:
+    binary = f"/Applications/{app}.app/Contents/MacOS/{app}"
+    try:
+        out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    pids = []
+    for line in out.splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        if cmd == binary or (cmd.startswith(binary + " ") and not any(f in cmd for f in ("--user-data-dir", "--remote-debugging", "--type=", "--headless"))):
+            pids.append(int(pid))
+    return pids
+
+
 def focus_existing(url: str, match: list[str]) -> bool:
     if sys.platform != "darwin":
         return False
-    for app in (*CHROMIUM, "Safari"):
+    import json
+    for app in CHROMIUM:
+        for pid in _human_pids(app):
+            try:
+                r = subprocess.run(["osascript", "-l", "JavaScript", "-e", _JXA, str(pid), url, json.dumps(match)],
+                                   capture_output=True, text=True, timeout=6)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if r.stdout.strip() == "found":
+                return True
+    for app in ("Safari",):
         try:
             r = subprocess.run(["osascript", "-e", _script(app, url, match)], capture_output=True, text=True, timeout=4)
         except (OSError, subprocess.TimeoutExpired):
