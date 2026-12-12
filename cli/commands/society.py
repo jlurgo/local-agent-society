@@ -17,7 +17,7 @@ from cli import browser
 
 def society_url(agent: str | None = None) -> str:
     """The view's URL, zoomed into `agent` when given (#/<name>)."""
-    return browser.front() + "/society/" + (f"#/{quote(agent, safe='')}" if agent else "")
+    return browser.front() + "/" + (f"#/{quote(agent, safe='')}" if agent else "")
 
 
 @click.command("society")
@@ -29,5 +29,5 @@ def society(agent, print_only):
     if print_only:
         click.echo(url)
         return
-    how = browser.open_once(url, browser.prefixes("/society/"))
+    how = browser.open_once(url, browser.prefixes("/$") + browser.prefixes("/society/"))
     click.echo(f"{url}  ({'tab reused' if how == 'focused' else 'opened'})")

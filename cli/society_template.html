@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="{{lang}}">
 <head>
-<!-- The society view (GET /society/, backend/main.py): every agent of this Mac as a card in its own color,
+<!-- The society view (GET / — https://las.<machine>/ — and /device/society/, backend/main.py): every agent of this Mac as a card in its own color,
      topics cabled to the agents working on them, a zoom into one agent. Data: /society/state. Same visual
      language as the agent page (cli/page_template.html): one ink per agent, Archivo + Literata. -->
 <meta charset="utf-8">
@@ -82,7 +82,16 @@ svg.cables.over { z-index: 3; }
 .card .open { position: absolute; inset: 0; z-index: 0; }
 .card .open:focus-visible { outline-color: var(--accent); outline-offset: 3px; }
 .card > :not(.open) { position: relative; pointer-events: none; }
-.card :is(.mic, .kid) { pointer-events: auto; }
+.card :is(.mic, .kid, .pin) { pointer-events: auto; }
+/* The pin: a thumbtack in the footer, next to the mic. Pinned cards ride in the top band, on every screen. */
+.card footer .tools { display: flex; align-items: center; gap: 10px; }
+.pin { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: inherit; opacity: .55; transition: opacity .15s, transform .15s; }
+.pin svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; transform: rotate(35deg); }
+.pin:hover, .pin:focus-visible { opacity: 1; }
+.pin[aria-pressed=true] { opacity: 1; }
+.pin[aria-pressed=true] svg { fill: currentColor; transform: rotate(0deg); }
+.card:not(.working) .pin { position: absolute; top: 16px; right: 66px; }
+.card.pinned { box-shadow: 0 0 0 3px var(--paper), 0 0 0 6px var(--agent); }
 .card h3 { font-weight: 850; font-size: 26px; line-height: .98; letter-spacing: -.03em; overflow-wrap: anywhere; display: flex; align-items: center; gap: 10px; }
 .card .of { font: 500 15px/1.2 var(--display); opacity: .8; margin-top: -4px; }
 .card .desc { font-size: 16px; line-height: 1.4; }
@@ -201,6 +210,7 @@ svg.talkwire circle { fill: var(--accent); }
   </header>
   <div class="society">
     <svg class="cables" aria-hidden="true"></svg>
+    <section class="band pinned" hidden><h2></h2><div class="grid mid"></div></section>
     <section class="band working" hidden><h2></h2><div class="topics" hidden></div><div class="grid big"></div></section>
     <section class="band awake" hidden><h2></h2><div class="grid mid"></div></section>
     <section class="band asleep" hidden><h2></h2><div class="grid small"></div></section>
@@ -220,7 +230,7 @@ svg.talkwire circle { fill: var(--accent); }
 (() => {
   const root = document.documentElement, es = root.lang.startsWith('es');
   const T = es ? {
-    title: 'Sociedad', working: 'Trabajando ahora', awake: 'Con el widget abierto', asleep: 'Descansando', topics: 'Temas',
+    title: 'Sociedad', pinned: 'Fijadas', pin: n => `Fijar a ${n} arriba`, unpin: n => `Soltar a ${n}`, working: 'Trabajando ahora', awake: 'Con el widget abierto', asleep: 'Descansando', topics: 'Temas',
     agents: n => n === 1 ? '1 agente' : `${n} agentes`, on: env => env ? ` en ${env}` : ' en esta Mac',
     busy: n => n === 1 ? '1 trabajando' : `${n} trabajando`, open: n => `${n} con el widget abierto`,
     terminals: n => n === 1 ? '1 terminal' : `${n} terminales`, speaking: 'hablando', untitled: 'sesión sin título',
@@ -234,7 +244,7 @@ svg.talkwire circle { fill: var(--accent); }
     empty: 'Todavía no hay agentes en esta Mac. Creá uno con las agent new.', idle: 'en reposo', away: 'en otra máquina',
     focusNote: t => `Tocá #${t} de nuevo para ver a todos.`,
   } : {
-    title: 'Society', working: 'Working now', awake: 'Widget open', asleep: 'Resting', topics: 'Topics',
+    title: 'Society', pinned: 'Pinned', pin: n => `Pin ${n} to the top`, unpin: n => `Unpin ${n}`, working: 'Working now', awake: 'Widget open', asleep: 'Resting', topics: 'Topics',
     agents: n => n === 1 ? '1 agent' : `${n} agents`, on: env => env ? ` on ${env}` : ' on this Mac',
     busy: n => `${n} working`, open: n => `${n} with the widget open`,
     terminals: n => n === 1 ? '1 terminal' : `${n} terminals`, speaking: 'speaking', untitled: 'untitled session',
@@ -301,6 +311,14 @@ svg.talkwire circle { fill: var(--accent); }
     return make('span', { className: 'state' });
   };
 
+  const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>';
+  const isPinned = a => (S.pinned || []).includes(a.name);
+  const pinButton = a => {
+    const on = isPinned(a), label = on ? T.unpin(a.name) : T.pin(a.name);
+    const b = make('button', { type: 'button', className: 'pin', innerHTML: PIN, title: label });
+    b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', String(on)); b.dataset.pin = a.name;
+    return b;
+  };
   // ── cards ──
   const kidChip = a => {
     const b = inked(make('button', { type: 'button', className: 'kid' + (isWorking(a) ? ' live' : ''), textContent: a.name }), a);
@@ -308,9 +326,9 @@ svg.talkwire circle { fill: var(--accent); }
     return b;
   };
   const tier = a => isWorking(a) ? 'working' : a.inactive ? 'asleep' : 'awake';
-  const cardSig = (a, ctx) => JSON.stringify([a, ctx, kidsOf(a.name).map(k => [k.name, k.color, isWorking(k)]), Math.floor(Date.now() / 60000)]);
+  const cardSig = (a, ctx) => JSON.stringify([a, ctx, isPinned(a), kidsOf(a.name).map(k => [k.name, k.color, isWorking(k)]), Math.floor(Date.now() / 60000)]);
   const card = (a, ctx) => {
-    const el = inked(make('article', { className: 'card ' + tier(a) }), a);
+    const el = inked(make('article', { className: 'card ' + tier(a) + (isPinned(a) ? ' pinned' : '') }), a);
     el.dataset.name = a.name;
     const open = make('button', { type: 'button', className: 'open' });
     open.setAttribute('aria-label', T.openAgent(a.name)); open.dataset.open = a.name;
@@ -321,7 +339,7 @@ svg.talkwire circle { fill: var(--accent); }
       a.short_description ? make('p', { className: 'desc', textContent: a.short_description }) : null,
       isWorking(a) ? taskList(a) : null,
       kids.length ? make('div', { className: 'kids' }, ...kids.map(kidChip)) : null,
-      make('footer', {}, stateLine(a), micButton(a))].filter(Boolean));
+      make('footer', {}, stateLine(a), make('span', { className: 'tools' }, pinButton(a), micButton(a) || ''))].filter(Boolean));
     el.dataset.sig = cardSig(a, ctx);
     return el;
   };
@@ -341,8 +359,9 @@ svg.talkwire circle { fill: var(--accent); }
   const society = $('.society'), cables = $('svg.cables');
   const renderSociety = () => {
     const all = S.agents, roots = all.filter(a => !a.parent || !byName.has(a.parent));
-    const working = all.filter(isWorking);
-    const awake = roots.filter(a => !isWorking(a) && !a.inactive), asleep = roots.filter(a => !isWorking(a) && a.inactive);
+    const pinned = (S.pinned || []).map(n => byName.get(n)).filter(Boolean), free = a => !isPinned(a);
+    const working = all.filter(isWorking).filter(free);
+    const awake = roots.filter(a => free(a) && !isWorking(a) && !a.inactive), asleep = roots.filter(a => free(a) && !isWorking(a) && a.inactive);
     const sum = $('.sum'); sum.replaceChildren(make('b', { textContent: T.agents(all.length) }), T.on(S.env) + '. ',
       working.length ? T.busy(working.length) + (awake.length ? ', ' : '.') : '', awake.length ? T.open(awake.length) + '.' : '');
     const roll = $('.roll'); roll.replaceChildren(...all.map(a => make('i', { className: isWorking(a) ? 'on' : '', style: `--c:${a.color}` })));
@@ -351,6 +370,7 @@ svg.talkwire circle { fill: var(--accent); }
       $('h2', b).replaceChildren(title, make('span', { textContent: String(list.length) }));
       fill($('.grid', b), list, ctx);
     };
+    band('.band.pinned', pinned, T.pinned, { of: true, kids: true });
     band('.band.working', working, T.working, { of: true, kids: true });
     band('.band.awake', awake, T.awake, { kids: true });
     band('.band.asleep', asleep, T.asleep, { kids: true });
@@ -417,7 +437,16 @@ svg.talkwire circle { fill: var(--accent); }
   society.addEventListener('pointerover', e => { const c = e.target.closest('.card'); if (c !== hovered && e.pointerType === 'mouse') { hovered = c; wire(); } });
   society.addEventListener('pointerleave', () => { if (hovered) { hovered = null; wire(); } });
   society.addEventListener('focusin', e => { const c = e.target.closest('.card'); if (c !== hovered) { hovered = c; wire(); } });
-  society.addEventListener('click', e => {
+  society.addEventListener('click', async e => {
+    const p = e.target.closest('.pin');
+    if (p) {
+      e.preventDefault(); e.stopPropagation();
+      const name = p.dataset.pin, on = !(S.pinned || []).includes(name);
+      S.pinned = on ? [...(S.pinned || []).filter(n => n !== name), name] : (S.pinned || []).filter(n => n !== name);
+      renderSociety();   // at once; the server's answer (and every other screen) follows on the next poll
+      try { await fetch(`${base}/society/pin`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: name, pinned: on }) }); etag = ''; load(); } catch {}
+      return;
+    }
     const t = e.target.closest('.topic');
     if (t) { focusTag = focusTag === t.dataset.tag ? null : t.dataset.tag; renderSociety(); }
   });

@@ -44,7 +44,10 @@ def prefixes(path: str, file_uri: str | None = None) -> list[str]:
 
 def _script(app: str, url: str, match: list[str]) -> str:
     esc = lambda s: s.replace("\\", "\\\\").replace('"', '\\"')
-    tests = " or ".join(f'u starts with "{esc(p)}"' for p in match)
+    # A prefix ending in "$" is the whole address (plus any #anchor): the society lives at the bare root,
+    # and "starts with https://las.ba-mac/" would also catch every agent's page.
+    tests = " or ".join(f'u is "{esc(p[:-1])}" or u starts with "{esc(p[:-1])}#"' if p.endswith("$")
+                        else f'u starts with "{esc(p)}"' for p in match)
     if app == "Safari":
         return f'''
 if application "Safari" is running then

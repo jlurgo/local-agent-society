@@ -1863,6 +1863,34 @@ def _speaking_now() -> list[str]:
                        if p.get("granted") and p["playing"].is_set() and not p["done"].is_set()})
 
 
+# Pinned cards: the agents the human keeps at the top of the society, on every screen (Mac and phone alike).
+PINNED_FILE = DATA_DIR / "society-pinned.json"
+_pinned_lock = threading.Lock()
+
+
+class PinRequest(BaseModel):
+    agent: str
+    pinned: bool = True
+
+
+@app.post("/society/pin")
+@app.post("/device/society/pin")
+def society_pin(body: PinRequest, request: Request):
+    """Pin (or unpin) an agent's card: it moves to the top band of the society view."""
+    origin = request.headers.get("origin")
+    if origin and not request.url.path.startswith("/device/") and not re.fullmatch(LOCAL_ORIGIN, origin):
+        raise HTTPException(403, "only the society page can pin")
+    with _registry_lock:
+        if body.agent not in load_json(REGISTRY_FILE, {}):
+            raise HTTPException(404, f"no agent {body.agent!r}")
+    with _pinned_lock:
+        pinned = [n for n in load_json(PINNED_FILE, []) if n != body.agent]
+        if body.pinned:
+            pinned.append(body.agent)
+        save_json(PINNED_FILE, pinned)
+    return {"ok": True, "pinned": pinned}
+
+
 def _society_state_body() -> dict:
     from cli.commands.page import on_color
     from cli.hierarchy import parent_of
@@ -1902,9 +1930,11 @@ def _society_state_body() -> dict:
             "has_page": bool(folder) and (Path(folder) / "communication.html").is_file(),
             "speaking": name in speaking,
         })
+    with _pinned_lock:
+        pinned = [n for n in load_json(PINNED_FILE, []) if n in live]
     return {"env": os.environ.get("VORTEXIA_ENV_NAME") or None,
             "locale": majority_locale([a["locale"] for a in agents]),
-            "agents": agents, "topics": topics_of(titles)}
+            "agents": agents, "topics": topics_of(titles), "pinned": pinned}
 
 
 @app.get("/society/state")
@@ -1922,12 +1952,17 @@ def society_state(request: Request):
 
 
 @app.get("/society")
+@app.get("/society/")
+def society_old_address():
+    """The society moved to the bare root (https://las.<machine>/): old links land there."""
+    return RedirectResponse("/", status_code=307)
+
+
 @app.get("/device/society")
 def society_page_root(request: Request):
     return RedirectResponse(str(request.url.path) + "/", status_code=307)
 
 
-@app.get("/society/", response_class=HTMLResponse)
 @app.get("/device/society/", response_class=HTMLResponse)
 def society_page():
     """The society view. Its language is the one most agents here speak."""
@@ -3451,8 +3486,9 @@ def front_info():
 
 
 @app.get("/", include_in_schema=False)
-def front_root():
-    return RedirectResponse("/society/", status_code=307)
+def front_page():
+    """https://las.<machine>/ is the society itself: the general LAS page, the phone app's too."""
+    return society_page()
 
 
 def _agent_by_loose_name(key: str) -> str | None:

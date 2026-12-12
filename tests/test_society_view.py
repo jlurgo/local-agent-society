@@ -51,7 +51,7 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(_threading, "Thread", _NoStartThread)
     import backend.main as main
     monkeypatch.undo()
-    for attr, file in (("REGISTRY_FILE", "registry.json"), ("SESSIONS_FILE", "sessions.json"), ("INACTIVE_FILE", "inactive.json"),
+    for attr, file in (("REGISTRY_FILE", "registry.json"), ("SESSIONS_FILE", "sessions.json"), ("INACTIVE_FILE", "inactive.json"), ("PINNED_FILE", "pinned.json"),
                        ("PORTS_FILE", "ports.json"), ("ARCHIVED_AGENTS_FILE", "archived-agents.json")):
         monkeypatch.setattr(main, attr, tmp_path / file)
     monkeypatch.setattr(main, "_vortexia_publish", lambda *a, **k: True)
@@ -136,13 +136,14 @@ def test_state_marks_who_is_speaking(app):
 
 def test_page_is_served_in_the_societys_language(app):
     _main, client, _session = app
-    for path in ("/society/", "/device/society/"):
+    for path in ("/", "/device/society/"):
         res = client.get(path)
         assert res.status_code == 200 and res.headers["content-type"].startswith("text/html")
         assert '<html lang="es-MX">' in res.text and "{{" not in res.text
         assert "/society/state" in res.text and "/voice" in res.text
-    res = client.get("/society", follow_redirects=False)
-    assert res.status_code == 307 and res.headers["location"].endswith("/society/")
+    for old in ("/society", "/society/"):   # the society moved to the bare root; old links land there
+        res = client.get(old, follow_redirects=False)
+        assert res.status_code == 307 and res.headers["location"] == "/"
 
 
 def test_the_page_frames_only_agent_pages(app):
@@ -169,12 +170,32 @@ def test_las_society_opens_the_view(monkeypatch):
     monkeypatch.setattr(mod.browser, "front", lambda: "http://las.localhost:8700")
     monkeypatch.setattr(mod.browser, "open_once", lambda url, match: opened.append((url, match)) or "opened")
     assert CliRunner().invoke(mod.society, []).exit_code == 0
-    assert opened[0][0] == "http://las.localhost:8700/society/"
+    assert opened[0][0] == "http://las.localhost:8700/"
+    assert "http://las.localhost:8700/$" in opened[0][1]                # the bare root, exactly (not every agent page under it)
     assert "http://localhost:8700/society/" in opened[0][1]   # an older tab at the old address is reused too
     out = CliRunner().invoke(mod.society, ["Team Knowledge", "--print"])
-    assert out.output.strip() == "http://las.localhost:8700/society/#/Team%20Knowledge" and len(opened) == 1
+    assert out.output.strip() == "http://las.localhost:8700/#/Team%20Knowledge" and len(opened) == 1
 
 
 def test_las_society_is_registered():
     from cli.main import cli
     assert "society" in cli.commands
+
+
+def test_an_exact_prefix_matches_only_the_root_and_its_anchors():
+    from cli import browser
+    s = browser._script("Google Chrome", "https://las.x/", ["https://las.x/$", "https://las.x/society/"])
+    assert 'u is "https://las.x/" or u starts with "https://las.x/#"' in s and 'u starts with "https://las.x/society/"' in s
+    assert 'u starts with "https://las.x/"' + ")" not in s
+
+
+def test_a_pinned_card_is_kept_for_every_screen(app):
+    _main, client, _session = app
+    assert client.get("/society/state").json()["pinned"] == []
+    res = client.post("/society/pin", json={"agent": "Relay"})
+    assert res.status_code == 200 and res.json()["pinned"] == ["Relay"]
+    assert client.get("/device/society/state").json()["pinned"] == ["Relay"]   # the phone sees the same pin
+    assert client.post("/society/pin", json={"agent": "Nobody"}).status_code == 404
+    assert client.post("/society/pin", json={"agent": "Relay"}, headers={"Origin": "https://evil.example"}).status_code == 403
+    client.post("/society/pin", json={"agent": "Relay", "pinned": False})
+    assert client.get("/society/state").json()["pinned"] == []

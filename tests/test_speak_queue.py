@@ -460,7 +460,8 @@ def test_voice_from_the_page_is_kept_and_queued_only_from_this_machine(app_modul
 def test_short_addresses_lead_to_the_society_and_to_an_agent(app_module, client, tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "REGISTRY_FILE", tmp_path / "registry.json")
     (tmp_path / "registry.json").write_text(json.dumps({"dev-LAS": {"path": str(tmp_path)}}))
-    assert client.get("/", follow_redirects=False).headers["location"] == "/society/"
+    root = client.get("/", follow_redirects=False)
+    assert root.status_code == 200 and "Local Agent Society" in root.text   # the society itself, at the bare root
     (tmp_path / "communication.html").write_text("<html>dev</html>")
     assert client.get("/dev-las", follow_redirects=False).headers["location"] == "/dev-las/"
     assert client.get("/dev-las/").text == "<html>dev</html>" and client.get("/DEV-LAS/communication.html").status_code == 200
