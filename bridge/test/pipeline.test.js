@@ -66,3 +66,16 @@ test('http interceptor obeys handled/continue+rewrite and FAILS OPEN on any erro
   assert.equal(await bad.handle(ctxFor({ text: 'x' })), CONTINUE);
   assert.throws(() => httpInterceptor({}), TypeError);
 });
+
+test('two sources never deliver at once: the sink gets one message at a time, in arrival order', async () => {
+  const { Bridge } = await import('../src/bridge.js');
+  const { Pipeline } = await import('../src/pipeline.js');
+  let busy = 0, maxBusy = 0;
+  const seen = [];
+  const sink = { deliver: async (ctx) => { busy++; maxBusy = Math.max(maxBusy, busy); await new Promise((r) => setTimeout(r, 20)); seen.push(ctx.envelope.text); busy--; } };
+  const source = { publish: async () => {} };
+  const bridge = new Bridge({ agent: 'Robo', source, pipeline: new Pipeline([]), sink });
+  await Promise.all([bridge.handle({ text: 'uno', from: 'a' }), bridge.handle({ text: 'dos', from: 'b' })]);
+  assert.equal(maxBusy, 1);
+  assert.deepEqual(seen, ['uno', 'dos']);
+});

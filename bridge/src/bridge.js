@@ -31,6 +31,10 @@ export class Bridge {
     this.sessionSource = sessionSource;
     this.defaultWatcher = defaultWatcher;
     this.attachDelayMs = attachDelayMs;
+    // One delivery at a time: the agent mailbox and the session inbox are two
+    // sources, and a headless session runs one turn per message — two at once
+    // forked the same conversation (Vortexia, 2026-12-12).
+    this._turns = Promise.resolve();
     this.isDefault = false;
     this.agentAttached = false;
     this._attachTimer = null;
@@ -125,7 +129,9 @@ export class Bridge {
       this.log(`${this.agent}: ${ctx.envelope.kind} from ${ctx.envelope.from} handled by ${handledBy}`);
       return { handledBy };
     }
-    await this.sink.deliver(ctx);
+    const turn = this._turns.then(() => this.sink.deliver(ctx));
+    this._turns = turn.catch(() => {});
+    await turn;
     this.status?.bump();
     // Activity: this session is the one being used — unless it was only the
     // widget asking every session for a title, which must not reshuffle the default.
