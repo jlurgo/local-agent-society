@@ -69,15 +69,25 @@ class RemoteHolds:
 
     def __init__(self, ttl_s: float = HOLD_TTL_S, clock=time.monotonic):
         self._until: dict[str, float] = {}
+        self._since: dict[str, float] = {}
         self._ttl, self._clock = ttl_s, clock
         self._lock = threading.Lock()
 
     def record(self, env: str, holding: bool) -> None:
         with self._lock:
+            now = self._clock()
             if holding:
-                self._until[env] = self._clock() + self._ttl
+                if self._until.get(env, 0) <= now:
+                    self._since[env] = now
+                self._until[env] = now + self._ttl
             else:
                 self._until.pop(env, None)
+                self._since.pop(env, None)
+
+    def since(self, env: str) -> float | None:
+        """When `env`'s current hold began (this clock), None if it holds nothing."""
+        with self._lock:
+            return self._since.get(env) if self._until.get(env, 0) > self._clock() else None
 
     def holders(self) -> list[str]:
         now = self._clock()
@@ -114,3 +124,19 @@ def parse_speaking(payload: dict, neighbors: list[str]) -> tuple[str, bool] | No
     if env not in neighbors or not isinstance(signal, dict) or signal.get("type") != SPEAKING:
         return None
     return env, bool(signal.get("on"))
+
+
+def floor_is_mine(own_env: str, claimed_at: float, rivals: dict[str, float | None]) -> bool:
+    """May this machine play, having claimed the floor at `claimed_at`?
+
+    `rivals` maps each neighbor speaking now to when its turn began (same
+    clock). One that began before our claim has the floor: wait. Ones that
+    began after it claimed at the same moment as us (each saw the other only
+    after announcing): the lower env name goes first, so both sides agree.
+    """
+    for env, began in rivals.items():
+        if began is None or began < claimed_at:
+            return False
+        if not own_env or env < own_env:
+            return False
+    return True

@@ -256,7 +256,7 @@ def _wait_unless_held(event: threading.Event, timeout: float, step: float = 0.25
     while remaining > 0:
         if event.wait(min(step, remaining)):
             return True
-        if not _mic_held():
+        if not (_mic_held() or _remote_speakers.held()):   # a neighbor's voice: our clip waits its turn, not its budget
             remaining -= step
     return event.is_set()
 
@@ -2057,12 +2057,45 @@ def react_silently(req: SpeakRequest):
     return {"ok": True}
 
 
+FLOOR_LISTEN_S = 0.6     # after announcing a claim: long enough for a neighbor's own claim to arrive
+FLOOR_WAIT_MAX_S = 180.0 # a neighbor that never says "done" lapses well before this anyway
+
+
+def _take_floor(speak_id: str) -> None:
+    """Block until this machine may start the clip: nobody nearby is speaking,
+    and if a neighbor claimed at the same moment, the lower env name goes first.
+    Two Macs in one room used to start together: each only announced its turn
+    once its clip was synthesized and granted, after checking at pop time."""
+    own = os.environ.get("VORTEXIA_ENV_NAME") or ""
+    deadline = time.monotonic() + FLOOR_WAIT_MAX_S
+    while time.monotonic() < deadline:
+        while _remote_speakers.held() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        with _speak_acks_lock:
+            pending = _speak_acks.get(speak_id)
+            if pending is None:
+                return
+            pending["claiming"] = True     # _watch_own_speech announces it now
+        claimed_at = time.monotonic()
+        time.sleep(FLOOR_LISTEN_S)
+        rivals = {env: _remote_speakers.since(env) for env in _remote_speakers.holders()}
+        if nb.floor_is_mine(own, claimed_at, rivals):
+            return
+        with _speak_acks_lock:
+            if speak_id in _speak_acks:
+                _speak_acks[speak_id]["claiming"] = False
+        logger.info(f"[nearby] {', '.join(rivals)} took the floor first — speak {speak_id[:8]} waits")
+        time.sleep(0.2)
+
+
 @app.post("/queue/ack")
 def ack_speak(req: SpeakAckRequest):
     """The widget playing a speak envelope reports `started`, asks `playing`
     right before the audio starts, then reports `done` (or `skipped` with a
     reason). `known: false` means that id is no longer the current turn:
     harmless for the other phases, a refusal for `playing` (don't play)."""
+    if req.phase == "playing" and _neighbors.all():
+        _take_floor(req.id)
     known = _ack_speak(req.id, req.phase, req.duration_ms)
     if req.phase == "playing" and not known:
         logger.info(f"[tts] speak {req.id[:8]} refused: its turn already ended — not played over the current one")
@@ -2177,7 +2210,7 @@ def _watch_own_speech() -> None:
     while True:
         time.sleep(0.25)
         with _speak_acks_lock:
-            now_on = any(p["granted"] and not p["done"].is_set() for p in _speak_acks.values())
+            now_on = any((p["granted"] or p.get("claiming")) and not p["done"].is_set() for p in _speak_acks.values())
         if now_on != was or (now_on and time.monotonic() - last > nb.SPEAKING_RENEW_S):
             for env in _neighbors.all():
                 _vortexia_publish(nb.SEND_TOPIC, {"to": env, "signal": nb.speaking_signal(now_on)})

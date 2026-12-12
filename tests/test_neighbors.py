@@ -45,3 +45,27 @@ def test_parse_speaking_only_from_neighbors():
     assert nb.parse_speaking({"from": "x", "signal": nb.speaking_signal(True)}, ["uy-mac"]) is None
     assert nb.parse_speaking({"from": "uy-mac", "signal": nb.mic_hold_signal(True)}, ["uy-mac"]) is None
     assert nb.parse_recv({"from": "uy-mac", "signal": nb.speaking_signal(True)}, ["uy-mac"]) is None
+
+
+def test_floor_one_voice_at_a_time_across_machines():
+    from backend import neighbors as n
+    # nobody speaking: go
+    assert n.floor_is_mine("ba-mac", 10.0, {})
+    # a neighbor already speaking before our claim: wait
+    assert not n.floor_is_mine("ba-mac", 10.0, {"uy-mac": 9.0})
+    # both claimed at the same moment: the lower env name goes first, on both sides
+    assert n.floor_is_mine("ba-mac", 10.0, {"uy-mac": 10.2})
+    assert not n.floor_is_mine("uy-mac", 10.0, {"ba-mac": 10.2})
+    # no env name here: never jump in
+    assert not n.floor_is_mine("", 10.0, {"uy-mac": 10.2})
+
+
+def test_remote_holds_remember_when_a_turn_began():
+    from backend import neighbors as n
+    t = [100.0]
+    h = n.RemoteHolds(ttl_s=5, clock=lambda: t[0])
+    h.record("uy-mac", True)
+    t[0] = 102; h.record("uy-mac", True)   # renewal keeps the start
+    assert h.since("uy-mac") == 100.0
+    h.record("uy-mac", False)
+    assert h.since("uy-mac") is None
