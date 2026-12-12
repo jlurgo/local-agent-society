@@ -14,9 +14,14 @@
  * Only one connection can hold the session. A rival with the same client
  * id kicks this one; if reconnected connections die within seconds three
  * times in a row (connection *lifetime*, not wall-clock spacing — a Mac
- * that slept jumps the clock) it's a takeover fight and 'takeover' is
- * emitted instead of fighting forever. A drop after a full keep-alive
- * period is ordinary (sleep, broker restart) and just reconnects.
+ * that slept jumps the clock) it may be a takeover fight. A broker that is
+ * restarting or crash-looping drops connections the same way (seen on uy-mac,
+ * 2026-12-12: `las update` restarted vortexia, the bridge took it for a
+ * takeover, exited, and the session lost its channel). So before giving up it
+ * checks the broker with a throwaway connection: steady broker → a real
+ * takeover, 'takeover' is emitted instead of fighting forever; broker down or
+ * dropping it too → just a restart, keep reconnecting. A drop after a full
+ * keep-alive period is ordinary (sleep, broker restart) and just reconnects.
  */
 import { EventEmitter } from 'node:events';
 import mqtt from 'mqtt';
@@ -42,6 +47,8 @@ export class MailboxSource extends EventEmitter {
     fightDrops = 3,
     fightLifetimeMs = 15_000,
     redeliverDelayMs = 5_000,
+    brokerSteady,
+    steadyMs = 5_000,
     now = () => performance.now(),
   }) {
     super();
@@ -56,6 +63,9 @@ export class MailboxSource extends EventEmitter {
     this.fightDrops = fightDrops;
     this.fightLifetimeMs = fightLifetimeMs;
     this.redeliverDelayMs = redeliverDelayMs;
+    this.steadyMs = steadyMs;
+    this.brokerSteady = brokerSteady || ((url) => this._probe(url));
+    this.probing = false;
     this.now = now;
     this.client = null;
     this.stopped = false;
@@ -78,7 +88,8 @@ export class MailboxSource extends EventEmitter {
     this.deliver = deliver;
     this.stopped = false;
     const port = await resolveMqttPort({ explicit: this.port });
-    const client = this.connect(`mqtt://${this.host}:${port}`, {
+    this.url = `mqtt://${this.host}:${port}`;
+    const client = this.connect(this.url, {
       clientId: this._clientId,
       clean: false,
       protocolVersion: 4,
@@ -107,16 +118,24 @@ export class MailboxSource extends EventEmitter {
       this.emit('connect', { sessionPresent, port });
     });
 
-    client.on('close', () => {
-      if (this.stopped) return;
+    client.on('close', async () => {
+      if (this.stopped || this.probing) return;
       const lived = this.now() - this.connectedAt;
       this.shortLived = lived < this.fightLifetimeMs ? this.shortLived + 1 : 0;
       if (this.shortLived >= this.fightDrops) {
-        this.log(`${this.agent}: mailbox session lost ${this.fightDrops} times in a row within seconds of connecting — another consumer keeps taking it over, giving up`);
-        this.stopped = true;
-        client.end(true);
-        this.emit('takeover');
-        return;
+        this.probing = true;
+        const steady = await this.brokerSteady(this.url).catch(() => false);
+        this.probing = false;
+        if (this.stopped) return;
+        if (steady) {
+          this.log(`${this.agent}: mailbox session lost ${this.fightDrops} times in a row within seconds of connecting, with the broker steady — another consumer keeps taking it over, giving up`);
+          this.stopped = true;
+          client.end(true);
+          this.emit('takeover');
+          return;
+        }
+        this.shortLived = 0;
+        this.log(`${this.agent}: the broker itself is restarting (a throwaway connection did not hold either) — not a takeover, still reconnecting`);
       }
       this.log(`${this.agent}: connection dropped after ${Math.round(lived / 1000)}s — reconnecting, mailbox session kept by the broker`);
       this.emit('reconnect', { lived });
@@ -130,6 +149,28 @@ export class MailboxSource extends EventEmitter {
     });
 
     return this;
+  }
+
+  /** True when a throwaway connection to the broker connects and stays up for `steadyMs`. */
+  _probe(url) {
+    return new Promise((resolve) => {
+      const probe = this.connect(url, {
+        clientId: `las-probe-${Math.random().toString(16).slice(2, 10)}`,
+        clean: true, protocolVersion: 4, reconnectPeriod: 0, connectTimeout: this.steadyMs,
+      });
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { probe.end(true); } catch { /* already gone */ }
+        resolve(ok);
+      };
+      let timer = setTimeout(() => done(false), this.steadyMs * 2);
+      probe.on('connect', () => { clearTimeout(timer); timer = setTimeout(() => done(true), this.steadyMs); });
+      probe.on('close', () => done(false));
+      probe.on('error', () => done(false));
+    });
   }
 
   _onPacket(packet, done) {

@@ -83,7 +83,7 @@ test('acks (calls done) only AFTER deliver resolved; drops the connection and do
 test('a takeover fight (3 drops within seconds of connecting) emits takeover; a long-lived connection dropping is just a reconnect', async () => {
   const { connect, clients } = fakeMqtt();
   let t = 0;
-  const src = new MailboxSource({ agent: 'Robo', port: 1, connect, now: () => t, fightLifetimeMs: 15000 });
+  const src = new MailboxSource({ agent: 'Robo', port: 1, connect, now: () => t, fightLifetimeMs: 15000, brokerSteady: async () => true });
   await src.start(async () => {});
   const c = clients[0];
   const events = [];
@@ -93,6 +93,7 @@ test('a takeover fight (3 drops within seconds of connecting) emits takeover; a 
   c.emit('connect', { sessionPresent: true }); t += 1000; c.emit('close');    // short 1
   c.emit('connect', { sessionPresent: true }); t += 1000; c.emit('close');    // short 2
   c.emit('connect', { sessionPresent: true }); t += 1000; c.emit('close');    // short 3 -> fight
+  await tick();
   assert.deepEqual(events, ['reconnect', 'reconnect', 'reconnect', 'takeover']);
   assert.deepEqual(c.ended, [true]);
   c.emit('close');
@@ -108,4 +109,30 @@ test('publish is QoS 1, not retained; stop ends cleanly (session kept)', async (
   await src.stop();
   assert.deepEqual(clients[0].ended, [false]);
   await assert.rejects(src.publish('t', {}), /not connected/);
+});
+
+test('short drops while the broker itself restarts are not a takeover: it keeps reconnecting', async () => {
+  const { connect, clients } = fakeMqtt();
+  let t = 0;
+  const src = new MailboxSource({ agent: 'Robo', port: 1, connect, now: () => t, fightLifetimeMs: 15000, brokerSteady: async () => false });
+  await src.start(async () => {});
+  const c = clients[0];
+  const events = [];
+  src.on('takeover', () => events.push('takeover'));
+  for (let i = 0; i < 7; i++) { c.emit('connect', { sessionPresent: true }); t += 1000; c.emit('close'); await tick(); }
+  assert.deepEqual(events, []);
+  assert.deepEqual(c.ended, []);
+  await src.stop();
+});
+
+test('the default broker check: a throwaway connection that holds means steady, one that drops means restarting', async () => {
+  const { connect, clients } = fakeMqtt();
+  const src = new MailboxSource({ agent: 'Robo', port: 1, connect, steadyMs: 10 });
+  const held = src._probe('mqtt://x');
+  clients[0].emit('connect');
+  assert.equal(await held, true);
+  assert.match(clients[0].options.clientId, /^las-probe-/);
+  const dropped = src._probe('mqtt://x');
+  clients[1].emit('connect'); clients[1].emit('close');
+  assert.equal(await dropped, false);
 });
