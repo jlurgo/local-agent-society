@@ -87,7 +87,7 @@ def recordings(root: Path | None = None) -> list[Path]:
     base = root or AUDIO_DIR
     if not base.exists():
         return []
-    files = [p for p in base.glob("*/*/*") if p.suffix in (".wav", ".m4a", ".flac") and p.is_file()]
+    files = [p for p in base.glob("*/*/*") if p.suffix in (".wav", ".m4a", ".flac", ".webm", ".ogg") and p.is_file()]
     return sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
@@ -172,3 +172,72 @@ def maintain(root: Path | None = None, now: float | None = None) -> dict:
                        f"`las audio` muestra qué ocupa lugar; `las audio compress` comprime los viejos, "
                        f"`las audio set --budget-gb N` sube el límite. No se borró nada.")
     return {**use, "settings": s, "compressed": compressed, "budget_bytes": budget, "warning": warning}
+
+
+# ── Recordings that arrive as a file (the agent's page) ──────────────────────
+EXT = {"audio/wav": ".wav", "audio/x-wav": ".wav", "audio/wave": ".wav", "audio/webm": ".webm",
+       "audio/ogg": ".ogg", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/flac": ".flac"}
+PAGE_ENV = "local-page"   # the inbox folder (and `from`) of clips recorded by a page on this machine
+
+
+def device_inbox() -> Path:
+    """Where the widget's device-audio consumer picks clips up (widget-electron/lib/deviceAudio.js)."""
+    first = (os.getenv("VORTEXIA_DEVICE_INBOX") or "").split(os.pathsep)[0]
+    return Path(first) if first else Path(__file__).resolve().parents[2] / "vortexia" / "data" / "device-inbox"
+
+
+def wav_info(data: bytes) -> dict:
+    """{rate, channels, duration_ms} from a PCM WAV header, {} if it isn't one."""
+    import struct
+    if len(data) < 44 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        return {}
+    pos, info = 12, {}
+    while pos + 8 <= len(data):
+        cid, size = data[pos:pos + 4], struct.unpack("<I", data[pos + 4:pos + 8])[0]
+        if cid == b"fmt " and size >= 16:
+            _fmt, ch, rate, byte_rate = struct.unpack("<HHII", data[pos + 8:pos + 20])
+            info.update(channels=ch, rate=rate, byte_rate=byte_rate)
+        if cid == b"data" and info.get("byte_rate"):
+            n = min(size, len(data) - pos - 8)
+            return {"rate": info["rate"], "channels": info["channels"], "duration_ms": int(n * 1000 / info["byte_rate"])}
+        pos += 8 + size + (size & 1)
+    return {}
+
+
+def save_upload(agent: str, data: bytes, mime: str, session: str | None = None,
+                root: Path | None = None, inbox: Path | None = None, now: float | None = None) -> dict:
+    """Keep a recording sent as a file, then queue it for transcription to `agent`.
+
+    The kept copy is hard-linked into the device inbox (a copy if links can't
+    be made), so the consumer deleting its clip after delivery leaves the
+    recording here. The sidecar is written last, atomically: the consumer
+    scans for it.
+    """
+    import hashlib
+    import secrets
+    t = now if now is not None else time.time()
+    ext = EXT.get(mime, ".audio")
+    stamp = time.localtime(t)
+    folder = agent_dir(agent, root) / time.strftime("%Y-%m-%d", stamp)
+    folder.mkdir(parents=True, exist_ok=True)
+    kept = folder / f"{time.strftime('%H%M%S', stamp)}-{secrets.token_hex(4)}{ext}"
+    kept.write_bytes(data)
+    info = wav_info(data) if ext == ".wav" else {}
+    audio = {"path": str(kept), "format": "wav" if ext == ".wav" else ext.lstrip("."), **info}
+    sha = hashlib.sha256(data).hexdigest()
+    box = (inbox or device_inbox()) / PAGE_ENV
+    box.mkdir(parents=True, exist_ok=True)
+    clip = box / f"{sha}{ext}"
+    if not clip.exists():
+        try:
+            os.link(kept, clip)
+        except OSError:
+            shutil.copyfile(kept, clip)
+    notice = {"type": "device-audio", "from": PAGE_ENV, "label": "page", "path": str(clip), "sha256": sha, "mime": mime,
+              "target": {"agent": agent, **({"session": session} if session else {})},
+              "capturedAt": int(t * 1000), "kept": audio,
+              **({"durationMs": info["duration_ms"]} if info.get("duration_ms") else {})}
+    tmp = box / f".{sha}.json.tmp"
+    tmp.write_text(json.dumps(notice), encoding="utf-8")
+    tmp.replace(box / f"{sha}.json")
+    return {"audio": audio, "queued": str(clip)}

@@ -68,6 +68,9 @@ def _entry(envelope: dict, session: str | None) -> dict:
     # phone), so a surface can tell the phone's turns from the Mac's.
     if isinstance(envelope.get("via"), str) and envelope["via"]:
         e["via"] = envelope["via"]
+    # A dictation's recording (cli/audio_store.py): a surface can offer to play it.
+    if isinstance(envelope.get("audio"), dict) and isinstance(envelope["audio"].get("path"), str):
+        e["audio"] = {k: v for k, v in envelope["audio"].items() if k in ("path", "duration_ms", "rate", "channels", "lang", "format")}
     sess = envelope.get("session") or session
     if sess:
         e["session"] = sess

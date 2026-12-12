@@ -3095,6 +3095,31 @@ async function decodeCompressedAudio(bytes) {
   });
 }
 
+const LOCAL_PAGE_ENV = 'local-page';   // cli/audio_store.py PAGE_ENV
+
+/** A phone's clips are the human's recordings too: copy them into ~/.las/audio
+ * (as they came, no re-encoding) before the inbox deletes them. */
+function keepDeviceClips(agent, clips) {
+  try {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const safe = String(agent || 'agent').replace(/[^A-Za-z0-9._ -]+/g, '_').replace(/^[ .]+|[ .]+$/g, '') || 'agent';
+    const dir = path.join(AUDIO_DIR, safe, `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const base = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${clips[0].sha256.slice(0, 8)}`;
+    const kept = clips.map((c, i) => {
+      const dst = path.join(dir, `${base}${clips.length > 1 ? `-${i + 1}` : ''}${path.extname(c.path) || '.m4a'}`);
+      fs.copyFileSync(c.path, dst);
+      return dst;
+    });
+    const ms = clips.reduce((s, c) => s + (c.durationMs || 0), 0);
+    return { path: kept[0], format: path.extname(kept[0]).slice(1), ...(ms ? { duration_ms: ms } : {}) };
+  } catch (err) {
+    log.warn('device-audio', `phone recording not kept: ${err && err.message ? err.message : err}`);
+    return null;
+  }
+}
+
 function deviceAudioDeps() {
   return {
     roots: () => DEVICE_INBOX_ROOTS,
@@ -3112,16 +3137,20 @@ function deviceAudioDeps() {
     // A mic dictation of the target agent, exactly as its widget's mic
     // sends one (from = to = the agent, source human): the backend picks
     // the session unless the phone named one.
-    deliver: async (clip, text) => {
+    deliver: async (clip, text, clips = [clip]) => {
       // via: the agent's spoken answer goes back to this phone, not the Mac.
-      const body = { message: text, to: clip.target.agent, source: 'human', from_agent: clip.target.agent, via: `device:${clip.from}` };
+      // A page on this Mac (`local-page`) is not a phone: its answer plays here.
+      const local = clip.from === LOCAL_PAGE_ENV;
+      const body = { message: text, to: clip.target.agent, source: 'human', from_agent: clip.target.agent, ...(local ? {} : { via: `device:${clip.from}` }) };
       if (clip.target.session) body.session = clip.target.session;
+      const audio = clip.kept || keepDeviceClips(clip.target.agent, clips);
+      if (audio) body.audio = audio;
       const res = await fetch(`${REGISTRY_URL}/agents/send`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
       const json = await res.json().catch(() => ({}));
       return res.ok && json.injected ? { ok: true } : { ok: false, error: json.detail || `HTTP ${res.status}` };
     },
     reply: async (to, payload) => {
-      if (!deviceAudioClient) return;
+      if (!deviceAudioClient || to === LOCAL_PAGE_ENV) return;   // a local page reads its answer from the agent, not a reply
       try {
         await deviceAudioClient.sendConfirmed(to, JSON.stringify(payload), { from: deviceAudio.SYSTEM_MAILBOX, source: 'system' });
       } catch (err) {

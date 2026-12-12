@@ -76,6 +76,8 @@ function parseNotice(input) {
       capturedAt: Number.isFinite(payload.capturedAt) ? payload.capturedAt : null,
       target: { agent: target.agent.trim(), ...(session ? { session } : {}) },
       ...(recording ? { recording } : {}),
+      // Already kept in ~/.las/audio by whoever queued it (a page on this Mac): its {path, …}.
+      ...(payload.kept && typeof payload.kept === 'object' && typeof payload.kept.path === 'string' ? { kept: payload.kept } : {}),
     },
   };
 }
@@ -274,7 +276,7 @@ DeviceAudioQueue.prototype._finishRecording = async function _finishRecording(re
     this.finished.add(recordingId);
     return;
   }
-  const res = await deps.deliver(first, text);
+  const res = await deps.deliver(first, text, parts.map((p) => p.clip));
   if (!res || !res.ok) {
     // Kept on disk: the whole recording is retried together later (each
     // segment re-transcribed), never one segment on its own.

@@ -4,7 +4,7 @@ Port: 8700
 """
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 import hashlib
@@ -2039,6 +2039,76 @@ def audio_maintain(body: AudioSaved):
                                             "kind": "react", "text": result["warning"], "ts": int(time.time() * 1000)})
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}
+
+
+# ── The agent's page, served (cli/commands/page.py) ──────────────────────────
+# Opened from localhost instead of file://, the page can use the microphone
+# (a secure origin: the browser asks once and remembers) and talk to this
+# backend on its own origin. The same page reaches the phone through /device/.
+PAGE_FILES = {"communication.html", "communication-archive.html"}
+PAGE_DIR = "communication-files"
+VOICE_MAX_BYTES = 1024 * 1024 * 1024   # a 1 GB take: over an hour of 48 kHz stereo 24-bit
+
+
+def _agent_folder(name: str) -> Path:
+    registry = load_json(REGISTRY_FILE, {})
+    path = registry.get(name, {}).get("path")
+    if not path:
+        raise HTTPException(404, f"no agent named {name}")
+    return Path(path)
+
+
+def _page_file(name: str, rel: str) -> Path:
+    folder = _agent_folder(name)
+    rel = rel or "communication.html"
+    parts = Path(rel).parts
+    allowed = rel in PAGE_FILES or (len(parts) >= 2 and parts[0] == PAGE_DIR and ".." not in parts)
+    if not allowed:
+        raise HTTPException(404, "not part of the agent's page")
+    file = (folder / rel).resolve()
+    if not file.is_relative_to(folder.resolve()) or not file.is_file():
+        raise HTTPException(404, f"{rel} not found — the agent makes its page with `las page`")
+    return file
+
+
+@app.get("/agents/{name}/page")
+@app.get("/device/agents/{name}/page")
+def agent_page_root(name: str, request: Request):
+    return RedirectResponse(str(request.url.path) + "/", status_code=307)
+
+
+@app.get("/agents/{name}/page/{rel:path}")
+@app.get("/device/agents/{name}/page/{rel:path}")
+def agent_page(name: str, rel: str = ""):
+    file = _page_file(name, rel)
+    # Never cached: the page polls stamp.js and is rewritten by `las page done`.
+    return FileResponse(file, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/agents/{name}/voice")
+async def agent_voice(name: str, request: Request):
+    """A dictation recorded by the agent's page (audio/wav, raw, any rate): kept
+    in ~/.las/audio like the widget's own recordings, then handed to the widget's
+    transcriber through the same inbox the phone's clips use; the words reach
+    this agent as a mic dictation, with the recording's path."""
+    _agent_folder(name)
+    origin = request.headers.get("origin")
+    if origin and not re.fullmatch(r"https?://(localhost|127\.0\.0\.1)(:\d+)?", origin):
+        raise HTTPException(403, "only the agent's own page can send voice")
+    mime = (request.headers.get("content-type") or "").split(";")[0].strip()
+    if not mime.startswith("audio/"):
+        raise HTTPException(415, "send the recording as audio/*")
+    body = await request.body()
+    if not body:
+        raise HTTPException(422, "empty recording")
+    if len(body) > VOICE_MAX_BYTES:
+        raise HTTPException(413, "recording too large")
+    session = request.query_params.get("session") or None
+    try:
+        saved = audio_store.save_upload(name, body, mime, session=session)
+    except OSError as exc:
+        raise HTTPException(500, f"could not keep the recording: {exc}")
+    return {"ok": True, "audio": saved["audio"], "queued": saved["queued"]}
 
 
 @app.post("/queue/react")

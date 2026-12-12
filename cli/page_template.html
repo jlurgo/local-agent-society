@@ -123,7 +123,26 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 @media (hover: none) { button.copy, button.copy.row, button.copy.col { opacity: .55 !important; } }
 
 .news { position: fixed; right: 20px; bottom: 20px; z-index: 9; max-width: min(420px, calc(100vw - 40px)); text-align: left; padding: 16px 20px; box-shadow: 0 0 0 3px var(--sheet); }
-@media (max-width: 800px) { body { font-size: 18px; } .body > :is(.half, .third, .two-thirds) { grid-column: 1 / -1; } .body > .quarter { grid-column: span 6; } }
+/* Side by side with a terminal (half a screen, a quarter): each card lays itself out by ITS width, not the screen's. */
+.card { container-type: inline-size; }
+@container (max-width: 900px) { .body > :is(.half, .third, .two-thirds) { grid-column: 1 / -1; } .body > .quarter { grid-column: span 6; } }
+@container (max-width: 520px) { .body > .quarter { grid-column: 1 / -1; } .card > header h2 { font-size: 38px; } .card > header .lead { font-size: 19px; } .body h3 { font-size: 24px; } }
+@media (max-width: 800px) { body { font-size: 18px; } .cover { min-height: 72svh; } }
+@media (max-width: 520px) { body { font-size: 17px; } .cover { min-height: 60svh; } .cover-text .deck { font-size: 24px; } .goals { font-size: 16px; } .contents li a { font-size: 18px; } }
+
+/* ── the page's mic: hold to talk, release to send (only when served by the backend) ── */
+.talk { position: fixed; right: 20px; bottom: 20px; z-index: 10; display: flex; align-items: center; gap: 12px; flex-direction: row-reverse; pointer-events: none; }
+.talk button.mic { pointer-events: auto; width: 64px; height: 64px; border-radius: 50%; padding: 0; display: grid; place-items: center; background: var(--agent); color: var(--on-agent);
+  box-shadow: 0 0 0 3px var(--sheet), 0 6px 18px oklch(from var(--agent) .2 .05 h / .35); touch-action: none; -webkit-user-select: none; user-select: none; position: relative; }
+.talk button.mic svg { width: 28px; height: 28px; fill: currentColor; }
+.talk button.mic::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--accent); opacity: 0; transform: scale(calc(1 + var(--level, 0) * .5)); transition: transform .08s linear; }
+.talk[data-state=rec] button.mic { background: var(--bad); color: #fff; }
+.talk[data-state=rec] button.mic::after { opacity: .9; border-color: var(--bad); }
+.talk[data-state=send] button.mic { opacity: .6; }
+.talk .say { pointer-events: auto; background: var(--sheet); color: var(--ink); font: 600 15px/1.3 var(--display); padding: 10px 14px; box-shadow: 0 0 0 1px var(--line); max-width: min(320px, calc(100vw - 120px)); }
+.talk .say:empty { display: none; }
+.talk ~ .news, body:has(.talk) .news { bottom: 100px; }
+@media (max-width: 520px) { .talk { right: 12px; bottom: 12px; } .talk button.mic { width: 56px; height: 56px; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; } }
 </style>
 <!-- /las:head -->
@@ -270,6 +289,88 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
         return code ? b.innerText.trim() : ref + text(b);
       }));
     }
+  }
+
+  // The page's mic (served by the backend, never as file://, never inside the phone app — it has its own):
+  // hold to talk and release to send; a short tap starts hands-free, the next tap sends. The recording is raw
+  // (no echo cancellation, noise suppression or gain), at the mic's own rate, sent whole as a 24-bit WAV; the
+  // backend keeps it in ~/.las/audio and the agent gets the words, like a widget dictation.
+  const served = /^https?:$/.test(location.protocol) && !location.pathname.startsWith('/device/');
+  const pageAgent = decodeURIComponent((location.pathname.match(/\/agents\/([^/]+)\/page/) || [])[1] || '');
+  if (served && pageAgent && !archive && navigator.mediaDevices?.getUserMedia) {
+    const talk = document.body.appendChild(make('div', { className: 'talk' }));
+    const mic = talk.appendChild(make('button', { className: 'mic', type: 'button', title: es ? `Mantené apretado para hablarle a ${pageAgent}` : `Hold to talk to ${pageAgent}` }));
+    mic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59a6 6 0 0 0 5-5.91Z"/></svg>';
+    mic.setAttribute('aria-label', mic.title);
+    const say = talk.appendChild(make('p', { className: 'say' }));
+    say.setAttribute('aria-live', 'polite');
+    let rec = null, downAt = 0, handsFree = false, sayTimer;
+    const tell = (text, ms) => { say.textContent = text; clearTimeout(sayTimer); if (ms) sayTimer = setTimeout(() => { say.textContent = ''; }, ms); };
+    const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    const wav = (chunks, channels, rate) => {
+      const frames = chunks.reduce((n, c) => n + c.length / channels, 0), bytes = frames * channels * 3;
+      const buf = new DataView(new ArrayBuffer(44 + bytes)), str = (o, s) => [...s].forEach((ch, i) => buf.setUint8(o + i, ch.charCodeAt(0)));
+      str(0, 'RIFF'); buf.setUint32(4, 36 + bytes, true); str(8, 'WAVEfmt '); buf.setUint32(16, 16, true); buf.setUint16(20, 1, true);
+      buf.setUint16(22, channels, true); buf.setUint32(24, rate, true); buf.setUint32(28, rate * channels * 3, true); buf.setUint16(32, channels * 3, true);
+      buf.setUint16(34, 24, true); str(36, 'data'); buf.setUint32(40, bytes, true);
+      let o = 44;
+      for (const c of chunks) for (let i = 0; i < c.length; i++) {
+        const v = Math.round(Math.max(-1, Math.min(1, c[i])) * 0x7fffff);
+        buf.setUint8(o, v & 255); buf.setUint8(o + 1, (v >> 8) & 255); buf.setUint8(o + 2, (v >> 16) & 255); o += 3;
+      }
+      return new Blob([buf], { type: 'audio/wav' });
+    };
+    const start = async () => {
+      if (rec) return;
+      rec = { chunks: [], t0: performance.now() };
+      talk.dataset.state = 'rec';
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 }, sampleRate: { ideal: 48000 } } });
+        if (!rec) { stream.getTracks().forEach(t => t.stop()); return; }
+        const set = stream.getAudioTracks()[0].getSettings(), channels = Math.max(1, Math.min(2, set.channelCount || 1));
+        const ctx = new AudioContext(set.sampleRate ? { sampleRate: set.sampleRate } : undefined);
+        const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(8192, channels, channels), mute = ctx.createGain();
+        mute.gain.value = 0;
+        proc.onaudioprocess = e => {
+          const n = e.inputBuffer.length, out = new Float32Array(n * channels);
+          let peak = 0;
+          for (let c = 0; c < channels; c++) { const d = e.inputBuffer.getChannelData(c); for (let i = 0; i < n; i++) { out[i * channels + c] = d[i]; peak = Math.max(peak, Math.abs(d[i])); } }
+          rec?.chunks.push(out);
+          mic.style.setProperty('--level', Math.min(1, peak * 3).toFixed(2));
+          if (rec) tell((es ? 'Escuchando ' : 'Listening ') + clock((performance.now() - rec.t0) / 1000));
+        };
+        src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+        Object.assign(rec, { stream, ctx, proc, channels, rate: ctx.sampleRate });
+      } catch (err) {
+        rec = null; talk.dataset.state = '';
+        tell(es ? 'El navegador no dio el micrófono. Permitilo en el candado de la barra de direcciones.' : 'The browser gave no microphone. Allow it from the lock in the address bar.', 8000);
+      }
+    };
+    const stop = async (send = true) => {
+      const r = rec; rec = null; handsFree = false;
+      mic.style.setProperty('--level', 0);
+      if (!r) return;
+      r.stream?.getTracks().forEach(t => t.stop());
+      try { r.proc?.disconnect(); r.ctx?.close(); } catch {}
+      const secs = (performance.now() - r.t0) / 1000;
+      if (!send || !r.chunks.length || secs < .4) { talk.dataset.state = ''; tell(send ? (es ? 'Muy corto: no se envió nada.' : 'Too short: nothing sent.') : '', 3000); return; }
+      talk.dataset.state = 'send'; tell(es ? 'Enviando…' : 'Sending…');
+      try {
+        const res = await fetch(`/agents/${encodeURIComponent(pageAgent)}/voice`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav(r.chunks, r.channels, r.rate) });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.status);
+        tell(es ? `Enviado a ${pageAgent}. Te contesta por voz.` : `Sent to ${pageAgent}. It answers by voice.`, 5000);
+      } catch (err) {
+        tell((es ? 'No se pudo enviar: ' : 'Could not send: ') + err.message, 8000);
+      } finally { talk.dataset.state = ''; }
+    };
+    mic.addEventListener('pointerdown', e => { e.preventDefault(); mic.setPointerCapture(e.pointerId); if (handsFree) return; downAt = performance.now(); start(); });
+    mic.addEventListener('pointerup', () => {
+      if (handsFree) { stop(); return; }
+      if (performance.now() - downAt < 300) { handsFree = true; tell(es ? 'Manos libres: tocá de nuevo para enviar.' : 'Hands-free: tap again to send.'); return; }
+      stop();
+    });
+    mic.addEventListener('pointercancel', () => stop(false));
+    addEventListener('keydown', e => { if (e.key === 'Escape' && rec) { stop(false); tell(es ? 'Cancelado.' : 'Cancelled.', 2000); } });
   }
 
   // `las page done` rewrites communication-files/stamp.js. An open tab offers the news; nothing moves until you click.

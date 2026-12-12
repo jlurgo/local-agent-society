@@ -424,3 +424,33 @@ def test_a_silent_reaction_is_published_at_once_and_never_queued(app_module, cli
     topic, env = app_module._published[-1]
     assert topic == app_module.SPEAK_TOPIC and env["kind"] == "react" and env["to"] == "Robo" and env["text"] == "👍"
     assert client.post("/queue/react", json={"text": "  ", "name": "Robo"}).status_code == 422
+
+
+def test_the_agents_page_is_served_with_its_files_and_nothing_else(app_module, client, tmp_path, monkeypatch):
+    folder = tmp_path / "robo"
+    (folder / "communication-files").mkdir(parents=True)
+    (folder / "communication.html").write_text("<html>page</html>")
+    (folder / "communication-files" / "stamp.js").write_text("lasStamp({})")
+    (folder / "secret.txt").write_text("no")
+    (folder / ".las-agent.json").write_text('{"name": "Robo"}')
+    monkeypatch.setattr(app_module, "REGISTRY_FILE", tmp_path / "registry.json")
+    (tmp_path / "registry.json").write_text(json.dumps({"Robo": {"path": str(folder)}}))
+    assert client.get("/agents/Robo/page", follow_redirects=False).status_code == 307
+    r = client.get("/agents/Robo/page/")
+    assert r.status_code == 200 and "page" in r.text and r.headers["cache-control"] == "no-store"
+    assert client.get("/device/agents/Robo/page/communication-files/stamp.js").text == "lasStamp({})"
+    for bad in ("secret.txt", ".las-agent.json", "communication-files/../secret.txt"):
+        assert client.get(f"/agents/Robo/page/{bad}").status_code == 404
+    assert client.get("/agents/Nobody/page/").status_code == 404
+
+
+def test_voice_from_the_page_is_kept_and_queued_only_from_this_machine(app_module, client, tmp_path, monkeypatch):
+    folder = tmp_path / "robo"; folder.mkdir()
+    monkeypatch.setattr(app_module, "REGISTRY_FILE", tmp_path / "registry.json")
+    (tmp_path / "registry.json").write_text(json.dumps({"Robo": {"path": str(folder)}}))
+    calls = []
+    monkeypatch.setattr(app_module.audio_store, "save_upload", lambda name, body, mime, session=None: calls.append((name, len(body), mime)) or {"audio": {"path": "/x.wav"}, "queued": "/q.wav"})
+    ok = client.post("/agents/Robo/voice", content=b"RIFF....", headers={"content-type": "audio/wav", "origin": "http://localhost:8700"})
+    assert ok.status_code == 200 and ok.json()["audio"]["path"] == "/x.wav" and calls == [("Robo", 8, "audio/wav")]
+    assert client.post("/agents/Robo/voice", content=b"x", headers={"content-type": "audio/wav", "origin": "https://evil.example"}).status_code == 403
+    assert client.post("/agents/Robo/voice", content=b"x", headers={"content-type": "text/plain"}).status_code == 415

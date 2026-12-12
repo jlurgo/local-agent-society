@@ -60,3 +60,16 @@ def test_a_typed_runtime_sees_where_the_recording_is():
     env = {"from": "Robo", "source": "human", "text": "hola", "audio": {"path": "/x/y.wav"}}
     assert format_injection(env) == "[LAS message from mic] hola [audio: /x/y.wav]"
     assert format_injection({"from": "A", "text": "hi"}) == "[LAS message from A] hi"
+
+
+def test_a_page_recording_is_kept_and_queued_for_the_widgets_transcriber(tmp_path):
+    import json
+    data = wav(tmp_path / "src.wav", seconds=0.5).read_bytes()
+    out = store.save_upload("Robo", data, "audio/wav", root=tmp_path / "audio", inbox=tmp_path / "inbox", now=1_700_000_000)
+    kept = tmp_path / "audio" / "Robo"
+    assert out["audio"]["path"].startswith(str(kept)) and out["audio"]["rate"] == 48000 and out["audio"]["duration_ms"] == 500
+    notice = json.loads(next((tmp_path / "inbox" / "local-page").glob("*.json")).read_text())
+    assert notice["type"] == "device-audio" and notice["target"] == {"agent": "Robo"} and notice["kept"]["path"] == out["audio"]["path"]
+    # the consumer deletes its clip after delivery: the kept recording stays
+    os.unlink(notice["path"])
+    assert os.path.exists(out["audio"]["path"])

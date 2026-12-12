@@ -184,8 +184,30 @@ def _where(path: Path, card: dict) -> str:
     return f"{path}:{card['start']}-{card['end']}"
 
 
+BACKEND = "http://localhost:8700"
+
+
+def page_url(folder: Path, card_id: str = "") -> str:
+    """Served by the backend when it is up (the page's mic works there, and the
+    browser remembers its permission); the file itself otherwise."""
+    import urllib.parse
+    import urllib.request
+    anchor = f"#{card_id}" if card_id else ""
+    config = agent_config_path(folder)
+    name = json.loads(config.read_text(encoding="utf-8")).get("name") if config else None
+    if name:
+        url = f"{BACKEND}/agents/{urllib.parse.quote(name)}/page/"
+        try:
+            with urllib.request.urlopen(url, timeout=1.5) as res:
+                if res.status == 200:
+                    return url + anchor
+        except Exception:
+            pass
+    return (folder / PAGE).as_uri() + anchor
+
+
 def _open(path: Path, card_id: str = "") -> None:
-    webbrowser.open(path.as_uri() + (f"#{card_id}" if card_id else ""))
+    webbrowser.open(page_url(path.parent, card_id))
 
 
 @click.group("page", invoke_without_command=True)

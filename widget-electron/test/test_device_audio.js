@@ -247,3 +247,10 @@ test('a failed delivery retries the whole recording together', async () => {
   assert.equal(attempts, 2);
   assert.deepEqual(d.calls.delivered, ['hola mundo hola mundo']);
 });
+
+test('a clip already kept by a local page carries its recording', () => {
+  const da = require('../lib/deviceAudio');
+  const r = da.parseNotice(JSON.stringify({ type: 'device-audio', from: 'local-page', path: '/tmp/x.wav', sha256: 'a'.repeat(64), target: { agent: 'Robo' }, kept: { path: '/k/x.wav', rate: 48000 } }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.clip.kept, { path: '/k/x.wav', rate: 48000 });
+});
