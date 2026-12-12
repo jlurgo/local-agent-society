@@ -21,6 +21,7 @@ if [ "${1:-}" = "--uninstall" ]; then
   rm -f "$PLIST"
   sed -i '' '/# LAS front door$/d' /etc/hosts
   security delete-certificate -c "$CA_NAME" /Library/Keychains/System.keychain 2>/dev/null || true
+  sudo -u "$U" security delete-certificate -c "$CA_NAME" "$UHOME/Library/Keychains/login.keychain-db" 2>/dev/null || true
   echo "Front door removed (certificates left in $TLS)."; exit 0
 fi
 
@@ -49,9 +50,18 @@ sudo -u "$U" openssl req -newkey rsa:2048 -nodes -subj "/CN=$HOST" -keyout "$TLS
 sudo -u "$U" openssl x509 -req -in "$TLS/las.csr" -CA "$TLS/ca.crt" -CAkey "$TLS/ca.key" -CAcreateserial -days 825 -extfile "$TLS/las.ext" -out "$TLS/las.crt" 2>/dev/null
 chmod 600 "$TLS"/*.key
 
-echo "• trusting the local certificate authority (System keychain)"
-security delete-certificate -c "$CA_NAME" /Library/Keychains/System.keychain >/dev/null 2>&1 || true
-security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$TLS/ca.crt"
+echo "• trusting the local certificate authority"
+if sudo -u "$U" security verify-cert -c "$TLS/las.crt" -p basic >/dev/null 2>&1; then
+  echo "  already trusted"
+else
+  # macOS only writes trust settings with a person at the screen: from a plain root shell (osascript, ssh)
+  # it answers "no user interaction was possible". Then trust it in the user's login keychain instead,
+  # run as that user — Safari and Chrome honour both.
+  security delete-certificate -c "$CA_NAME" /Library/Keychains/System.keychain >/dev/null 2>&1 || true
+  security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$TLS/ca.crt" 2>/dev/null \
+    || echo "  ! not trusted yet — as yourself (not sudo) run, and accept the dialog:
+      security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db $TLS/ca.crt"
+fi
 
 echo "• /etc/hosts: $HOST → 127.0.0.1"
 sed -i '' '/# LAS front door$/d' /etc/hosts
