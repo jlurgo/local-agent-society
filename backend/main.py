@@ -1842,6 +1842,98 @@ def society_tree(request: Request):
     return FastResponse(content=body, media_type="application/json", headers={"ETag": etag, "Cache-Control": "no-cache"})
 
 
+# ── The society view (cli/society_template.html) ─────────────────────────────
+# Every agent of this Mac as a card in its own color, topics (#tags in session
+# titles) cabled to the agents working on them, and a zoom into one agent's
+# page. One HTML, one JSON: the page polls /society/state (ETag, 304 when
+# nothing changed), so nothing re-flows unless something did. The /device/
+# twins reach the phone app through vortexia's gateway.
+SOCIETY_TEMPLATE = Path(__file__).resolve().parents[1] / "cli" / "society_template.html"
+SOCIETY_DEFAULT_COLOR = "#3d5a80"
+
+
+def _speaking_now() -> list[str]:
+    """Agents whose clip is playing right now (granted the floor, not done yet)."""
+    with _speak_acks_lock:
+        return sorted({p["name"] for p in _speak_acks.values()
+                       if p.get("granted") and p["playing"].is_set() and not p["done"].is_set()})
+
+
+def _society_state_body() -> dict:
+    from cli.commands.page import on_color
+    from cli.hierarchy import parent_of
+    from cli.society import majority_locale, topics_of
+    with _registry_lock:
+        registry = load_json(REGISTRY_FILE, {})
+    with _inactive_lock:
+        inactive = load_json(INACTIVE_FILE, [])
+    with _sessions_lock:
+        sessions_by_agent = {name: _load_sessions(name) for name in load_json(SESSIONS_FILE, {}) if name in registry}
+    with _archived_agents_lock:
+        archived = {a["name"] for a in load_json(ARCHIVED_AGENTS_FILE, []) if isinstance(a, dict) and a.get("name") in registry}
+    speaking = set(_speaking_now())
+    live = sorted((n for n in registry if n not in archived), key=str.lower)
+    agents, titles = [], {}
+    for name in live:
+        config = _agent_config(name, registry)
+        color = config.get("color") if _is_hex_color(config.get("color")) else SOCIETY_DEFAULT_COLOR
+        sessions = sessions_by_agent.get(name) or {}
+        rows = _session_summaries(name, sessions, sessions_config(config)) if sessions else []
+        parent = parent_of(name, registry)
+        while parent in archived:   # an archived parent steps aside, as in /society/tree
+            parent = parent_of(parent, registry)
+        folder = registry[name].get("path")
+        titles[name] = [r["title"] for r in rows if r.get("title")]
+        agents.append({
+            "name": name,
+            "color": color.lower(),
+            "on_color": on_color(color),
+            "locale": config.get("locale") or "en-US",
+            "short_description": config.get("short_description") or "",
+            "parent": parent,
+            "friends": friends_of(config),
+            "inactive": name in inactive,
+            "sessions": [{"sid": r["sid"], "runtime": r["runtime"], "title": r["title"], "default": r["default"]} for r in rows],
+            "last_active": max((r["lastActiveAt"] for r in rows), default=0) or None,
+            "has_page": bool(folder) and (Path(folder) / "communication.html").is_file(),
+            "speaking": name in speaking,
+        })
+    return {"env": os.environ.get("VORTEXIA_ENV_NAME") or None,
+            "locale": majority_locale([a["locale"] for a in agents]),
+            "agents": agents, "topics": topics_of(titles)}
+
+
+@app.get("/society/state")
+@app.get("/device/society/state")
+def society_state(request: Request):
+    """Everything the society view draws, in one call: per agent its color (and
+    the black/white that reads on it), description, folder parent, friends,
+    sessions, whether it has a page and is speaking; plus the topics. ETag'd."""
+    from fastapi.responses import Response as FastResponse
+    body = json.dumps(_society_state_body(), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    etag = '"' + hashlib.sha256(body.encode()).hexdigest()[:20] + '"'
+    if request.headers.get("if-none-match") == etag:
+        return FastResponse(status_code=304, headers={"ETag": etag})
+    return FastResponse(content=body, media_type="application/json", headers={"ETag": etag, "Cache-Control": "no-cache"})
+
+
+@app.get("/society")
+@app.get("/device/society")
+def society_page_root(request: Request):
+    return RedirectResponse(str(request.url.path) + "/", status_code=307)
+
+
+@app.get("/society/", response_class=HTMLResponse)
+@app.get("/device/society/", response_class=HTMLResponse)
+def society_page():
+    """The society view. Its language is the one most agents here speak."""
+    from cli.society import majority_locale
+    registry = load_json(REGISTRY_FILE, {})
+    lang = majority_locale([_agent_config(n, registry).get("locale") for n in registry])
+    page = SOCIETY_TEMPLATE.read_text(encoding="utf-8").replace("{{lang}}", lang)
+    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/agents/{name}/hierarchy")
 def agent_hierarchy(name: str, deep: bool = False):
     """Parent and subordinates of `name`, derived purely from registered paths.

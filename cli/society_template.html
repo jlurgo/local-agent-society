@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+<!-- The society view (GET /society/, backend/main.py): every agent of this Mac as a card in its own color,
+     topics cabled to the agents working on them, a zoom into one agent. Data: /society/state. Same visual
+     language as the agent page (cli/page_template.html): one ink per agent, Archivo + Literata. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Society</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&display=swap">
+<style>
+/* The page itself is printed in a neutral ink; every card re-inks itself with its agent's color (.ink). */
+:root {
+  --agent: oklch(.56 .012 85);
+  --on-agent: #ffffff;
+  color-scheme: light dark;
+  --ok: light-dark(#0b7a3e, #5fd394); --warn: light-dark(#9a5b00, #f5b544); --bad: light-dark(#c01f2e, #ff7b81);
+  --display: Archivo, "Helvetica Neue", Arial, sans-serif;
+  --text: Literata, Charter, Georgia, serif;
+  --gutter: clamp(16px, 4vw, 64px);
+  --ease: cubic-bezier(.2, .7, .15, 1);
+}
+/* Derived from --agent wherever it is set: custom properties resolve where declared, so each card declares them again. */
+:root, .ink {
+  --paper: light-dark(oklch(from var(--agent) .925 min(c, .045) h), oklch(from var(--agent) .17 min(c, .035) h));
+  --sheet: light-dark(oklch(from var(--agent) .985 min(c, .008) h), oklch(from var(--agent) .225 min(c, .035) h));
+  --tint:  light-dark(oklch(from var(--agent) .94 min(c, .04) h), oklch(from var(--agent) .29 min(c, .05) h));
+  --line:  light-dark(oklch(from var(--agent) .82 min(c, .05) h), oklch(from var(--agent) .4 min(c, .05) h));
+  --ink:   light-dark(oklch(from var(--agent) .2 min(c, .05) h), oklch(from var(--agent) .95 min(c, .015) h));
+  --ink-2: light-dark(oklch(from var(--agent) .43 min(c, .05) h), oklch(from var(--agent) .76 min(c, .03) h));
+  --accent: light-dark(oklch(from var(--agent) min(l, .48) c h), oklch(from var(--agent) max(l, .76) min(c, .16) h));
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 18px/1.55 var(--text); overflow-x: clip; -webkit-tap-highlight-color: transparent; }
+h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; }
+p { margin: 0; text-wrap: pretty; }
+ul { margin: 0; padding: 0; list-style: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+html.zoomed { overflow: hidden; }
+[hidden] { display: none !important; }
+
+/* ── level 1: the society ── */
+.mast { padding: clamp(26px, 5vw, 64px) var(--gutter) clamp(18px, 3vw, 36px); display: grid; gap: 14px; max-width: 1600px; margin: 0 auto; }
+.mast h1 { font-weight: 900; font-size: clamp(64px, 13vw, 196px); line-height: .8; letter-spacing: -.045em; }
+.mast .sum { font: 600 clamp(19px, 1.9vw, 26px)/1.3 var(--display); letter-spacing: -.01em; max-width: 60ch; color: var(--ink-2); }
+.mast .sum b { color: var(--ink); font-weight: 750; }
+.mast .roll { display: flex; height: 10px; margin-top: 8px; }
+.mast .roll i { flex: 1; background: var(--c); }
+.mast .roll i.on { flex: 3; }
+
+.society { position: relative; max-width: 1600px; margin: 0 auto; padding: 0 var(--gutter) 120px; }
+.band { position: relative; padding-top: clamp(26px, 3.5vw, 48px); }
+.band > h2 { font-size: clamp(24px, 2.4vw, 34px); font-weight: 800; letter-spacing: -.02em; line-height: 1.1; padding-bottom: 12px; border-bottom: 3px solid var(--ink); margin-bottom: 18px; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.band > h2 span { font-size: 17px; font-weight: 500; letter-spacing: 0; color: var(--ink-2); }
+.band > .note { font: 500 17px/1.4 var(--display); color: var(--ink-2); margin: -4px 0 18px; }
+.grid { display: grid; gap: clamp(10px, 1.2vw, 16px); align-items: start; position: relative; z-index: 1; }
+.grid.big { grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: clamp(12px, 1.6vw, 22px); }
+.grid.mid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
+.grid.small { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+
+/* topics: neutral nodes; a cable from each to every agent working on it */
+.topics { display: flex; flex-wrap: wrap; gap: 10px 12px; margin: 0 0 clamp(34px, 4vw, 56px); position: relative; z-index: 1; }
+.topic { font: 750 18px/1 var(--display); letter-spacing: -.01em; padding: 9px 12px 10px; background: var(--sheet); color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); display: inline-flex; gap: 8px; align-items: baseline; }
+.topic small { font-size: 15px; font-weight: 500; color: var(--ink-2); }
+.topic[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.topic[aria-pressed=true] small { color: inherit; opacity: .75; }
+.society.focus .card:not(.lit) { opacity: .28; }
+.society.focus .wire:not(.lit) { opacity: .12; }
+svg.cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 0; }
+svg.cables.over { z-index: 3; }
+.wire { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; transition: opacity .2s; }
+.wire.friend { stroke-width: 3; stroke-dasharray: 2 7; }
+.plug { fill: var(--accent); }
+
+/* ── a card: one agent, in its own color ── */
+.card { position: relative; container-type: inline-size; background: var(--agent); color: var(--on-agent); padding: 18px 20px 16px; display: grid; gap: 10px; min-width: 0; transition: opacity .2s; --frame: var(--on-agent); }
+.card .open { position: absolute; inset: 0; z-index: 0; }
+.card .open:focus-visible { outline-color: var(--accent); outline-offset: 3px; }
+.card > :not(.open) { position: relative; pointer-events: none; }
+.card :is(.mic, .kid) { pointer-events: auto; }
+.card h3 { font-weight: 850; font-size: 26px; line-height: .98; letter-spacing: -.03em; overflow-wrap: anywhere; display: flex; align-items: center; gap: 10px; }
+.card .of { font: 500 15px/1.2 var(--display); opacity: .8; margin-top: -4px; }
+.card .desc { font-size: 16px; line-height: 1.4; }
+.card .tasks { font: 500 17px/1.3 var(--display); }
+.card .tasks li { padding: 8px 0; border-top: 2px solid currentColor; display: flex; gap: 10px; align-items: baseline; }
+.card .tasks .rt { font-size: 15px; font-weight: 450; opacity: .75; flex: none; min-width: 3.6em; }
+.card .tasks .tag { font-weight: 800; }
+.card .kids { display: flex; flex-wrap: wrap; gap: 6px; }
+.kid { font: 650 15px/1 var(--display); padding: 7px 9px 8px; background: var(--agent); color: var(--on-agent); box-shadow: 0 0 0 2px var(--frame); display: inline-flex; gap: 6px; align-items: center; }
+.kid.live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.card footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; font: 500 15px/1.2 var(--display); }
+.card .state { display: inline-flex; align-items: center; gap: 7px; opacity: .9; }
+.card .state.live::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px oklch(from var(--on-agent) l c h / .25); }
+
+.card.working { padding: 22px 24px 18px; gap: 12px; }
+.card.working h3 { font-size: clamp(30px, 9cqi, 44px); }
+.card.working .desc { font-size: 17px; }
+.card.working .tasks { margin-top: 4px; }
+.card.asleep { background: var(--sheet); color: var(--ink); border-top: 8px solid var(--agent); padding-top: 14px; --frame: var(--line); }
+.card.asleep h3 { color: var(--accent); font-size: 22px; }
+.card.asleep .desc { color: var(--ink-2); font-size: 15px; }
+@container (max-width: 260px) { .card h3 { font-size: 22px; } }
+/* resting cards are compact: the mic sits in the corner, the footer only shows when it has something to say */
+.card:not(.working) footer { display: contents; }
+.card:not(.working) footer .state:empty { display: none; }
+.card:not(.working) .mic { position: absolute; top: 14px; right: 14px; }
+.card:not(.working):has(.mic) { min-height: 72px; }
+.card.asleep:has(.mic) { min-height: 80px; }
+.card:not(.working):has(.mic) > :is(h3, .desc, .kids) { padding-right: 52px; }
+
+/* speaking: three bars that move like a voice (still under reduced motion) */
+.voice { display: inline-flex; gap: 3px; align-items: center; height: .7em; }
+.voice i { width: 4px; height: 100%; background: currentColor; animation: talk .9s ease-in-out infinite; }
+.voice i:nth-child(2) { animation-delay: -.3s; } .voice i:nth-child(3) { animation-delay: -.6s; }
+@keyframes talk { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+
+/* the mic on a card: inverted, so it reads on any color */
+.mic { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--on-agent); color: var(--agent); flex: none; touch-action: none; -webkit-user-select: none; user-select: none; position: relative; }
+.mic svg { width: 22px; height: 22px; fill: currentColor; }
+.card.working .mic { width: 52px; height: 52px; } .card.working .mic svg { width: 25px; height: 25px; }
+.card.asleep .mic { background: var(--agent); color: var(--on-agent); }
+.mic::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 3px solid var(--bad); opacity: 0; transform: scale(calc(1 + var(--level, 0) * .45)); transition: transform .08s linear; }
+.mic.rec { background: var(--bad) !important; color: #fff !important; }
+.mic.rec::after { opacity: .9; }
+.mic:focus-visible { outline: 3px solid var(--frame); outline-offset: 3px; }
+
+/* ── level 2: one agent, zoomed in ── */
+.zoom { position: fixed; inset: 0; z-index: 20; overflow-y: auto; overscroll-behavior: contain; background: var(--paper); }
+.zoom .bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 4px; padding: 8px calc(var(--gutter) - 10px); background: var(--paper); font: 600 17px/1.2 var(--display); border-bottom: 1px solid var(--line); min-height: 56px; }
+.zoom .bar button { padding: 8px 10px; color: var(--ink-2); white-space: nowrap; }
+.zoom .bar button:hover { color: var(--ink); }
+.zoom .bar .back { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 750; }
+.zoom .bar .back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.zoom .bar .crumbs { display: flex; align-items: center; min-width: 0; overflow: hidden; }
+.zoom .bar .crumbs span { color: var(--line); }
+.zoom .bar .crumbs [aria-current] { color: var(--ink); }
+.hero { background: var(--agent); color: var(--on-agent); padding: clamp(22px, 3.5vw, 52px) var(--gutter) clamp(22px, 3vw, 44px); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px 28px; align-items: end; --frame: var(--on-agent); }
+.hero h1 { grid-column: 1 / -1; font-weight: 900; font-size: clamp(52px, 10vw, 150px); line-height: .84; letter-spacing: -.045em; overflow-wrap: anywhere; display: flex; align-items: center; gap: .2em; }
+.hero.paged h1 { font-size: clamp(44px, 6.5vw, 96px); }
+.hero h1 .voice { height: .45em; gap: .06em; } .hero h1 .voice i { width: .07em; }
+.hero .deck { font: 700 clamp(22px, 2.4vw, 34px)/1.15 var(--display); letter-spacing: -.02em; max-width: 34ch; }
+.hero .side { display: grid; gap: 14px; min-width: 0; }
+.hero .tasks { font: 500 18px/1.35 var(--display); max-width: 62ch; }
+.hero .tasks li { padding: 10px 0; border-top: 2px solid currentColor; display: flex; gap: 12px; align-items: baseline; }
+.hero .tasks .rt { font-size: 15px; font-weight: 450; opacity: .75; min-width: 3.8em; }
+.hero .tasks .tag { font-weight: 800; }
+.hero .state { font: 500 16px/1.3 var(--display); display: flex; gap: 8px; align-items: center; }
+.hero .state.live::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.hero .mic { width: 76px; height: 76px; } .hero .mic svg { width: 34px; height: 34px; }
+.zoom .rest { padding: 0 var(--gutter); }
+.zoom .rest > section { padding-top: clamp(24px, 3vw, 40px); }
+.zoom .rest h2 { font-size: clamp(22px, 2.2vw, 30px); font-weight: 800; letter-spacing: -.02em; padding-bottom: 10px; border-bottom: 3px solid var(--ink); margin-bottom: 16px; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.zoom .rest h2 a { font-size: 17px; font-weight: 600; letter-spacing: 0; color: var(--accent); text-underline-offset: .18em; }
+.friends { display: flex; flex-wrap: wrap; gap: 8px; --frame: transparent; }
+.friends .kid { font-size: 17px; padding: 10px 12px 11px; }
+.friends .kid.far { background: var(--sheet); color: var(--ink-2); box-shadow: inset 0 0 0 2px var(--line); cursor: default; }
+.frame { display: block; width: calc(100% + 2 * var(--gutter)); margin: 0 calc(-1 * var(--gutter)); height: max(560px, calc(100svh - 56px)); border: 0; background: var(--paper); }
+.nopage { background: var(--sheet); padding: clamp(24px, 4vw, 56px); display: grid; gap: 12px; margin-bottom: 64px; }
+.nopage p:first-child { font: 800 clamp(28px, 3.4vw, 46px)/1.05 var(--display); letter-spacing: -.025em; color: var(--accent); }
+.nopage p + p { max-width: 52ch; color: var(--ink-2); }
+.nopage code { font: .9em ui-monospace, Menlo, Consolas, monospace; background: var(--tint); padding: .1em .35em; }
+
+/* the zoom itself: a plate in the agent's color that grows from the card into the header (or back) */
+.plate { position: fixed; left: 0; top: 0; z-index: 30; background: var(--agent); transform-origin: 0 0; pointer-events: none; }
+
+/* ── talking: one recorder; a cable runs from it to the card it talks to ── */
+.talking { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 40; background: var(--agent); color: var(--on-agent); font: 650 17px/1.3 var(--display);
+  padding: 13px 18px 14px; max-width: min(380px, calc(100vw - 32px)); box-shadow: 0 0 0 3px var(--paper); display: flex; gap: 10px; align-items: center; }
+.talking::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 3px var(--on-agent); flex: none; }
+.talking[data-state=idle]::before { display: none; }
+.talking[data-state=send]::before { background: currentColor; animation: talk .9s ease-in-out infinite; }
+svg.talkwire { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 39; pointer-events: none; overflow: visible; }
+svg.talkwire path { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; }
+svg.talkwire circle { fill: var(--accent); }
+
+.empty-society { font: 700 clamp(24px, 3vw, 36px)/1.2 var(--display); max-width: 30ch; padding: 40px 0; }
+
+@media (max-width: 520px) {
+  body { font-size: 17px; }
+  .card { padding: 16px 16px 14px; }
+  .card.working { padding: 18px 18px 16px; }
+  .zoom .bar .crumbs { display: none; }
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .hero .mic { justify-self: start; width: 64px; height: 64px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main id="society">
+  <header class="mast">
+    <h1 data-t="title"></h1>
+    <p class="sum"></p>
+    <div class="roll" aria-hidden="true"></div>
+  </header>
+  <div class="society">
+    <svg class="cables" aria-hidden="true"></svg>
+    <section class="band working" hidden><h2></h2><div class="topics" hidden></div><div class="grid big"></div></section>
+    <section class="band awake" hidden><h2></h2><div class="grid mid"></div></section>
+    <section class="band asleep" hidden><h2></h2><div class="grid small"></div></section>
+    <p class="empty-society" hidden></p>
+  </div>
+</main>
+<div class="zoom" hidden role="dialog" aria-modal="true">
+  <nav class="bar"><button class="back" type="button"></button><div class="crumbs"></div></nav>
+  <header class="hero ink"></header>
+  <div class="rest">
+    <section class="subs" hidden><h2></h2><div class="grid mid"></div></section>
+    <section class="pals" hidden><h2></h2><div class="friends"></div></section>
+    <section class="pagebox"><h2></h2><div class="slot"></div></section>
+  </div>
+</div>
+<script>
+(() => {
+  const root = document.documentElement, es = root.lang.startsWith('es');
+  const T = es ? {
+    title: 'Sociedad', working: 'Trabajando ahora', awake: 'Con el widget abierto', asleep: 'Descansando', topics: 'Temas',
+    agents: n => n === 1 ? '1 agente' : `${n} agentes`, on: env => env ? ` en ${env}` : ' en esta Mac',
+    busy: n => n === 1 ? '1 trabajando' : `${n} trabajando`, open: n => `${n} con el widget abierto`,
+    terminals: n => n === 1 ? '1 terminal' : `${n} terminales`, speaking: 'hablando', untitled: 'sesión sin título',
+    of: p => `en ${p}`, noPage: 'sin página', back: 'Volver', society: 'Sociedad', subs: 'Subordinados', friends: 'Amigos',
+    page: 'Su página', newTab: 'Abrir aparte', noPageBig: 'Todavía no tiene página.',
+    noPageHow: 'Pedile que te explique algo en profundidad: lo arma en su página, una tarjeta por tema (las page).',
+    hold: n => `Mantené apretado para hablarle a ${n}`, openAgent: n => `Abrir ${n}`, listening: n => `Escuchando para ${n}`,
+    sending: n => `Enviando a ${n}…`, sent: n => `Enviado a ${n}. Te contesta por voz.`, short: 'Muy corto: no se envió nada.',
+    handsFree: n => `Manos libres para ${n}: tocá de nuevo para enviar.`, cancelled: 'Cancelado.', fail: 'No se pudo enviar: ',
+    noMic: 'El navegador no dio el micrófono. Permitilo en el candado de la barra de direcciones.',
+    empty: 'Todavía no hay agentes en esta Mac. Creá uno con las agent new.', idle: 'en reposo', away: 'en otra máquina',
+    focusNote: t => `Tocá #${t} de nuevo para ver a todos.`,
+  } : {
+    title: 'Society', working: 'Working now', awake: 'Widget open', asleep: 'Resting', topics: 'Topics',
+    agents: n => n === 1 ? '1 agent' : `${n} agents`, on: env => env ? ` on ${env}` : ' on this Mac',
+    busy: n => `${n} working`, open: n => `${n} with the widget open`,
+    terminals: n => n === 1 ? '1 terminal' : `${n} terminals`, speaking: 'speaking', untitled: 'untitled session',
+    of: p => `in ${p}`, noPage: 'no page', back: 'Back', society: 'Society', subs: 'Subordinates', friends: 'Friends',
+    page: 'Its page', newTab: 'Open on its own', noPageBig: 'No page yet.',
+    noPageHow: 'Ask it to explain something in depth: it builds it on its page, one card per subject (las page).',
+    hold: n => `Hold to talk to ${n}`, openAgent: n => `Open ${n}`, listening: n => `Listening for ${n}`,
+    sending: n => `Sending to ${n}…`, sent: n => `Sent to ${n}. It answers by voice.`, short: 'Too short: nothing sent.',
+    handsFree: n => `Hands-free for ${n}: tap again to send.`, cancelled: 'Cancelled.', fail: 'Could not send: ',
+    noMic: 'The browser gave no microphone. Allow it from the lock in the address bar.',
+    empty: 'No agents on this Mac yet. Make one with las agent new.', idle: 'idle', away: 'on another machine',
+    focusNote: t => `Tap #${t} again to see everyone.`,
+  };
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const make = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids.filter(k => k != null && k !== false)); return el; };
+  const svgEl = (tag, attrs = {}) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) el.setAttribute(k, attrs[k]); return el; };
+  const inked = (el, a) => { el.classList.add('ink'); el.style.setProperty('--agent', a.color); el.style.setProperty('--on-agent', a.on_color); return el; };
+  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Served at /society/ (the Mac) or /device/society/ (the phone app, through vortexia's gateway).
+  const device = location.pathname.startsWith('/device/');
+  const base = device ? '/device' : '';
+  const canTalk = /^https?:$/.test(location.protocol) && !device && !!navigator.mediaDevices?.getUserMedia;
+  const tell = (type, agent) => { try { (window.ReactNativeWebView || null)?.postMessage(JSON.stringify({ type, agent })); if (parent !== window) parent.postMessage({ type, agent }, '*'); } catch {} };
+
+  document.title = T.title;
+  $('[data-t=title]').textContent = T.title;
+
+  let S = { agents: [], topics: [], env: null }, byName = new Map(), etag = '', current = null, focusTag = null;
+  const kidsOf = name => S.agents.filter(a => a.parent === name);
+  const isWorking = a => a.sessions.length > 0;
+  const chainOf = name => { const out = []; for (let a = byName.get(name); a; a = byName.get(a.parent)) out.unshift(a.name); return out; };
+  const ago = ms => {
+    if (!ms) return '';
+    const s = (ms - Date.now()) / 1000, f = new Intl.RelativeTimeFormat(root.lang, { numeric: 'auto' });
+    return Math.abs(s) < 60 ? f.format(Math.round(s), 'second') : Math.abs(s) < 3600 ? f.format(Math.round(s / 60), 'minute') : f.format(Math.round(s / 3600), 'hour');
+  };
+  const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59a6 6 0 0 0 5-5.91Z"/></svg>';
+  const voice = () => make('span', { className: 'voice', ariaHidden: 'true' }, make('i'), make('i'), make('i'));
+
+  // A session title with its #tags set in bold: the same tags the backend turned into topics (cli/society.py).
+  const TAG = /(^|[^\p{L}\p{N}_#])#(\p{L}[\p{L}\p{N}_-]*)/gu;
+  const titled = text => {
+    const out = []; let at = 0;
+    for (const m of text.matchAll(TAG)) {
+      const start = m.index + m[1].length;
+      out.push(text.slice(at, start), make('span', { className: 'tag', textContent: '#' + m[2] }));
+      at = start + 1 + m[2].length;
+    }
+    out.push(text.slice(at));
+    return make('span', {}, ...out);
+  };
+  const taskList = a => make('ul', { className: 'tasks' }, ...a.sessions.map(s =>
+    make('li', {}, make('span', { className: 'rt', textContent: s.runtime }), s.title ? titled(s.title) : make('span', { textContent: T.untitled }))));
+  const micButton = a => {
+    if (!canTalk) return null;
+    const b = make('button', { type: 'button', className: 'mic', innerHTML: MIC, title: T.hold(a.name) });
+    b.setAttribute('aria-label', T.hold(a.name)); b.dataset.agent = a.name;
+    return b;
+  };
+  const stateLine = a => {
+    if (a.speaking) return make('span', { className: 'state live' }, T.speaking);
+    if (isWorking(a)) return make('span', { className: 'state live', textContent: T.terminals(a.sessions.length) + (a.last_active ? ' · ' + ago(a.last_active) : '') });
+    return make('span', { className: 'state' });
+  };
+
+  // ── cards ──
+  const kidChip = a => {
+    const b = inked(make('button', { type: 'button', className: 'kid' + (isWorking(a) ? ' live' : ''), textContent: a.name }), a);
+    b.dataset.open = a.name; b.title = T.openAgent(a.name);
+    return b;
+  };
+  const tier = a => isWorking(a) ? 'working' : a.inactive ? 'asleep' : 'awake';
+  const cardSig = (a, ctx) => JSON.stringify([a, ctx, kidsOf(a.name).map(k => [k.name, k.color, isWorking(k)]), Math.floor(Date.now() / 60000)]);
+  const card = (a, ctx) => {
+    const el = inked(make('article', { className: 'card ' + tier(a) }), a);
+    el.dataset.name = a.name;
+    const open = make('button', { type: 'button', className: 'open' });
+    open.setAttribute('aria-label', T.openAgent(a.name)); open.dataset.open = a.name;
+    const kids = ctx.kids ? kidsOf(a.name) : [];
+    el.append(...[open,
+      make('h3', {}, a.name, a.speaking ? voice() : null),
+      ctx.of && a.parent ? make('p', { className: 'of', textContent: T.of(a.parent) }) : null,
+      a.short_description ? make('p', { className: 'desc', textContent: a.short_description }) : null,
+      isWorking(a) ? taskList(a) : null,
+      kids.length ? make('div', { className: 'kids' }, ...kids.map(kidChip)) : null,
+      make('footer', {}, stateLine(a), micButton(a))].filter(Boolean));
+    el.dataset.sig = cardSig(a, ctx);
+    return el;
+  };
+  // Keyed update: a card is rebuilt only when what it shows changed, and moved only when the order did.
+  const fill = (grid, list, ctx) => {
+    const have = new Map($$(':scope > .card', grid).map(c => [c.dataset.name, c]));
+    const want = list.map(a => {
+      const old = have.get(a.name), sig = cardSig(a, ctx);
+      if (old && old.dataset.sig === sig) return old;
+      const fresh = card(a, ctx); if (old) old.replaceWith(fresh); return fresh;
+    });
+    for (const [n, c] of have) if (!list.some(a => a.name === n)) c.remove();
+    want.forEach((c, i) => { if (grid.children[i] !== c) grid.insertBefore(c, grid.children[i] || null); });
+  };
+
+  // ── level 1 ──
+  const society = $('.society'), cables = $('svg.cables');
+  const renderSociety = () => {
+    const all = S.agents, roots = all.filter(a => !a.parent || !byName.has(a.parent));
+    const working = all.filter(isWorking);
+    const awake = roots.filter(a => !isWorking(a) && !a.inactive), asleep = roots.filter(a => !isWorking(a) && a.inactive);
+    const sum = $('.sum'); sum.replaceChildren(make('b', { textContent: T.agents(all.length) }), T.on(S.env) + '. ',
+      working.length ? T.busy(working.length) + (awake.length ? ', ' : '.') : '', awake.length ? T.open(awake.length) + '.' : '');
+    const roll = $('.roll'); roll.replaceChildren(...all.map(a => make('i', { className: isWorking(a) ? 'on' : '', style: `--c:${a.color}` })));
+    const band = (sel, list, title, ctx) => {
+      const b = $(sel, society); b.hidden = !list.length;
+      $('h2', b).replaceChildren(title, make('span', { textContent: String(list.length) }));
+      fill($('.grid', b), list, ctx);
+    };
+    band('.band.working', working, T.working, { of: true, kids: true });
+    band('.band.awake', awake, T.awake, { kids: true });
+    band('.band.asleep', asleep, T.asleep, { kids: true });
+    const tp = $('.topics', society); tp.hidden = !S.topics.length;
+    const tags = S.topics.map(t => t.tag);
+    if (focusTag && !tags.includes(focusTag)) focusTag = null;
+    if ($$('.topic', tp).map(b => b.dataset.tag + b.dataset.n).join() !== S.topics.map(t => t.tag + t.agents.length).join())
+      tp.replaceChildren(...S.topics.map(t => { const b = make('button', { type: 'button', className: 'topic' }, '#' + t.tag, make('small', { textContent: String(t.agents.length) })); b.dataset.tag = t.tag; b.dataset.n = t.agents.length; return b; }));
+    $$('.topic', tp).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tag === focusTag)));
+    $('.empty-society').hidden = !!all.length; $('.empty-society').textContent = T.empty;
+    focus();
+    requestAnimationFrame(wire);
+  };
+  const focus = () => {
+    const t = S.topics.find(x => x.tag === focusTag);
+    society.classList.toggle('focus', !!t);
+    $$('.card', society).forEach(c => c.classList.toggle('lit', !!t && t.agents.includes(c.dataset.name)));
+  };
+  // Cables, drawn from the layout as it is: topic → each agent on it (behind the cards), and on hover a card → its friends.
+  let hovered = null;
+  const curve = (x1, y1, x2, y2) => { const dy = Math.max(30, Math.abs(y2 - y1) * .5); return `M${x1} ${y1} C${x1} ${y1 + dy} ${x2} ${y2 - dy} ${x2} ${y2}`; };
+  const wire = () => {
+    if (current) return;
+    const o = society.getBoundingClientRect(), box = el => { const r = el.getBoundingClientRect(); return { l: r.left - o.left, t: r.top - o.top, r: r.right - o.left, b: r.bottom - o.top, w: r.width, h: r.height }; };
+    const paths = [];
+    const grid = $('.band.working .grid', society);
+    const firstTop = grid.firstElementChild ? box(grid.firstElementChild).t : 0, gl = box(grid).l;
+    for (const b of $$('.topic', society)) {
+      const t = S.topics.find(x => x.tag === b.dataset.tag); if (!t) continue;
+      const tb = box(b);
+      t.agents.forEach((name, i) => {
+        const c = $(`.card[data-name="${CSS.escape(name)}"]`, grid); if (!c) return;
+        const a = byName.get(name), cb = box(c), x2 = cb.l + Math.min(cb.w - 24, 40 + (S.topics.indexOf(t) * 26) % Math.max(1, cb.w - 80));
+        const x1 = tb.l + tb.w / 2 + (i - (t.agents.length - 1) / 2) * 6;
+        // First row: straight down into the card's top. Further rows would hide behind the cards above,
+        // so the cable runs down the left margin, like a bus, and enters the card from its side.
+        let d, px = x2, py = cb.t;
+        if (cb.t > firstTop + 2) {
+          const gx = gl - 6 - (S.topics.indexOf(t) % 4) * 3, y = cb.t + 28, r = 10;
+          d = `M${x1} ${tb.b} C${x1} ${tb.b + 24} ${gx} ${tb.b + 8} ${gx} ${tb.b + 40} L${gx} ${y - r} Q${gx} ${y} ${gx + r} ${y} L${cb.l} ${y}`;
+          px = cb.l; py = y;
+        } else d = curve(x1, tb.b, x2, cb.t);
+        const p = svgEl('path', { class: 'wire ink' + (t.tag === focusTag ? ' lit' : ''), d });
+        p.style.setProperty('--agent', a.color); paths.push(p);
+        const dot = svgEl('circle', { class: 'plug ink', cx: px, cy: py, r: 4.5 }); dot.style.setProperty('--agent', a.color); paths.push(dot);
+      });
+    }
+    cables.classList.toggle('over', !!hovered);
+    if (hovered) {
+      const a = byName.get(hovered.dataset.name), hb = box(hovered);
+      for (const f of a?.friends || []) {
+        const fc = $$(`.card[data-name="${CSS.escape(f)}"]`, society)[0]; if (!fc) continue;
+        // From edge to edge, so the cable never crosses the two cards it joins.
+        const fb = box(fc), c1 = [hb.l + hb.w / 2, hb.t + hb.h / 2], c2 = [fb.l + fb.w / 2, fb.t + fb.h / 2];
+        const edge = (b, [cx, cy], [tx, ty]) => { const dx = tx - cx, dy = ty - cy, k = Math.min(dx ? (b.w / 2) / Math.abs(dx) : 1e9, dy ? (b.h / 2) / Math.abs(dy) : 1e9); return [cx + dx * k, cy + dy * k]; };
+        const [x1, y1] = edge(hb, c1, c2), [x2, y2] = edge(fb, c2, c1);
+        const mx = (x1 + x2) / 2, my = Math.min(y1, y2) - Math.max(40, Math.abs(x2 - x1) * .18);
+        const p = svgEl('path', { class: 'wire friend ink', d: `M${x1} ${y1} Q${mx} ${my} ${x2} ${y2}` }); p.style.setProperty('--agent', a.color); paths.push(p);
+        for (const [x, y] of [[x1, y1], [x2, y2]]) { const d = svgEl('circle', { class: 'plug ink', cx: x, cy: y, r: 6 }); d.style.setProperty('--agent', a.color); paths.push(d); }
+      }
+    }
+    cables.replaceChildren(...paths);
+  };
+  society.addEventListener('pointerover', e => { const c = e.target.closest('.card'); if (c !== hovered && e.pointerType === 'mouse') { hovered = c; wire(); } });
+  society.addEventListener('pointerleave', () => { if (hovered) { hovered = null; wire(); } });
+  society.addEventListener('focusin', e => { const c = e.target.closest('.card'); if (c !== hovered) { hovered = c; wire(); } });
+  society.addEventListener('click', e => {
+    const t = e.target.closest('.topic');
+    if (t) { focusTag = focusTag === t.dataset.tag ? null : t.dataset.tag; renderSociety(); }
+  });
+  addEventListener('resize', () => requestAnimationFrame(wire));
+
+  // ── level 2 ──
+  const zoom = $('.zoom'), hero = $('.hero', zoom);
+  const backBtn = $('.back', zoom);
+  backBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+  backBtn.append(T.back);
+  const renderAgent = (name, fresh) => {
+    const a = byName.get(name); if (!a) return false;
+    const sig = JSON.stringify([a, Math.floor(Date.now() / 60000)]);
+    if (fresh || hero.dataset.sig !== sig) {
+      hero.dataset.sig = sig;
+      inked(hero, a); hero.classList.toggle('paged', a.has_page);
+      hero.replaceChildren(
+        make('h1', {}, a.name, a.speaking ? voice() : null),
+        make('div', { className: 'side' },
+          a.short_description ? make('p', { className: 'deck', textContent: a.short_description }) : null,
+          isWorking(a) ? taskList(a) : null,
+          make('p', { className: 'state' + (isWorking(a) || a.speaking ? ' live' : ''), textContent: a.speaking ? T.speaking : isWorking(a) ? T.terminals(a.sessions.length) + (a.last_active ? ' · ' + ago(a.last_active) : '') : T.idle })),
+        micButton(a) || '');
+      zoom.style.setProperty('--agent', a.color);
+      zoom.classList.add('ink');
+    }
+    const crumbs = $('.crumbs', zoom), chain = chainOf(name);
+    const crumbSig = chain.join('/');
+    if (crumbs.dataset.sig !== crumbSig) {
+      crumbs.dataset.sig = crumbSig;
+      const bits = [make('button', { type: 'button', textContent: T.society, onclick: () => go(null) })];
+      for (const n of chain) { bits.push(make('span', { textContent: '/' })); const b = make('button', { type: 'button', textContent: n }); b.dataset.open = n; if (n === name) b.setAttribute('aria-current', 'page'); bits.push(b); }
+      crumbs.replaceChildren(...bits);
+    }
+    const kids = kidsOf(name), subs = $('.subs', zoom);
+    subs.hidden = !kids.length;
+    $('h2', subs).textContent = T.subs;
+    fill($('.grid', subs), kids, { kids: true });
+    const pals = $('.pals', zoom), friends = a.friends;
+    pals.hidden = !friends.length;
+    $('h2', pals).textContent = T.friends;
+    const fsig = JSON.stringify(friends.map(f => [f, byName.get(f)?.color, isWorking(byName.get(f) || { sessions: [] })]));
+    if ($('.friends', pals).dataset.sig !== fsig) {
+      $('.friends', pals).dataset.sig = fsig;
+      $('.friends', pals).replaceChildren(...friends.map(f => {
+        const fa = byName.get(f);
+        if (fa) return kidChip(fa);
+        const far = make('span', { className: 'kid far', textContent: f }); far.title = T.away; return far;
+      }));
+    }
+    const box = $('.pagebox', zoom), slot = $('.slot', box), src = `${base}/agents/${encodeURIComponent(name)}/page/`;
+    const h2 = $('h2', box);
+    if (a.has_page) {
+      if (h2.dataset.src !== src) { h2.dataset.src = src; h2.replaceChildren(T.page, make('a', { href: src, target: '_blank', rel: 'noopener', textContent: T.newTab })); }
+      let f = $('iframe', slot);
+      if (!f) { slot.replaceChildren(f = make('iframe', { className: 'frame', title: T.page })); f.addEventListener('load', quietFrame); }
+      if (f.dataset.src !== src) { f.dataset.src = src; f.src = src; }
+    } else {
+      h2.dataset.src = ''; h2.replaceChildren(T.page);
+      if (!$('.nopage', slot)) slot.replaceChildren(make('div', { className: 'nopage' }, make('p', { textContent: T.noPageBig }), make('p', { textContent: T.noPageHow })));
+    }
+    return true;
+  };
+  // The page inside has its own mic; here the header's mic is the one, so the frame's steps aside.
+  function quietFrame() { try { const d = this.contentDocument; d?.head.append(Object.assign(d.createElement('style'), { textContent: '.talk{display:none!important}' })); } catch {} }
+
+  // ── navigation: two stable levels, a zoom between them, the browser's history underneath ──
+  const hashName = () => { const m = location.hash.match(/^#\/(.+)$/); return m ? decodeURIComponent(m[1]) : null; };
+  const urlOf = name => name ? '#/' + encodeURIComponent(name) : location.pathname + location.search;
+  const rectOf = name => {
+    if (!name) return null;
+    const scope = current ? zoom : society;
+    for (const el of $$(`.card[data-name="${CSS.escape(name)}"], .kid[data-open="${CSS.escape(name)}"]`, scope)) {
+      const r = el.getBoundingClientRect();
+      if (r.width && r.bottom > 0 && r.top < innerHeight) return r;
+    }
+    return null;
+  };
+  // The plate: a block of the agent's color moved from one rectangle to another with transforms only.
+  const plate = (color, from, to) => {
+    const el = document.body.appendChild(make('div', { className: 'plate' }));
+    el.style.background = color;
+    Object.assign(el.style, { width: to.width + 'px', height: Math.max(1, to.height) + 'px' });
+    const t = r => `translate(${r.left}px, ${r.top}px) scale(${r.width / to.width}, ${Math.max(1, r.height) / Math.max(1, to.height)})`;
+    return el.animate([{ transform: t(from) }, { transform: t(to) }], { duration: 350, easing: 'cubic-bezier(.2, .7, .15, 1)', fill: 'forwards' })
+      .finished.catch(() => {}).then(() => el);
+  };
+  const fade = (el, from, to, ms) => el.animate([{ opacity: from }, { opacity: to }], { duration: ms, easing: 'ease-out' }).finished.catch(() => {});
+  const visible = r => { const top = Math.max(0, r.top), bottom = Math.min(innerHeight, r.bottom); return { left: r.left, top, width: r.width, height: Math.max(1, bottom - top) }; };
+  const enter = name => { current = name; zoom.scrollTop = 0; renderAgent(name, true); zoom.hidden = false; root.classList.add('zoomed'); tell('las-society-open', name); };
+  const leave = () => { current = null; zoom.hidden = true; root.classList.remove('zoomed'); tell('las-society-open', null); renderSociety(); };
+
+  // Two stable levels and nothing between: a zoom IN grows the card (or chip) into the next level's header;
+  // a zoom OUT shrinks the header back into the card it came from. Any other jump just cuts.
+  let busy = Promise.resolve();
+  const show = (name, animate = true) => busy = busy.then(async () => {
+    if (name && !byName.has(name)) name = null;
+    const prev = current;
+    if (name === prev) return;
+    const motion = animate && !still();
+    const growFrom = motion && name ? rectOf(name) : null;              // the target is on screen now: zoom in
+    const shrinkFrom = motion && prev && !growFrom ? visible(hero.getBoundingClientRect()) : null;
+    const prevColor = prev && byName.get(prev)?.color;
+    if (name) enter(name); else leave();
+    if (growFrom) {
+      const to = hero.getBoundingClientRect(), parts = [$('.bar', zoom), hero, $('.rest', zoom)];
+      parts.forEach(el => el.style.opacity = 0);
+      const el = await plate(byName.get(name).color, growFrom, to);
+      parts.forEach(el => el.style.opacity = '');
+      await Promise.all([fade($('.bar', zoom), 0, 1, 160), fade($('.rest', zoom), 0, 1, 220), fade(el, 1, 0, 120)]);
+      el.remove();
+    } else if (shrinkFrom) {
+      const to = rectOf(prev);
+      if (!to) return;
+      const el = await plate(prevColor, shrinkFrom, to);
+      await fade(el, 1, 0, 140); el.remove();
+    }
+  });
+  const go = name => {
+    if (name === current) return;
+    history.pushState({ agent: name, inApp: true }, '', urlOf(name));
+    return show(name);
+  };
+  const up = () => {
+    if (!current) return;
+    if (history.state?.inApp) return history.back();
+    const p = byName.get(current)?.parent || null;
+    history.replaceState({ agent: p }, '', urlOf(p));
+    return show(p);
+  };
+  addEventListener('popstate', () => show(hashName()));
+  backBtn.addEventListener('click', up);
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !rec && current) up(); });
+  document.addEventListener('click', e => {
+    const o = e.target.closest('[data-open]');
+    if (o && !e.target.closest('.mic')) { e.preventDefault(); go(o.dataset.open); }
+  });
+
+  // ── the mic: hold to talk, release to send; a short tap is hands-free (tap again to send). Raw, the mic's own
+  // rate, sent whole as a 24-bit WAV to /agents/{name}/voice — the same path as the agent page's mic. ──
+  const talking = make('div', { className: 'talking' }); talking.hidden = true; talking.setAttribute('aria-live', 'polite');
+  const talkWire = svgEl('svg', { class: 'talkwire', 'aria-hidden': 'true' }); talkWire.style.display = 'none';
+  document.body.append(talkWire, talking);
+  let rec = null, downAt = 0, handsFree = false, sayTimer;
+  const say = (a, text, state, ms) => {
+    inked(talking, a); talking.dataset.state = state; talking.textContent = text; talking.hidden = false;
+    clearTimeout(sayTimer); if (ms) sayTimer = setTimeout(() => { talking.hidden = true; talkWire.style.display = 'none'; }, ms);
+  };
+  const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  // The cable from the recorder to the card it talks to follows the card while you scroll.
+  const drawTalkWire = () => {
+    if (!rec) return;
+    const m = rec.button.isConnected ? rec.button : $(`.mic[data-agent="${CSS.escape(rec.agent.name)}"]`);
+    if (m) rec.button = m;
+    const a = m?.getBoundingClientRect(), t = talking.getBoundingClientRect();
+    if (a && a.width && !talking.hidden) {
+      const x1 = t.left, y1 = t.top + t.height / 2, x2 = a.left + a.width / 2, y2 = a.top + a.height / 2;
+      inked(talkWire, rec.agent);
+      talkWire.replaceChildren(svgEl('path', { d: `M${x1} ${y1} C${x1 - 80} ${y1} ${x2} ${y2 + Math.max(60, (y1 - y2) * .4)} ${x2} ${y2 + a.height / 2 + 4}` }),
+        svgEl('circle', { cx: x1, cy: y1, r: 5 }), svgEl('circle', { cx: x2, cy: y2 + a.height / 2 + 4, r: 5 }));
+      talkWire.style.display = '';
+    }
+    requestAnimationFrame(drawTalkWire);
+  };
+  const wav = (chunks, channels, rate) => {
+    const frames = chunks.reduce((n, c) => n + c.length / channels, 0), bytes = frames * channels * 3;
+    const buf = new DataView(new ArrayBuffer(44 + bytes)), str = (o, s) => [...s].forEach((ch, i) => buf.setUint8(o + i, ch.charCodeAt(0)));
+    str(0, 'RIFF'); buf.setUint32(4, 36 + bytes, true); str(8, 'WAVEfmt '); buf.setUint32(16, 16, true); buf.setUint16(20, 1, true);
+    buf.setUint16(22, channels, true); buf.setUint32(24, rate, true); buf.setUint32(28, rate * channels * 3, true); buf.setUint16(32, channels * 3, true);
+    buf.setUint16(34, 24, true); str(36, 'data'); buf.setUint32(40, bytes, true);
+    let o = 44;
+    for (const c of chunks) for (let i = 0; i < c.length; i++) {
+      const v = Math.round(Math.max(-1, Math.min(1, c[i])) * 0x7fffff);
+      buf.setUint8(o, v & 255); buf.setUint8(o + 1, (v >> 8) & 255); buf.setUint8(o + 2, (v >> 16) & 255); o += 3;
+    }
+    return new Blob([buf], { type: 'audio/wav' });
+  };
+  const start = async (agent, button) => {
+    if (rec) return;
+    rec = { agent, button, chunks: [], t0: performance.now() };
+    button.classList.add('rec');
+    say(agent, T.listening(agent.name), 'rec');
+    requestAnimationFrame(drawTalkWire);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 }, sampleRate: { ideal: 48000 } } });
+      if (!rec) { stream.getTracks().forEach(t => t.stop()); return; }
+      const set = stream.getAudioTracks()[0].getSettings(), channels = Math.max(1, Math.min(2, set.channelCount || 1));
+      const ctx = new AudioContext(set.sampleRate ? { sampleRate: set.sampleRate } : undefined);
+      const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(8192, channels, channels), mute = ctx.createGain();
+      mute.gain.value = 0;
+      proc.onaudioprocess = e => {
+        const n = e.inputBuffer.length, out = new Float32Array(n * channels);
+        let peak = 0;
+        for (let c = 0; c < channels; c++) { const d = e.inputBuffer.getChannelData(c); for (let i = 0; i < n; i++) { out[i * channels + c] = d[i]; peak = Math.max(peak, Math.abs(d[i])); } }
+        if (!rec) return;
+        rec.chunks.push(out);
+        rec.button.style.setProperty('--level', Math.min(1, peak * 3).toFixed(2));
+        say(rec.agent, (handsFree ? T.handsFree(rec.agent.name) + ' ' : T.listening(rec.agent.name) + ' ') + clock((performance.now() - rec.t0) / 1000), 'rec');
+      };
+      src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+      Object.assign(rec, { stream, ctx, proc, channels, rate: ctx.sampleRate });
+    } catch {
+      button.classList.remove('rec'); rec = null; talkWire.style.display = 'none';
+      say(agent, T.noMic, 'idle', 8000);
+    }
+  };
+  const stop = async (send = true) => {
+    const r = rec; rec = null; handsFree = false;
+    if (!r) return;
+    r.button.classList.remove('rec'); r.button.style.setProperty('--level', 0);
+    r.stream?.getTracks().forEach(t => t.stop());
+    try { r.proc?.disconnect(); r.ctx?.close(); } catch {}
+    const secs = (performance.now() - r.t0) / 1000;
+    if (!send || !r.chunks.length || secs < .4) { talkWire.style.display = 'none'; say(r.agent, send ? T.short : T.cancelled, 'idle', 2500); return; }
+    say(r.agent, T.sending(r.agent.name), 'send');
+    try {
+      const res = await fetch(`/agents/${encodeURIComponent(r.agent.name)}/voice`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav(r.chunks, r.channels, r.rate) });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.status);
+      say(r.agent, T.sent(r.agent.name), 'idle', 4500);
+    } catch (err) {
+      say(r.agent, T.fail + err.message, 'idle', 8000);
+    }
+    setTimeout(() => { if (!rec) talkWire.style.display = 'none'; }, 1200);
+  };
+  document.addEventListener('pointerdown', e => {
+    const m = e.target.closest('.mic'); if (!m) return;
+    e.preventDefault(); e.stopPropagation(); m.setPointerCapture?.(e.pointerId);
+    if (handsFree) return;
+    const a = byName.get(m.dataset.agent); if (!a) return;
+    downAt = performance.now(); start(a, m);
+  });
+  document.addEventListener('pointerup', e => {
+    if (!rec || !e.target.closest('.mic')) return;
+    if (handsFree) { stop(); return; }
+    if (performance.now() - downAt < 300) { handsFree = true; say(rec.agent, T.handsFree(rec.agent.name), 'rec'); return; }
+    stop();
+  });
+  document.addEventListener('pointercancel', e => { if (rec && e.target.closest('.mic')) stop(false); });
+  document.addEventListener('click', e => { if (e.target.closest('.mic')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  addEventListener('keydown', e => { if (e.key === 'Escape' && rec) stop(false); });
+
+  // ── state: one call, polled; a 304 (or the same body) changes nothing on screen ──
+  const load = async () => {
+    if (document.hidden || rec) return;
+    try {
+      const res = await fetch(`${base}/society/state`, { cache: 'no-store', headers: etag ? { 'If-None-Match': etag } : {} });
+      if (res.status === 304 || !res.ok) return;
+      etag = res.headers.get('ETag') || '';
+      S = await res.json(); byName = new Map(S.agents.map(a => [a.name, a]));
+    } catch { return; }
+    if (current && !byName.has(current)) { history.replaceState({}, '', urlOf(null)); return show(null, false); }
+    if (current) renderAgent(current); else renderSociety();
+  };
+  (async () => {
+    await load();
+    const n = hashName();
+    if (!history.state) history.replaceState({ agent: n }, '', location.href);
+    if (n) await show(n, false);
+    document.fonts?.ready.then(() => requestAnimationFrame(wire));
+    setInterval(() => { load(); if (!current) requestAnimationFrame(wire); }, 4000);
+    document.addEventListener('visibilitychange', load);
+  })();
+})();
+</script>
+</body>
+</html>

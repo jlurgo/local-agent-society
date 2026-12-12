@@ -1,0 +1,178 @@
+"""The society view: GET /society/ (the page), GET /society/state (its one JSON),
+their /device/ twins, topic extraction from #tags in session titles
+(cli/society.py) and `las society`."""
+import json
+import sys
+import threading as _threading
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+from fastapi.testclient import TestClient
+
+from cli.society import majority_locale, tags_in, topics_of
+
+
+class _NoStartThread(_threading.Thread):
+    def start(self):
+        pass
+
+
+# ── topics ──
+
+def test_tags_in_a_title():
+    assert tags_in("Fix the mic #audio #UI") == ["audio", "ui"]
+    assert tags_in("#audio first, then #audio again") == ["audio"], "unique, in order"
+    assert tags_in("PR #123 and issue#4") == [], "numbers and mid-word hashes are not topics"
+    assert tags_in("diseño #diseño-web, #ci_cd.") == ["diseño-web", "ci_cd"], "unicode letters, '-' and '_'; trailing punctuation dropped"
+    assert tags_in("##double #-dash") == []
+    assert tags_in("") == [] and tags_in(None) == []
+
+
+def test_topics_link_every_agent_carrying_the_tag():
+    topics = topics_of({"b": ["Fix #audio", "#ci run"], "A": ["more #Audio"], "c": ["no tags"]})
+    assert topics == [{"tag": "audio", "agents": ["A", "b"]}, {"tag": "ci", "agents": ["b"]}]
+    assert topics_of({}) == []
+
+
+def test_majority_locale():
+    assert majority_locale(["en-US", "es-MX", "es-MX", None]) == "es-MX"
+    assert majority_locale(["en-US", "es-MX"]) == "en-US", "a tie goes to the first seen"
+    assert majority_locale([None, ""]) == "en-US"
+
+
+# ── backend ──
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).parent.parent))
+    if "backend.main" in sys.modules:
+        del sys.modules["backend.main"]
+    monkeypatch.setattr(_threading, "Thread", _NoStartThread)
+    import backend.main as main
+    monkeypatch.undo()
+    for attr, file in (("REGISTRY_FILE", "registry.json"), ("SESSIONS_FILE", "sessions.json"), ("INACTIVE_FILE", "inactive.json"),
+                       ("PORTS_FILE", "ports.json"), ("ARCHIVED_AGENTS_FILE", "archived-agents.json")):
+        monkeypatch.setattr(main, attr, tmp_path / file)
+    monkeypatch.setattr(main, "_vortexia_publish", lambda *a, **k: True)
+    monkeypatch.setattr(main, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(main, "_watch_relay_directory", lambda: None)
+    monkeypatch.setenv("VORTEXIA_ENV_NAME", "ba-mac")
+    client = TestClient(main.app)
+
+    def agent(name, folder, **config):
+        folder.mkdir(parents=True)
+        (folder / ".git").mkdir()
+        (folder / ".las-agent.json").write_text(json.dumps({"name": name, "locale": "es-MX", **config}))
+        assert client.post("/agents", json={"name": name, "voice": "Paulina", "path": str(folder)}).status_code == 200
+
+    agent("Relay", tmp_path / "relay", color="#FFEE00", short_description="Robots", friends=["Alpha", "Far@uy-mac"])
+    agent("RelayRos", tmp_path / "relay" / "ros", color="#0400ff")
+    agent("Alpha", tmp_path / "alpha", locale="en-US", color="not a color")
+    (tmp_path / "relay" / "communication.html").write_text("<!DOCTYPE html>")
+
+    def session(name, sid, title, runtime="claude", last=1000):
+        main.save_json(main.SESSIONS_FILE, {**main.load_json(main.SESSIONS_FILE, {}),
+                       name: {**main.load_json(main.SESSIONS_FILE, {}).get(name, {}),
+                              sid: {"sid": sid, "runtime": runtime, "title": title, "pid": 1, "lastActiveAt": last, "startedAt": 1}}})
+
+    return main, client, session
+
+
+def test_state_carries_each_agent_and_the_topics(app):
+    main, client, session = app
+    session("Relay", "s1", "Fix the arm #audio #ROS", last=5000)
+    session("Relay", "s2", "logs", runtime="shell", last=7000)
+    session("RelayRos", "s3", "bringup #ros")
+    res = client.get("/society/state")
+    assert res.status_code == 200
+    state = res.json()
+    assert state["env"] == "ba-mac" and state["locale"] == "es-MX"
+    by = {a["name"]: a for a in state["agents"]}
+    assert [a["name"] for a in state["agents"]] == ["Alpha", "Relay", "RelayRos"], "sorted case-blind"
+    relay = by["Relay"]
+    assert relay["color"] == "#ffee00" and relay["on_color"] == "#000000"
+    assert by["RelayRos"]["on_color"] == "#ffffff"
+    assert by["Alpha"]["color"] == main.SOCIETY_DEFAULT_COLOR, "a broken color falls back"
+    assert relay["parent"] is None and by["RelayRos"]["parent"] == "Relay", "folder hierarchy"
+    assert relay["friends"] == ["Alpha", "Far@uy-mac"]
+    assert relay["has_page"] is True and by["Alpha"]["has_page"] is False
+    assert [s["sid"] for s in relay["sessions"]] == ["s2", "s1"], "most recent first"
+    assert relay["sessions"][1] == {"sid": "s1", "runtime": "claude", "title": "Fix the arm #audio #ROS", "default": False}
+    assert relay["last_active"] == 7000 and by["Alpha"]["last_active"] is None
+    assert relay["speaking"] is False and relay["short_description"] == "Robots"
+    assert state["topics"] == [{"tag": "audio", "agents": ["Relay"]}, {"tag": "ros", "agents": ["Relay", "RelayRos"]}]
+
+
+def test_state_is_etagged_and_has_a_device_twin(app):
+    _main, client, _session = app
+    res = client.get("/society/state")
+    etag = res.headers["etag"]
+    assert client.get("/society/state", headers={"If-None-Match": etag}).status_code == 304
+    dev = client.get("/device/society/state")
+    assert dev.status_code == 200 and dev.json() == res.json()
+
+
+def test_state_skips_archived_agents_and_reparents_their_children(app):
+    main, client, _session = app
+    assert client.post("/agents/Relay/archived").status_code == 200
+    by = {a["name"]: a for a in client.get("/society/state").json()["agents"]}
+    assert "Relay" not in by and by["RelayRos"]["parent"] is None
+
+
+def test_state_marks_who_is_speaking(app):
+    main, client, _session = app
+    pending = {"started": _threading.Event(), "playing": _threading.Event(), "done": _threading.Event(), "granted": True, "name": "Alpha"}
+    pending["playing"].set()
+    main._speak_acks["x"] = pending
+    try:
+        by = {a["name"]: a for a in client.get("/society/state").json()["agents"]}
+        assert by["Alpha"]["speaking"] is True and by["Relay"]["speaking"] is False
+        pending["done"].set()
+        assert not any(a["speaking"] for a in client.get("/society/state").json()["agents"])
+    finally:
+        main._speak_acks.pop("x", None)
+
+
+def test_page_is_served_in_the_societys_language(app):
+    _main, client, _session = app
+    for path in ("/society/", "/device/society/"):
+        res = client.get(path)
+        assert res.status_code == 200 and res.headers["content-type"].startswith("text/html")
+        assert '<html lang="es-MX">' in res.text and "{{" not in res.text
+        assert "/society/state" in res.text and "/voice" in res.text
+    res = client.get("/society", follow_redirects=False)
+    assert res.status_code == 307 and res.headers["location"].endswith("/society/")
+
+
+def test_the_page_frames_only_agent_pages(app):
+    """The view iframes /agents/{name}/page/ — that route still refuses anything outside the page (path safety)."""
+    _main, client, _session = app
+    assert client.get("/agents/Relay/page/").status_code == 200
+    assert client.get("/agents/Relay/page/../.las-agent.json").status_code == 404
+    assert client.get("/agents/Relay/page/communication-files/../../.las-agent.json").status_code == 404
+    assert client.get("/agents/Alpha/page/").status_code == 404
+    assert client.get("/agents/Nobody/page/").status_code == 404
+
+
+def test_the_template_has_no_unfilled_placeholders_but_lang():
+    text = (Path(__file__).parent.parent / "cli" / "society_template.html").read_text(encoding="utf-8")
+    import re
+    assert set(re.findall(r"\{\{(\w+)\}\}", text)) == {"lang"}
+
+
+# ── las society ──
+
+def test_las_society_opens_the_view(monkeypatch):
+    from cli.commands import society as mod
+    opened = []
+    monkeypatch.setattr(mod.webbrowser, "open", opened.append)
+    assert CliRunner().invoke(mod.society, []).exit_code == 0
+    assert opened == ["http://localhost:8700/society/"]
+    out = CliRunner().invoke(mod.society, ["Team Knowledge", "--print"])
+    assert out.output.strip() == "http://localhost:8700/society/#/Team%20Knowledge" and len(opened) == 1
+
+
+def test_las_society_is_registered():
+    from cli.main import cli
+    assert "society" in cli.commands
