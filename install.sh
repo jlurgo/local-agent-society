@@ -251,32 +251,8 @@ if [ -d "$VORTEXIA_DIR" ]; then
         if [ -f "$VORTEXIA_DIR/scripts/install-service.sh" ]; then
             echo "         registering launchd agent (vortexia)..."
             bash "$VORTEXIA_DIR/scripts/install-service.sh" || true
-            # Make sure launchd's vortexia is the one running. install-service.sh can leave an
-            # unmanaged vortexia holding the ports, so launchd's own job dies at once (uy-mac,
-            # 2026-12-11/12, every update; reported to the Vortexia agent). Repair it here
-            # until that script is fixed: stop any vortexia launchd doesn't own, then kickstart.
-            VX_LABEL="gui/$(id -u)/com.localagentsociety.vortexia"
-            vx_launchd_pid() { launchctl print "$VX_LABEL" 2>/dev/null | awk '/^[[:space:]]*pid = /{print $3; exit}'; }
-            if launchctl print "$VX_LABEL" >/dev/null 2>&1; then
-                sleep 2
-                OWNED="$(vx_launchd_pid)"
-                STRAYS="$(pgrep -f "$VORTEXIA_DIR/src/index.js" | grep -vx "${OWNED:-none}" || true)"
-                if [ -z "$OWNED" ] || [ -n "$STRAYS" ]; then
-                    if [ -n "$STRAYS" ]; then
-                        echo "         stopping a vortexia launchd does not own (pid $(echo $STRAYS)) so launchd's can start..."
-                        kill $STRAYS 2>/dev/null || true
-                        for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "$VORTEXIA_DIR/src/index.js" | grep -vqx "${OWNED:-none}" || break; sleep 0.5; done
-                        kill -9 $STRAYS 2>/dev/null || true
-                    fi
-                    launchctl kickstart -k "$VX_LABEL" >/dev/null 2>&1 || true
-                    sleep 2
-                    if [ -n "$(vx_launchd_pid)" ]; then
-                        echo "         vortexia running under launchd (pid $(vx_launchd_pid))"
-                    else
-                        echo "         ⚠️  vortexia is not running under launchd — check $VORTEXIA_DIR/logs/launchd.err.log"
-                    fi
-                fi
-            fi
+            # LAS's own guard: launchd's vortexia must be the one running (scripts/ensure-vortexia.sh).
+            bash "$INSTALL_DIR/scripts/ensure-vortexia.sh" "$VORTEXIA_DIR" | sed 's/^/         /' || true
         else
             echo "         ⚠️  $VORTEXIA_DIR/scripts/install-service.sh not found — vortexia checkout looks incomplete/outdated."
         fi

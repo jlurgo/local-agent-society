@@ -329,6 +329,14 @@ def phase_install(old: str, log_path: Path) -> int:
         log.close()
         return _fail(log_path)
 
+    # vortexia must end under launchd, alone (scripts/ensure-vortexia.sh); a
+    # failure here is shown, not hidden behind "all good" (uy-mac, 2026-12-12).
+    vortexia_ok = True
+    if sys.platform == "darwin":
+        vortexia_ok = Step("Checking vortexia runs under launchd", log).run(["bash", "scripts/ensure-vortexia.sh"])
+        if not vortexia_ok:
+            print(f"      {yellow('⚠️  vortexia is not under launchd — messages between agents may stop. Run: bash scripts/ensure-vortexia.sh')}")
+
     # Bring every agent's .las-agent.json to the canonical shape (fills what
     # is missing, never overwrites). Needs the backend, which start.sh brought up.
     for _ in range(10):
