@@ -1,11 +1,10 @@
-import requests
-
 _BASE = "http://localhost:8700"
 
 
 def _safe_get(path):
     """Fetch from backend without sys.exit — safe for use in shell_complete callbacks."""
     try:
+        import requests  # lazy: the backend imports cli.commands.page and its venv has no requests
         r = requests.get(f"{_BASE}{path}", timeout=2)
         r.raise_for_status()
         return r.json()
