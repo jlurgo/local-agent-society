@@ -107,9 +107,7 @@ html.zoomed { overflow: hidden; }
 .society.focus .card:not(.lit) { opacity: .28; }
 .society.focus .wire:not(.lit) { opacity: .12; }
 svg.cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 0; }
-svg.cables.over { z-index: 3; }
 .wire { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; transition: opacity .2s; }
-.wire.friend { stroke-width: 3; stroke-dasharray: 2 7; }
 .plug { fill: var(--accent); }
 
 /* ── a card: one agent, in its own color ── */
@@ -204,14 +202,20 @@ svg.cables.over { z-index: 3; }
 .plate { position: fixed; left: 0; top: 0; z-index: 30; background: var(--agent); transform-origin: 0 0; pointer-events: none; }
 
 /* ── talking: one recorder; a cable runs from it to the card it talks to ── */
-.talking { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 40; background: var(--agent); color: var(--on-agent); font: 650 17px/1.3 var(--display);
+.talking { position: fixed; right: max(16px, env(safe-area-inset-right)); top: 136px; z-index: 40; background: var(--agent); color: var(--on-agent); font: 650 17px/1.3 var(--display);
   padding: 13px 18px 14px; max-width: min(380px, calc(100vw - 32px)); box-shadow: 0 0 0 3px var(--paper); display: flex; gap: 10px; align-items: center; }
 .talking::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 3px var(--on-agent); flex: none; }
 .talking[data-state=idle]::before { display: none; }
 .talking[data-state=send]::before { background: currentColor; animation: talk .9s ease-in-out infinite; }
+/* the one mic: fixed at the top right, in the ink of the agent it talks to, its name beside it */
+.onemic { position: fixed; top: 58px; right: max(16px, var(--gutter)); z-index: 41; display: flex; flex-direction: row-reverse; align-items: center; gap: 10px; }
+.onemic .mic { width: 64px; height: 64px; background: var(--agent); color: var(--on-agent); box-shadow: 0 0 0 3px var(--on-agent), 0 0 0 5px var(--agent); }
+.onemic .mic svg { width: 28px; height: 28px; }
+.onemic .to { font: 750 16px/1 var(--display); background: var(--agent); color: var(--on-agent); padding: 8px 10px 9px; }
 svg.talkwire { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 39; pointer-events: none; overflow: visible; }
-svg.talkwire path { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; }
-svg.talkwire circle { fill: var(--accent); }
+svg.talkwire path { fill: none; stroke: var(--agent); stroke-width: 4; stroke-linecap: round; }
+svg.talkwire circle { fill: var(--agent); }
+svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
 
 .empty-society { font: 700 clamp(24px, 3vw, 36px)/1.2 var(--display); max-width: 30ch; padding: 40px 0; }
 
@@ -329,11 +333,19 @@ svg.talkwire circle { fill: var(--accent); }
   };
   const taskList = a => make('ul', { className: 'tasks' }, ...a.sessions.map(s =>
     make('li', {}, make('span', { className: 'rt', textContent: s.runtime }), s.title ? titled(s.title) : make('span', { textContent: T.untitled }))));
-  const micButton = a => {
-    if (!canTalk) return null;
-    const b = make('button', { type: 'button', className: 'mic', innerHTML: MIC, title: T.hold(a.name) });
-    b.setAttribute('aria-label', T.hold(a.name)); b.dataset.agent = a.name;
-    return b;
+  // ONE mic on the whole page, always on screen at the top right: it talks to the agent you are inside (the zoom),
+  // else to the one picked on the cover. Holding it draws a cable from it to where the audio goes (drawTalkWire).
+  const oneMic = make('div', { className: 'onemic' });
+  const oneBtn = oneMic.appendChild(make('button', { type: 'button', className: 'mic', innerHTML: MIC }));
+  const oneTo = oneMic.appendChild(make('span', { className: 'to' }));
+  const micTarget = () => byName.get(current) || byName.get(picked) || S.agents.find(isWorking) || S.agents[0] || null;
+  const syncMic = () => {
+    const a = micTarget();
+    oneMic.hidden = !canTalk || !a;
+    if (!a) return;
+    inked(oneMic, a); oneBtn.dataset.agent = a.name;
+    oneBtn.title = T.hold(a.name); oneBtn.setAttribute('aria-label', T.hold(a.name));
+    oneTo.textContent = a.name;
   };
   const stateLine = a => {
     if (a.speaking) return make('span', { className: 'state live' }, T.speaking);
@@ -361,7 +373,7 @@ svg.talkwire circle { fill: var(--accent); }
       a.short_description ? make('p', { className: 'desc', textContent: a.short_description }) : null,
       isWorking(a) ? taskList(a) : null,
       kids.length ? make('div', { className: 'kids' }, ...kids.map(kidChip)) : null,
-      make('footer', {}, stateLine(a), micButton(a))].filter(Boolean));
+      make('footer', {}, stateLine(a))].filter(Boolean));
     el.dataset.sig = cardSig(a, ctx);
     return el;
   };
@@ -417,11 +429,12 @@ svg.talkwire circle { fill: var(--accent); }
     tiles.replaceChildren(make('div', { className: 'heads' }, ...sorted.filter(isHead).map(tileOf)), make('div', { className: 'index' }, ...sorted.filter(a => !isHead(a)).map(tileOf)));
     const a = picked && byName.get(picked);
     pick.className = 'pick';
+    syncMic();
     if (!a) { pick.replaceChildren(make('span', { className: 'who', textContent: T.pickHint }), floatButton() || ''); return; }
     inked(pick, a);
     const go = make('button', { type: 'button', className: 'go', textContent: T.pickOpen });
     go.addEventListener('click', () => show(a.name));
-    pick.replaceChildren(make('span', { className: 'who' }, make('b', { textContent: a.name }), make('small', { textContent: a.short_description || "" })), go, floatButton() || '', micButton(a) || '');
+    pick.replaceChildren(make('span', { className: 'who' }, make('b', { textContent: a.name }), make('small', { textContent: a.short_description || "" })), go, floatButton() || '');
   };
   panelTiles.addEventListener('click', e => {
     const t = e.target.closest('.tile'); if (!t) return;
@@ -463,8 +476,8 @@ svg.talkwire circle { fill: var(--accent); }
     society.classList.toggle('focus', !!t);
     $$('.card', society).forEach(c => c.classList.toggle('lit', !!t && t.agents.includes(c.dataset.name)));
   };
-  // Cables, drawn from the layout as it is: topic → each agent on it (behind the cards), and on hover a card → its friends.
-  let hovered = null;
+  // Cables, drawn from the layout as it is: topic → each agent on it (behind the cards). Friends are not cabled here:
+  // they show inside an agent (its zoom).
   const curve = (x1, y1, x2, y2) => { const dy = Math.max(30, Math.abs(y2 - y1) * .5); return `M${x1} ${y1} C${x1} ${y1 + dy} ${x2} ${y2 - dy} ${x2} ${y2}`; };
   const wire = () => {
     if (current) return;
@@ -492,25 +505,8 @@ svg.talkwire circle { fill: var(--accent); }
         const dot = svgEl('circle', { class: 'plug ink', cx: px, cy: py, r: 4.5 }); dot.style.setProperty('--agent', a.color); paths.push(dot);
       });
     }
-    cables.classList.toggle('over', !!hovered);
-    if (hovered) {
-      const a = byName.get(hovered.dataset.name), hb = box(hovered);
-      for (const f of a?.friends || []) {
-        const fc = $$(`.card[data-name="${CSS.escape(f)}"]`, society)[0]; if (!fc) continue;
-        // From edge to edge, so the cable never crosses the two cards it joins.
-        const fb = box(fc), c1 = [hb.l + hb.w / 2, hb.t + hb.h / 2], c2 = [fb.l + fb.w / 2, fb.t + fb.h / 2];
-        const edge = (b, [cx, cy], [tx, ty]) => { const dx = tx - cx, dy = ty - cy, k = Math.min(dx ? (b.w / 2) / Math.abs(dx) : 1e9, dy ? (b.h / 2) / Math.abs(dy) : 1e9); return [cx + dx * k, cy + dy * k]; };
-        const [x1, y1] = edge(hb, c1, c2), [x2, y2] = edge(fb, c2, c1);
-        const mx = (x1 + x2) / 2, my = Math.min(y1, y2) - Math.max(40, Math.abs(x2 - x1) * .18);
-        const p = svgEl('path', { class: 'wire friend ink', d: `M${x1} ${y1} Q${mx} ${my} ${x2} ${y2}` }); p.style.setProperty('--agent', a.color); paths.push(p);
-        for (const [x, y] of [[x1, y1], [x2, y2]]) { const d = svgEl('circle', { class: 'plug ink', cx: x, cy: y, r: 6 }); d.style.setProperty('--agent', a.color); paths.push(d); }
-      }
-    }
     cables.replaceChildren(...paths);
   };
-  society.addEventListener('pointerover', e => { const c = e.target.closest('.card'); if (c !== hovered && e.pointerType === 'mouse') { hovered = c; wire(); } });
-  society.addEventListener('pointerleave', () => { if (hovered) { hovered = null; wire(); } });
-  society.addEventListener('focusin', e => { const c = e.target.closest('.card'); if (c !== hovered) { hovered = c; wire(); } });
   society.addEventListener('click', e => {
     const t = e.target.closest('.topic');
     if (t) { focusTag = focusTag === t.dataset.tag ? null : t.dataset.tag; renderSociety(); }
@@ -533,8 +529,7 @@ svg.talkwire circle { fill: var(--accent); }
         make('div', { className: 'side' },
           a.short_description ? make('p', { className: 'deck', textContent: a.short_description }) : null,
           isWorking(a) ? taskList(a) : null,
-          make('p', { className: 'state' + (isWorking(a) || a.speaking ? ' live' : ''), textContent: a.speaking ? T.speaking : isWorking(a) ? T.terminals(a.sessions.length) + (a.last_active ? ' · ' + ago(a.last_active) : '') : T.idle })),
-        micButton(a) || '');
+          make('p', { className: 'state' + (isWorking(a) || a.speaking ? ' live' : ''), textContent: a.speaking ? T.speaking : isWorking(a) ? T.terminals(a.sessions.length) + (a.last_active ? ' · ' + ago(a.last_active) : '') : T.idle })));
       zoom.style.setProperty('--agent', a.color);
       zoom.classList.add('ink');
     }
@@ -601,8 +596,8 @@ svg.talkwire circle { fill: var(--accent); }
   };
   const fade = (el, from, to, ms) => el.animate([{ opacity: from }, { opacity: to }], { duration: ms, easing: 'ease-out' }).finished.catch(() => {});
   const visible = r => { const top = Math.max(0, r.top), bottom = Math.min(innerHeight, r.bottom); return { left: r.left, top, width: r.width, height: Math.max(1, bottom - top) }; };
-  const enter = name => { current = name; zoom.scrollTop = 0; renderAgent(name, true); zoom.hidden = false; root.classList.add('zoomed'); tell('las-society-open', name); };
-  const leave = () => { current = null; zoom.hidden = true; root.classList.remove('zoomed'); tell('las-society-open', null); renderSociety(); };
+  const enter = name => { current = name; zoom.scrollTop = 0; renderAgent(name, true); zoom.hidden = false; root.classList.add('zoomed'); tell('las-society-open', name); syncMic(); };
+  const leave = () => { current = null; zoom.hidden = true; root.classList.remove('zoomed'); tell('las-society-open', null); renderSociety(); syncMic(); };
 
   // Two stable levels and nothing between: a zoom IN grows the card (or chip) into the next level's header;
   // a zoom OUT shrinks the header back into the card it came from. Any other jump just cuts.
@@ -654,7 +649,7 @@ svg.talkwire circle { fill: var(--accent); }
   // rate, sent whole as a 24-bit WAV to /agents/{name}/voice — the same path as the agent page's mic. ──
   const talking = make('div', { className: 'talking' }); talking.hidden = true; talking.setAttribute('aria-live', 'polite');
   const talkWire = svgEl('svg', { class: 'talkwire', 'aria-hidden': 'true' }); talkWire.style.display = 'none';
-  document.body.append(talkWire, talking);
+  document.body.append(talkWire, talking, oneMic);
   let rec = null, downAt = 0, handsFree = false, sayTimer;
   const say = (a, text, state, ms) => {
     inked(talking, a); talking.dataset.state = state; talking.textContent = text; talking.hidden = false;
@@ -662,18 +657,25 @@ svg.talkwire circle { fill: var(--accent); }
   };
   const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   // The cable from the recorder to the card it talks to follows the card while you scroll.
+  const onScreen = el => { const r = el?.getBoundingClientRect(); return r && r.width && r.bottom > 0 && r.top < innerHeight ? r : null; };
+  // Where the audio goes, as it is on screen now: the agent's name in its zoom, else its cover line, else its card.
+  const destOf = name => {
+    const q = CSS.escape(name);
+    if (current) return onScreen($('.hero h1', zoom));
+    return onScreen($(`.tile[data-name="${q}"]`)) || onScreen($(`.card[data-name="${q}"]`, society)) || onScreen(panelPick);
+  };
   const drawTalkWire = () => {
     if (!rec) return;
-    const m = rec.button.isConnected ? rec.button : $(`.mic[data-agent="${CSS.escape(rec.agent.name)}"]`);
-    if (m) rec.button = m;
-    const a = m?.getBoundingClientRect(), t = talking.getBoundingClientRect();
-    if (a && a.width && !talking.hidden) {
-      const x1 = t.left, y1 = t.top + t.height / 2, x2 = a.left + a.width / 2, y2 = a.top + a.height / 2;
+    const m = oneBtn.getBoundingClientRect(), d = destOf(rec.agent.name);
+    if (m.width && d) {
+      const x1 = m.left + m.width / 2, y1 = m.bottom + 4;
+      const x2 = Math.min(Math.max(d.left + 12, x1), d.right - 12), y2 = d.top + d.height / 2;
+      const end = x2 === x1 ? [x2, d.top - 4] : [x2 < x1 ? d.right + 4 : d.left - 4, y2];
       inked(talkWire, rec.agent);
-      talkWire.replaceChildren(svgEl('path', { d: `M${x1} ${y1} C${x1 - 80} ${y1} ${x2} ${y2 + Math.max(60, (y1 - y2) * .4)} ${x2} ${y2 + a.height / 2 + 4}` }),
-        svgEl('circle', { cx: x1, cy: y1, r: 5 }), svgEl('circle', { cx: x2, cy: y2 + a.height / 2 + 4, r: 5 }));
+      talkWire.replaceChildren(svgEl('path', { d: `M${x1} ${y1} C${x1} ${y1 + Math.max(80, Math.abs(end[1] - y1) * .5)} ${end[0] + (end[0] < x1 ? 120 : -120)} ${end[1]} ${end[0]} ${end[1]}` }),
+        svgEl('circle', { cx: x1, cy: y1, r: 5 }), svgEl('circle', { cx: end[0], cy: end[1], r: 6 }));
       talkWire.style.display = '';
-    }
+    } else talkWire.style.display = 'none';
     requestAnimationFrame(drawTalkWire);
   };
   const wav = (chunks, channels, rate) => {
