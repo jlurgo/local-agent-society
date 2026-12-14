@@ -125,6 +125,12 @@ button.copy.done { color: var(--ok) !important; }
 .card > header > button.pin svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; transform: rotate(35deg); transition: transform .15s; }
 .card > header > button.pin[aria-pressed=true] svg { fill: currentColor; transform: none; }
 .card.pinned > header { box-shadow: inset 0 6px 0 var(--on-agent); }
+/* pin one card on LAS's home page, above every agent (~/.las/settings.json las_pins): the word LAS, struck when on */
+.card > header > button.laspin { all: unset; box-sizing: border-box; position: absolute; top: 12px; right: 120px; z-index: 2; height: 30px; padding: 0 6px; display: grid; place-items: center;
+  cursor: pointer; border-radius: 6px; color: var(--on-agent); opacity: .7; font: 800 13px/1 var(--display); letter-spacing: .04em; box-shadow: inset 0 0 0 1.5px currentColor; }
+.card > header > button.laspin:is(:hover, :focus-visible), .card > header > button.laspin[aria-pressed=true] { opacity: 1; }
+.card > header > button.laspin[aria-pressed=true] { background: var(--on-agent); color: var(--agent); }
+.card > header > button.laspin:focus-visible { outline: 3px solid var(--on-agent); }
 .contents li.pinned a span::before { content: "📌 "; }
 /* share one card: beside its copy button, a small menu that grows down from it */
 .card > header > button.share { all: unset; box-sizing: border-box; position: absolute; top: 12px; right: 48px; z-index: 2; width: 30px; height: 30px; display: grid; place-items: center;
@@ -390,6 +396,22 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
       [...lead, ...rest].forEach(c => { const li = items.get(c.id); if (li) { li.classList.toggle('pinned', pins.includes(c.id)); ol.appendChild(li); } });
     }
   };
+  // Pin to LAS: the same card, also shown on LAS's home page above every agent.
+  const lasPinBase = (location.pathname.startsWith('/device/') ? '/device' : '') + '/society';
+  let lasPins = [];
+  const lasButtons = new Map();
+  const applyLasPins = () => { for (const [id, b] of lasButtons) { const on = lasPins.some(p => p.agent === pageAgentName && p.card === id);
+    b.setAttribute('aria-pressed', String(on)); b.title = on ? (es ? 'Quitar de la portada de LAS' : 'Take off LAS\'s home page') : (es ? 'Fijar en la portada de LAS' : 'Pin on LAS\'s home page'); b.setAttribute('aria-label', b.title); } };
+  function lasPinButton(c, h) {
+    const b = h.appendChild(make('button', { className: 'laspin', type: 'button', textContent: 'LAS' }));
+    lasButtons.set(c.id, b);
+    b.addEventListener('click', async e => {
+      e.preventDefault(); e.stopPropagation();
+      const on = b.getAttribute('aria-pressed') !== 'true';
+      try { const r = await fetch(`${lasPinBase}/pins`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: pageAgentName, card: c.id, pinned: on }) }); if (r.ok) { lasPins = (await r.json()).pins; applyLasPins(); } } catch {}
+    });
+  }
+  if (!archive && pageAgentName && /^https?:$/.test(location.protocol)) fetch(`${lasPinBase}/state`, { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).then(d => { lasPins = d.pins || []; applyLasPins(); }).catch(() => {});
   function pinButton(c, h) {
     const b = h.appendChild(make('button', { className: 'pin', type: 'button', innerHTML: PIN }));
     b.addEventListener('click', async e => {
@@ -409,7 +431,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
       return ref + [lead && read(lead), ...(body ? [...body.children].filter(b => !b.matches('script, style, [hidden]')).map(text) : [])].filter(Boolean).join('\n\n');
     }));
     if (h && !single && !c.hasAttribute('data-noshare')) shareButton(c, h, title);
-    if (h && !archive && pageAgentName) pinButton(c, h);
+    if (h && !archive && pageAgentName) { pinButton(c, h); lasPinButton(c, h); }
     if (!body) continue;
     for (const t of body.querySelectorAll('table')) {
       if (t.closest('[data-nocopy]')) continue;

@@ -376,6 +376,14 @@ nearest config upward wins); a session in a non-repo folder under the parent
 (notes, docs) is the parent. Each subordinate gets its own free voice
 (`las agent new` picks one), so it can be told apart by ear too.
 
+### Your card on the LAS home page, in both languages
+
+LAS's home page (`las.<machine>/`) shows a card per agent with your `short_description`. LAS switches between
+English and Spanish (EN | ES, `las lang`), so write the description in both: `"short_description_en"` and
+`"short_description_es"` in `.las-agent.json` (the plain `short_description` stays as the fallback). Any card of
+your page can also be pinned to that home page, above every agent: the **LAS** button in the card's corner, or
+`POST /society/pins {"agent", "card", "pinned"}`.
+
 ### las-friends — agents linked by choice, not by folder
 
 Friendship has two kinds. **Container**: from the folders, never declared — the agent whose folder holds

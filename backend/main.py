@@ -1881,6 +1881,7 @@ def _society_state_body() -> dict:
     with _archived_agents_lock:
         archived = {a["name"] for a in load_json(ARCHIVED_AGENTS_FILE, []) if isinstance(a, dict) and a.get("name") in registry}
     speaking = set(_speaking_now())
+    ui_lang = las_locale([_agent_config(n, registry).get("locale") for n in registry])[:2].lower()
     live = sorted((n for n in registry if n not in archived), key=str.lower)
     agents, titles = [], {}
     for name in live:
@@ -1898,7 +1899,8 @@ def _society_state_body() -> dict:
             "color": color.lower(),
             "on_color": on_color(color),
             "locale": config.get("locale") or "en-US",
-            "short_description": config.get("short_description") or "",
+            # In both languages when the agent wrote both: short_description_es / short_description_en win for LAS's language.
+            "short_description": config.get(f"short_description_{ui_lang}") or config.get("short_description") or "",
             "parent": parent,
             "friends": friends_of(config),
             "inactive": name in inactive,
@@ -1910,8 +1912,11 @@ def _society_state_body() -> dict:
     from cli.society import read_settings
     # The LAS page's one mic, on the general view: `mic_agent` in ~/.las/settings.json, else System (this Mac's own agent).
     mic_agent = read_settings().get("mic_agent") or "System"
+    from cli.society import las_pins
+    pins = [p for p in las_pins() if p["agent"] in registry and p["agent"] not in archived]
     return {"env": os.environ.get("VORTEXIA_ENV_NAME") or None,
             "mic_agent": mic_agent,
+            "pins": pins,
             "locale": las_locale([a["locale"] for a in agents]),
             "agents": agents, "topics": topics_of(titles)}
 
@@ -2243,6 +2248,27 @@ def page_pin(name: str, body: PinRequest, request: Request):
         path.parent.mkdir(parents=True, exist_ok=True)
         save_json(path, pins)
     return {"ok": True, "pins": pins}
+
+
+class LasPinRequest(BaseModel):
+    agent: str
+    card: str
+    pinned: bool = True
+
+
+@app.post("/society/pins")
+@app.post("/device/society/pins")
+def society_pin(body: LasPinRequest, request: Request):
+    """Pin (or unpin) one agent's card on the LAS home page, above every agent (~/.las/settings.json `las_pins`)."""
+    from cli.society import set_las_pin
+    origin = request.headers.get("origin")
+    if origin and not request.url.path.startswith("/device/") and not re.fullmatch(LOCAL_ORIGIN, origin):
+        raise HTTPException(403, "only a LAS page can pin")
+    if not re.fullmatch(r"[A-Za-z0-9][\w.-]{0,80}", body.card):
+        raise HTTPException(422, "not a card id")
+    if body.agent not in load_json(REGISTRY_FILE, {}):
+        raise HTTPException(404, "Agent not found")
+    return {"ok": True, "pins": set_las_pin(body.agent, body.card, body.pinned)}
 
 
 def _page_file(name: str, rel: str) -> Path:

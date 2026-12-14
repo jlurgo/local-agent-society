@@ -273,4 +273,14 @@ def test_both_pages_have_the_language_switch():
     root = Path(__file__).parent.parent / "cli"
     for name in ("society_template.html", "page_template.html"):
         text = (root / name).read_text(encoding="utf-8")
-        assert "lang-switch" in text and "/settings/lang" in text and "position: absolute" in text.split(".lang-switch {")[1].split("}")[0], name
+        assert "lang-switch" in text and "/settings/lang" in text and any(f"position: {p}" in text.split(".lang-switch {")[1].split("}")[0] for p in ("absolute", "fixed")), name
+
+
+def test_las_pins_are_stored_newest_first_and_unpin_removes(tmp_path):
+    from cli.society import las_pins, set_las_pin
+    f = tmp_path / "settings.json"
+    set_las_pin("A", "one", settings_file=f)
+    set_las_pin("B", "two", settings_file=f)
+    assert las_pins(f) == [{"agent": "B", "card": "two"}, {"agent": "A", "card": "one"}]
+    set_las_pin("A", "one", pinned=False, settings_file=f)
+    assert las_pins(f) == [{"agent": "B", "card": "two"}]

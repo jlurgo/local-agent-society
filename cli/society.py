@@ -92,6 +92,32 @@ def set_lang(choice: str, settings_file: Path | None = None) -> str:
     return settings["locale"]
 
 
+def _write_settings(settings: dict, f: Path) -> None:
+    import json
+    import os
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f.name + ".tmp")
+    tmp.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, f)
+
+
+def las_pins(settings_file: Path | None = None) -> list[dict]:
+    """Cards pinned to the LAS home page, first shown first: [{"agent": ..., "card": ...}]."""
+    raw = read_settings(settings_file).get("las_pins")
+    return [{"agent": p["agent"], "card": p["card"]} for p in raw or []
+            if isinstance(p, dict) and isinstance(p.get("agent"), str) and isinstance(p.get("card"), str)]
+
+
+def set_las_pin(agent: str, card: str, pinned: bool = True, settings_file: Path | None = None) -> list[dict]:
+    """Pin (or unpin) one agent's card on the LAS home page; the newest pin goes first."""
+    f = settings_file or SETTINGS_FILE
+    settings = read_settings(f)
+    pins = [p for p in las_pins(f) if (p["agent"], p["card"]) != (agent, card)]
+    settings["las_pins"] = ([{"agent": agent, "card": card}] if pinned else []) + pins
+    _write_settings(settings, f)
+    return settings["las_pins"]
+
+
 def las_locale(agent_locales: list[str | None], settings_file: Path | None = None) -> str:
     """The general page's language: `las lang es|en` wins; on `auto` the language most agents' voices speak."""
     chosen = lang_setting(settings_file)
