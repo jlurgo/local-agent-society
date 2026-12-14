@@ -235,9 +235,13 @@ def test_ui_locale_follows_las_lang_else_the_agent(tmp_path):
         set_lang("fr", f)
 
 
-def test_las_lang_cli_writes_the_shared_setting():
+def test_las_lang_cli_writes_the_shared_setting(monkeypatch):
+    import requests
     from cli import society
     from cli.commands.lang_cmd import lang
+    def down(*a, **k):
+        raise requests.ConnectionError("no backend in tests")
+    monkeypatch.setattr(requests, "post", down)   # never the real backend: it would switch the real agents' voices
     out = CliRunner().invoke(lang, ["es"])
     assert out.exit_code == 0 and "es-MX" in out.output and society.lang_choice() == "es"
     assert "auto" in CliRunner().invoke(lang, ["auto"]).output
@@ -249,6 +253,10 @@ def test_the_lang_endpoint_reads_and_writes_las_lang(app):
     assert client.get("/settings/lang").json() == {"lang": "auto", "locale": "auto", "effective": "es-MX"}
     res = client.post("/settings/lang", json={"lang": "en"})
     assert res.status_code == 200 and res.json()["effective"] == "en-US" and society.lang_choice() == "en"
+    switched = {c["agent"] for c in res.json()["voices"]}
+    assert switched == {"Relay", "RelayRos"}, "every Spanish agent moved to English; Alpha already spoke it"
+    relay = json.loads((_main.REGISTRY_FILE.parent / "relay" / ".las-agent.json").read_text())
+    assert relay["locale"].startswith("en") and relay["languages"]["es"]["locale"] == "es-MX"
     assert '<html lang="en-US">' in client.get("/").text, "the general page follows it"
     assert client.post("/device/settings/lang", json={"lang": "es"}).json()["lang"] == "es"
     assert client.get("/device/settings/lang").json()["locale"] == "es-MX"

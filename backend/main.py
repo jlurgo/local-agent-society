@@ -1987,7 +1987,35 @@ def lang_set(body: LangRequest, request: Request):
     if body.lang not in society.LANG_CHOICES:
         raise HTTPException(422, f"lang must be one of {', '.join(sorted(society.LANG_CHOICES))}")
     society.set_lang(body.lang)
-    return {"ok": True, **_lang_body()}
+    return {"ok": True, **_lang_body(), "voices": _switch_society_language(body.lang)}
+
+
+def _switch_society_language(lang: str) -> list[dict]:
+    """`las lang es|en` for the agents: every agent's locale and voice move to `lang` together
+    (cli/language_switch.py), and each one with a live session is told, in its new language, so it
+    answers and speaks in it from its next turn. `auto` changes no agent."""
+    from cli import language_switch
+    if lang not in language_switch.LANGS:
+        return []
+    registry = load_json(REGISTRY_FILE, {})
+    files = {name: f for name in registry if (f := _agent_config_file(name, registry))}
+    changed = language_switch.switch(lang, files)
+    for c in changed:
+        with _sessions_lock:
+            live = _load_sessions(c["agent"])
+        if not live:
+            continue
+        text = (f"LAS is now in English: from now on reply and speak in English. Your voice is now {c['tts_voice']} "
+                f"(locale {c['locale']}), already in your .las-agent.json." if lang == "en" else
+                f"LAS ahora está en castellano: desde ahora responde y habla en castellano. Tu voz ahora es {c['tts_voice']} "
+                f"(locale {c['locale']}), ya está en tu .las-agent.json.")
+        try:
+            _route_send(to=c["agent"], scope=None, message=text, source="system", sender="LAS")
+        except Exception as e:
+            logger.warning(f"lang: could not tell {c['agent']} about the switch: {e}")
+    if changed:
+        logger.info(f"lang: {len(changed)} agent(s) now speak {lang}")
+    return changed
 
 
 @app.get("/agents/{name}/hierarchy")

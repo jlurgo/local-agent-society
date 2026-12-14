@@ -2049,7 +2049,7 @@ test('pin-only Spanish female blends are pinnable but never in the hash pool', (
 
 test('pin-only male Spanish blends: em_alex, em_santa and their blend with every English man', () => {
   const { KOKORO_HASH_POOL } = require('../lib/kokoroVoices');
-  const men = KOKORO_VOICES.filter((v) => /^(am|bm)_/.test(v.name)).map((v) => v.name);
+  const men = KOKORO_VOICES.filter((v) => /^(am|bm)_[a-z]+$/.test(v.name)).map((v) => v.name);
   for (const base of ['em_alex', 'em_santa', 'em_alex+em_santa']) {
     for (const m of men) {
       const v = KOKORO_VOICES.find((x) => x.name === `${base}+${m}`);
@@ -2057,6 +2057,16 @@ test('pin-only male Spanish blends: em_alex, em_santa and their blend with every
       assert.equal(v.kokoroLang, 'es');
       assert.ok(v.pinOnly && !KOKORO_HASH_POOL.includes(v));
     }
+  }
+});
+
+test('English pin-only pair blends widen the English pool for `las lang en`, spoken with the English phonemizer', () => {
+  const { KOKORO_HASH_POOL } = require('../lib/kokoroVoices');
+  const pairs = KOKORO_VOICES.filter((v) => /^(af|am|bf|bm)_[a-z]+\+(af|am|bf|bm)_[a-z]+$/.test(v.name));
+  assert.equal(pairs.length, 78 + 105, 'every pair of English men (13) and of English women (15)');
+  for (const v of pairs) {
+    assert.ok(v.pinOnly && !KOKORO_HASH_POOL.includes(v), `${v.name} is pin-only`);
+    assert.ok(v.kokoroLang.startsWith('en'), `${v.name} speaks English`);
   }
 });
 

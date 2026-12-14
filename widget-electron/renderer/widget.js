@@ -1165,6 +1165,14 @@ async function speak(text, envelope) {
     ackSpeak(envelope, 'skipped', 'muted');
     return;
   }
+  // Re-read the voice on every utterance: `las lang en|es` swaps every agent's locale and tts_voice at once, and the
+  // widget must speak the new language with the new voice without being reopened.
+  try {
+    const info = await window.las.getAgentInfo(agentName);
+    if (info && info.locale) locale = info.locale;
+    ttsVoice = (info && info.ttsVoice) || null;
+    if (info && info.ttsSpeed) ttsSpeed = info.ttsSpeed;
+  } catch {}
   const pinned = ttsVoice ? window.las.ttsVoices.find((v) => v && v.name === ttsVoice) : null;
   if (ttsVoice && !pinned) console.warn(`[widget] tts_voice "${ttsVoice}" is not in the Kokoro pool — falling back to the hashed voice`);
   const { voice, warning } = pinned ? { voice: pinned, warning: null } : window.las.pickVoice(agentName, locale, window.las.ttsHashPool || window.las.ttsVoices);
