@@ -43,7 +43,7 @@ cd local-agent-society
 ./install.sh            # or: ./install.sh --lang es|en
 ```
 
-`--lang` picks the language LAS speaks — the installer itself, the LAS page and the chrome of every agent page and card (on Windows, `install.ps1 -Lang es|en`). Without it, the Mac's own language decides (Spanish if it is `es*`, else English), and an earlier choice is kept. Switch any time with `las lang es|en|auto` or the EN | ES at the top right of any LAS page.
+`--lang` picks the language LAS speaks — the installer itself, the LAS page and the chrome of every agent page and card (on Windows, `install.ps1 -Lang es|en`). Without it, the installer talks in the Mac's own language (Spanish if it is `es*`, else English) but saves nothing: LAS stays on `auto` (follow the agents' voices) or on an earlier choice. Switch any time with `las lang es|en|auto` or the EN | ES at the top right of any LAS page.
 
 This builds the Electron widget, installs Python deps, fetches the Kokoro TTS model, clones/updates vortexia next to this repo, registers both launchd jobs, and installs the `las` CLI. It needs a Node >= 22.12 (it picks Homebrew's first, then PATH, then nvm) and never creates an agent — that's `las agent new`.
 

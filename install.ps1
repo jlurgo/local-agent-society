@@ -13,8 +13,8 @@
 #   -Lang es|en: the language LAS speaks (this installer, the pages, the cards),
 #   the same setting as `las lang`. Through `irm | iex`, set $env:LAS_LANG = "es"
 #   first. Default: Windows' own (Get-Culture), Spanish if it starts with "es",
-#   else English; an earlier choice (`las lang`, the pages' EN | ES switch) is
-#   kept unless -Lang is given.
+#   else English, for this installer's messages only; the setting is saved
+#   only when -Lang is given (otherwise LAS stays on `auto`).
 #
 # Idempotent: every step checks before it acts. No param() block: `irm | iex`
 # evaluates the text, and the flags are read from $args either way.
@@ -281,9 +281,9 @@ las hook install | Out-Null
 Step "8/8" (T "Services" "Servicios")
 & $vpy -c "from cli import winservice as w; w.install_task(); w.install_widget_task()" | Out-Null
 # LAS's language (`las lang`): the installer's choice, same file and helper (cli/society.py).
-# An earlier choice (`las lang`, the pages' EN | ES switch) stays unless -Lang was given.
+# Saved only when -Lang is given; without it LAS stays on `auto` (follow the agents' voices).
 $env:LAS_LANG_CHOICE = $Lang; $env:LAS_LANG_EXPLICIT = if ($LangExplicit) { "1" } else { "0" }
-& $vpy -c "import os; from cli import society; e = os.environ; (e['LAS_LANG_EXPLICIT'] == '1' or 'locale' not in society.read_settings()) and society.set_lang(e['LAS_LANG_CHOICE']); print('         las lang: ' + society.lang_setting())"
+& $vpy -c "import os; from cli import society; e = os.environ; e['LAS_LANG_EXPLICIT'] == '1' and society.set_lang(e['LAS_LANG_CHOICE']); print('         las lang: ' + society.lang_setting())"
 if (-not $Update) { las start }
 
 Write-Host ""

@@ -3,8 +3,8 @@
 # Usage: ./install.sh [--lang es|en]
 #   --lang  the language LAS speaks (this installer, the pages, the cards) —
 #           the same setting as `las lang`. Default: the Mac's own language
-#           (Spanish if it starts with "es", else English); an earlier choice
-#           (`las lang`, the pages' EN | ES switch) is kept unless --lang is given.
+#           (Spanish if it starts with "es", else English) for the installer's own
+#           messages; the setting is saved only when --lang is given (else `auto`).
 set -e
 
 INSTALL_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
@@ -348,11 +348,12 @@ else
 fi
 
 # ── LAS's language (`las lang`): the installer's choice, same file and helper ──
-# An earlier choice (`las lang`, the pages' EN | ES switch) stays unless --lang was given.
+# Saved only when --lang is given: the OS language is a weak signal (an English macOS with
+# Spanish-speaking agents), so without the flag LAS stays on `auto` (follow the agents' voices).
 LAS_LANG="$LAS_LANG" LANG_EXPLICIT="$LANG_EXPLICIT" PYTHONPATH="$INSTALL_DIR" "$VENV/bin/python" - <<'LANGEOF' || true
 import os
 from cli import society
-if os.environ["LANG_EXPLICIT"] == "1" or "locale" not in society.read_settings():
+if os.environ["LANG_EXPLICIT"] == "1":
     society.set_lang(os.environ["LAS_LANG"])
 print("         las lang: " + society.lang_setting())
 LANGEOF
