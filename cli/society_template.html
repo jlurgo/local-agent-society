@@ -54,6 +54,13 @@ html.zoomed { overflow: hidden; }
 .mast .kicker { font: 800 clamp(22px, 2.2vw, 30px)/1.1 var(--display); letter-spacing: -.01em; padding-bottom: 12px; border-bottom: 3px solid currentColor; }
 .mast .deck { font: 700 clamp(24px, 2.6vw, 38px)/1.12 var(--display); letter-spacing: -.02em; text-wrap: balance; }
 .mast .sum { font: 500 17px/1.4 var(--display); opacity: .9; } .mast .sum b { font-weight: 800; }
+/* Wide (a big monitor, or a corner of one zoomed out): the text sits beside LAS, so the cover is one strip and the
+   agents start higher; the cards then take the whole width, as many columns as fit. */
+@media (min-width: 1500px) {
+  .mast { grid-template-columns: auto minmax(0, 640px); justify-content: start; align-items: end; }
+  .mast h1 { padding-bottom: clamp(30px, 4vw, 60px); }
+  .mast .cover-text { width: auto; padding-left: 0; }
+}
 /* LAS's language (`las lang`): EN | ES at the cover's top right; absolute, so using it moves nothing */
 .lang-switch { position: fixed; top: 10px; right: max(16px, var(--gutter)); z-index: 45; background: var(--agent); color: var(--on-agent); padding: 2px; border-radius: 6px; display: flex; gap: 2px; font: 700 12px/1 var(--display); letter-spacing: .06em; }
 .lang-switch button { padding: 6px 8px; border-radius: 4px; opacity: .55; }
@@ -75,7 +82,7 @@ html.zoomed { overflow: hidden; }
 /* the floating window (?float=1) is the whole page, the same responsive layout at its size; it only has no Float button */
 /* The agents sit on the cover's navy, which runs on below it: one sheet, the cards as slabs of color on it. */
 #society { background: var(--agent); }
-.society { position: relative; max-width: 1600px; margin: 0 auto; padding: 0 var(--gutter) 120px;
+.society { position: relative; padding: 0 var(--gutter) 120px;
   --ink: #fff; --ink-2: oklch(1 0 0 / .72); --line: oklch(1 0 0 / .3); --accent: var(--mint); --cover-ink: #fff; color: #fff; }
 .band.pins .pinned { display: grid; gap: clamp(12px, 1.6vw, 22px); }
 .band.pins iframe { width: 100%; border: 0; display: block; background: var(--paper); min-height: 240px; }
@@ -770,7 +777,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
 
   // ── the cover: printed like an agent page's (cli/page_template.html), in the app's navy, its halftone in the icon's mint ──
   {
-    const cover = $('.mast'), head = $('h1', cover), cv = $('.art', cover), g = cv.getContext('2d');
+    const cover = $('.mast'), head = $('h1', cover), text = $('.cover-text', cover), cv = $('.art', cover), g = cv.getContext('2d');
     const MINT = '#8fe3c9';
     let seed = 2166136261; for (const ch of 'Local Agent Society') seed = Math.imul(seed ^ ch.codePointAt(0), 16777619);
     const rnd = () => { seed = Math.imul(seed ^ seed >>> 15, 2246822519) + 0x9e3779b9 | 0; return (seed >>> 0) / 2 ** 32; };
@@ -780,7 +787,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     const size = () => { const d = Math.min(devicePixelRatio, 2); W = cover.clientWidth; H = cover.clientHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); };
     const draw = t => {
       // The halftone owns the right of the cover, top to bottom; the left stays quiet for LAS and its text.
-      const step = Math.max(12, W / 90), m = Math.max(W, H), quiet = W < 900 ? 0 : Math.max(head.offsetLeft + head.offsetWidth * .9, W * .42);
+      const step = Math.max(12, W / 90), m = Math.max(W, H), quiet = W < 900 ? 0 : Math.max(head.offsetLeft + head.offsetWidth * .9, text.offsetTop < head.offsetTop + head.offsetHeight * .5 ? text.offsetLeft + text.offsetWidth : 0, W * .42);
       g.clearRect(0, 0, W, H); g.fillStyle = MINT; g.globalAlpha = W < 900 ? .2 : .95; g.beginPath();
       for (let r = 0, y = 0; y < H + step; y += step * .866, r++) for (let x = r % 2 * step / 2; x < W + step; x += step) {
         let a = 0; for (const s of src) a += Math.sin(Math.hypot(x - s.x * W, y - s.y * H) / m * s.k * 2 - t * s.v);
