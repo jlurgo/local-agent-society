@@ -437,7 +437,8 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   const renderSociety = () => {
     const all = S.agents, roots = all.filter(a => !a.parent || !byName.has(a.parent));
     const working = all.filter(isWorking);
-    const awake = roots.filter(a => !isWorking(a) && !a.inactive), asleep = roots.filter(a => !isWorking(a) && a.inactive);
+    // Every agent has its own card, subordinates too (marked "en <parent>"); a parent's card also lists them.
+    const awake = all.filter(a => !isWorking(a) && !a.inactive), asleep = all.filter(a => !isWorking(a) && a.inactive);
     const sum = $('.sum'); sum.replaceChildren(make('b', { textContent: T.agents(all.length) }), T.on(S.env) + '. ',
       working.length ? T.busy(working.length) + (awake.length ? ', ' : '.') : '', awake.length ? T.open(awake.length) + '.' : '');
     const roll = $('.roll'); roll.replaceChildren(...all.map(a => make('i', { className: isWorking(a) ? 'on' : '', style: `--c:${a.color}` })));
@@ -448,8 +449,8 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     };
     renderPanel(all);
     band('.band.working', working, T.working, { of: true, kids: true });
-    band('.band.awake', awake, T.awake, { kids: true });
-    band('.band.asleep', asleep, T.asleep, { kids: true });
+    band('.band.awake', awake, T.awake, { of: true, kids: true });
+    band('.band.asleep', asleep, T.asleep, { of: true, kids: true });
     const tp = $('.topics', society); tp.hidden = !S.topics.length;
     const tags = S.topics.map(t => t.tag);
     if (focusTag && !tags.includes(focusTag)) focusTag = null;

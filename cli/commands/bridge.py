@@ -107,7 +107,7 @@ def inside_claude_session() -> bool:
     proof: an app started from inside a Claude session (a terminal app launched by an agent) hands it to every
     window it opens afterwards, so a brand-new terminal looked "inside Claude" and `las claude` refused to start
     (seen 2026-12-14: Ghostty carried CLAUDECODE=1). So it also needs a `claude` process among this one's
-    ancestors; where the process tree can't be read (Windows, no `ps`), the variable decides as before."""
+    ancestors (`ps` on macOS/Linux, one CIM query on Windows); where the tree can't be read, the variable decides."""
     if not os.environ.get("CLAUDECODE"):
         return False
     ancestors = _ancestor_names()
@@ -117,7 +117,7 @@ def inside_claude_session() -> bool:
 def _ancestor_names(limit: int = 40) -> list[str] | None:
     """Lower-cased command names of this process's ancestors, nearest first; None if unknown."""
     if sys.platform == "win32":
-        return None
+        return _ancestor_names_windows(limit)
     names, pid = [], os.getppid()
     try:
         for _ in range(limit):
@@ -131,6 +131,34 @@ def _ancestor_names(limit: int = 40) -> list[str] | None:
             pid = int(ppid)
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
+    return names
+
+
+def _ancestor_names_windows(limit: int = 40) -> list[str] | None:
+    """Windows: one CIM query for every process's parent and name, walked here; None if it can't be read."""
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                              "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.Name)\" }"],
+                             capture_output=True, text=True, timeout=8).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    table = {}
+    for line in out.splitlines():
+        pid, _, rest = line.strip().partition(" ")
+        ppid, _, name = rest.partition(" ")
+        if pid.isdigit() and ppid.isdigit():
+            table[int(pid)] = (int(ppid), name.lower())
+    if not table:
+        return None
+    names, pid = [], os.getppid()
+    for _ in range(limit):
+        if pid not in table:
+            break
+        ppid, name = table[pid]
+        names.append(name)
+        if ppid == pid:
+            break
+        pid = ppid
     return names
 
 
