@@ -1,9 +1,38 @@
 #!/bin/bash
 # Local Agent Society — installer
-# Usage: ./install.sh
+# Usage: ./install.sh [--lang es|en]
+#   --lang  the language LAS speaks (this installer, the pages, the cards) —
+#           the same setting as `las lang`. Default: the Mac's own language
+#           (Spanish if it starts with "es", else English); an earlier choice
+#           (`las lang`, the pages' EN | ES switch) is kept unless --lang is given.
 set -e
 
 INSTALL_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+
+# ── Language ──────────────────────────────────────────────────────────────────
+LAS_LANG=""
+LANG_EXPLICIT=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --lang) LAS_LANG="${2:-}"; shift; [ $# -gt 0 ] && shift ;;
+        --lang=*) LAS_LANG="${1#--lang=}"; shift ;;
+        -h|--help) sed -n '3,7p' "$0" | sed 's/^# //'; exit 0 ;;
+        *) echo "install.sh: unknown option '$1' (ignored) — usage: ./install.sh [--lang es|en]" >&2; shift ;;
+    esac
+done
+if [ -n "$LAS_LANG" ]; then
+    case "$LAS_LANG" in
+        es|en) LANG_EXPLICIT=1 ;;
+        *) echo "install.sh: --lang must be es or en (got '$LAS_LANG')" >&2; exit 2 ;;
+    esac
+else
+    OS_LOCALE="$(defaults read -g AppleLocale 2>/dev/null || true)"
+    [ -z "$OS_LOCALE" ] && OS_LOCALE="${LC_ALL:-${LANG:-}}"
+    case "$OS_LOCALE" in es*) LAS_LANG=es ;; *) LAS_LANG=en ;; esac
+fi
+# t "English" "Español" — the message in the chosen language.
+t() { if [ "$LAS_LANG" = es ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+
 # ── 0. Node >= 22.12 ──────────────────────────────────────────────────────────
 # Everything below runs node: the widget build (@electron/rebuild and node-abi
 # need >=22.12), the bridge, and vortexia, whose launchd plist pins whichever
@@ -19,20 +48,22 @@ for candidate in /opt/homebrew/bin/node "$(command -v node 2>/dev/null)" "$HOME"
     if [ -x "$candidate" ] && node_ok "$candidate"; then NODE_BIN="$candidate"; break; fi
 done
 if [ -z "$NODE_BIN" ]; then
-    echo "ERROR: no Node >= 22.12 found (Homebrew, PATH, nvm). Install one — brew install node — and re-run." >&2
+    echo "$(t "ERROR: no Node >= 22.12 found (Homebrew, PATH, nvm). Install one — brew install node — and re-run." \
+              "ERROR: no se encontró Node >= 22.12 (Homebrew, PATH, nvm). Instalá uno — brew install node — y volvé a correr el instalador.")" >&2
     exit 1
 fi
 export PATH="$( dirname "$NODE_BIN" ):$PATH"
 
-echo "Local Agent Society — installing"
-echo "  Directory : $INSTALL_DIR"
+echo "Local Agent Society — $(t "installing" "instalando")"
+echo "  $(t "Directory" "Carpeta  ") : $INSTALL_DIR"
 echo "  Node      : $NODE_BIN ($("$NODE_BIN" --version))"
+echo "  $(t "Language " "Idioma   ") : $(t "English" "español") ($(t "change it with" "cambialo con") ./install.sh --lang es|en $(t "or" "o") las lang es|en)"
 echo ""
 
 # ── 1. Build the Electron widget app bundle ───────────────────────────────────
 # (Replaces the old Swift tray.swift build — see swift-widget-final git tag
 # for the retired native implementation.)
-echo "[ 1/5 ] Building Electron widget..."
+echo "[ 1/5 ] $(t "Building Electron widget..." "Compilando el widget de Electron...")"
 ELECTRON_DIR="$INSTALL_DIR/widget-electron"
 # A previous build's dist/ can be left non-empty and locked (a widget still
 # running from it) — electron-builder then dies with ENOTEMPTY. Start clean.
@@ -44,20 +75,21 @@ if [ ! -d "$ELECTRON_APP" ]; then
     ELECTRON_APP="$ELECTRON_DIR/dist/mac/Local Agent Society.app"
 fi
 if [ -d "$ELECTRON_APP" ]; then
-    echo "         built: $ELECTRON_APP"
+    echo "         $(t "built" "compilado"): $ELECTRON_APP"
 else
-    echo "         ⚠️  Electron widget build did not produce an .app bundle — check widget-electron/dist"
+    echo "         ⚠️  $(t "Electron widget build did not produce an .app bundle — check widget-electron/dist" \
+                       "la compilación del widget no produjo un .app — revisá widget-electron/dist")"
 fi
 
 # ── 1b. Bridge dependencies ──────────────────────────────────────────────────
 # The bridge (bridge/, docs/adr/0004) delivers each agent's vortexia mailbox
 # into its session: Claude Code starts it as the `las` MCP channel server,
 # and `las bridge shell|exec|stdout` run it for anything that isn't Claude.
-echo "[ 1b/5] Installing bridge dependencies..."
+echo "[ 1b/5] $(t "Installing bridge dependencies..." "Instalando dependencias del bridge...")"
 (cd "$INSTALL_DIR/bridge" && npm install --no-audit --no-fund -q)
 
 # ── 2. Python dependencies ────────────────────────────────────────────────────
-echo "[ 2/5 ] Installing Python dependencies..."
+echo "[ 2/5 ] $(t "Installing Python dependencies..." "Instalando dependencias de Python...")"
 VENV="$INSTALL_DIR/backend/.venv"
 source "$INSTALL_DIR/backend/venv.sh"
 # requirements.txt, not a hand-picked subset — a fresh venv missing
@@ -72,24 +104,25 @@ ensure_backend_venv "$VENV" "$INSTALL_DIR/backend/requirements.txt"
 # fresh clone has no voices at all until these two files exist — this used
 # to be a manual curl documented only in a code comment. Idempotent: skips
 # files already present.
-echo "[ 2b/5] Fetching Kokoro TTS model (once, ~340MB)..."
+echo "[ 2b/5] $(t "Fetching Kokoro TTS model (once, ~340MB)..." "Descargando el modelo de voz Kokoro (una sola vez, ~340MB)...")"
 KOKORO_DIR="$INSTALL_DIR/backend/data/kokoro"
 KOKORO_BASE="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 mkdir -p "$KOKORO_DIR"
 for f in kokoro-v1.0.onnx voices-v1.0.bin; do
     if [ -s "$KOKORO_DIR/$f" ]; then
-        echo "         present: $f"
+        echo "         $(t "present" "ya está"): $f"
     elif curl -fL --progress-bar -o "$KOKORO_DIR/$f.part" "$KOKORO_BASE/$f"; then
         mv "$KOKORO_DIR/$f.part" "$KOKORO_DIR/$f"
-        echo "         downloaded: $f"
+        echo "         $(t "downloaded" "descargado"): $f"
     else
         rm -f "$KOKORO_DIR/$f.part"
-        echo "         ⚠️  could not download $f — TTS will fail until it exists (see backend/main.py)"
+        echo "         ⚠️  $(t "could not download $f — TTS will fail until it exists (see backend/main.py)" \
+                           "no se pudo descargar $f — las voces van a fallar hasta que exista (ver backend/main.py)")"
     fi
 done
 
 # ── 3. Install skills ─────────────────────────────────────────────────────────
-echo "[ 3/5 ] Installing skills..."
+echo "[ 3/5 ] $(t "Installing skills..." "Instalando skills...")"
 for skill in local-agent-voice local-agent-pronunciation local-agent-widget; do
     mkdir -p ~/.claude/skills/$skill
     sed "s|INSTALL_DIR|$INSTALL_DIR|g" \
@@ -105,7 +138,7 @@ for dir in ~/.claude/skills/las-agent ~/.agents/skills/las-agent; do
     mkdir -p "$dir"
     cp "$INSTALL_DIR"/.claude/skills/las-agent/*.md "$dir/"
 done
-echo "         skill: las-agent (Claude and Codex)"
+echo "         skill: las-agent (Claude $(t "and" "y") Codex)"
 
 # ── 4. Update ~/.claude/settings.json ────────────────────────────────────────
 # No Stop hook here anymore — the old one just spoke a fixed "Here! <Family>"
@@ -113,8 +146,8 @@ echo "         skill: las-agent (Claude and Codex)"
 # instructs the model to speak an actual closing summary of what it did via
 # `las speak`, so removing any stale Stop-hook entry from a previous install
 # is part of this step too.
-echo "[ 4/5 ] Updating Claude settings..."
-python3 - <<PYEOF
+echo "[ 4/5 ] $(t "Updating Claude settings..." "Actualizando la configuración de Claude...")"
+LAS_MSG="$(t "settings.json updated" "settings.json actualizado")" python3 - <<PYEOF
 import json, os
 
 path = os.path.expanduser("~/.claude/settings.json")
@@ -137,7 +170,7 @@ if not s["hooks"]["Stop"]:
 
 with open(path, "w") as f:
     json.dump(s, f, indent=2)
-print("         settings.json updated")
+print("         " + os.environ["LAS_MSG"])
 PYEOF
 
 rm -f ~/.claude/hooks/announce-here.sh
@@ -153,16 +186,16 @@ done
 # ── Purge legacy per-project watcher plists (haiku / opus) ───────────────────
 # These were generated by an old multi-model system (pre-TTY-injection era).
 # The scripts they referenced no longer exist; remove any survivors.
-echo "[ +0 ] Purging legacy watcher plists..."
+echo "[ +0 ] $(t "Purging legacy watcher plists..." "Quitando plists de watchers viejos...")"
 LEGACY=$(ls ~/Library/LaunchAgents/*.haiku.plist ~/Library/LaunchAgents/*.opus.plist 2>/dev/null || true)
 if [ -n "$LEGACY" ]; then
     for plist in $LEGACY; do
         launchctl unload "$plist" 2>/dev/null || true
         rm -f "$plist"
-        echo "         removed $(basename "$plist")"
+        echo "         $(t "removed" "quitado") $(basename "$plist")"
     done
 else
-    echo "         none found"
+    echo "         $(t "none found" "no había ninguno")"
 fi
 
 # ── Purge legacy new-local-agent skill ────────────────────────────────────────
@@ -170,7 +203,7 @@ fi
 # that flow by hand (curl/python3) instead of calling the CLI.
 if [ -d ~/.claude/skills/new-local-agent ]; then
     rm -rf ~/.claude/skills/new-local-agent
-    echo "         removed legacy new-local-agent skill"
+    echo "         $(t "removed legacy new-local-agent skill" "quitada la skill vieja new-local-agent")"
 fi
 
 # ── Register launchd agent (backend) ─────────────────────────────────────────
@@ -232,46 +265,50 @@ launchctl load "$PLIST"
 # if someone happened to clone it first.
 VORTEXIA_REMOTE="https://github.com/haciendo/vortexia.git"
 VORTEXIA_DIR="$( cd "$INSTALL_DIR/.." && pwd )/vortexia"
-echo "[ +1b] Resolving vortexia dependency..."
+echo "[ +1b] $(t "Resolving vortexia dependency..." "Resolviendo la dependencia vortexia...")"
 if [ ! -d "$VORTEXIA_DIR" ]; then
-    echo "         not found at $VORTEXIA_DIR — cloning $VORTEXIA_REMOTE"
+    echo "         $(t "not found at $VORTEXIA_DIR — cloning $VORTEXIA_REMOTE" "no está en $VORTEXIA_DIR — clonando $VORTEXIA_REMOTE")"
     git clone -q "$VORTEXIA_REMOTE" "$VORTEXIA_DIR"
 elif [ -d "$VORTEXIA_DIR/.git" ]; then
     # Already present — pull it too, same as update.sh pulling this repo.
     # Skipping this is exactly how two machines ended up running different
     # vortexia versions with an incompatible wire format for hours today.
-    (cd "$VORTEXIA_DIR" && git pull -q) || echo "         ⚠️  git pull failed in $VORTEXIA_DIR — leaving existing checkout as-is"
+    (cd "$VORTEXIA_DIR" && git pull -q) || echo "         ⚠️  $(t "git pull failed in $VORTEXIA_DIR — leaving existing checkout as-is" \
+                                                       "git pull falló en $VORTEXIA_DIR — se deja la copia como está")"
 fi
 if [ -d "$VORTEXIA_DIR" ]; then
     if ! command -v node &>/dev/null; then
-        echo "         ⚠️  node not found — vortexia requires Node.js >=18. Install it, then re-run install.sh."
+        echo "         ⚠️  $(t "node not found — vortexia requires Node.js >=18. Install it, then re-run install.sh." \
+                               "no se encontró node — vortexia necesita Node.js >=18. Instalalo y volvé a correr install.sh.")"
     else
         (cd "$VORTEXIA_DIR" && npm install --no-audit --no-fund -q)
-        echo "         vortexia dependencies installed"
+        echo "         $(t "vortexia dependencies installed" "dependencias de vortexia instaladas")"
         if [ -f "$VORTEXIA_DIR/scripts/install-service.sh" ]; then
-            echo "         registering launchd agent (vortexia)..."
+            echo "         $(t "registering launchd agent (vortexia)..." "registrando el agente de launchd (vortexia)...")"
             bash "$VORTEXIA_DIR/scripts/install-service.sh" || true
             # LAS's own guard: launchd's vortexia must be the one running (scripts/ensure-vortexia.sh).
             bash "$INSTALL_DIR/scripts/ensure-vortexia.sh" "$VORTEXIA_DIR" | sed 's/^/         /' || true
         else
-            echo "         ⚠️  $VORTEXIA_DIR/scripts/install-service.sh not found — vortexia checkout looks incomplete/outdated."
+            echo "         ⚠️  $(t "$VORTEXIA_DIR/scripts/install-service.sh not found — vortexia checkout looks incomplete/outdated." \
+                                   "no está $VORTEXIA_DIR/scripts/install-service.sh — la copia de vortexia parece incompleta o vieja.")"
         fi
     fi
 else
-    echo "         ⚠️  could not obtain vortexia at $VORTEXIA_DIR — inter-agent messaging (las agent inject/send, TTS queue) will not work until this is resolved."
+    echo "         ⚠️  $(t "could not obtain vortexia at $VORTEXIA_DIR — inter-agent messaging (las agent inject/send, TTS queue) will not work until this is resolved." \
+                           "no se pudo obtener vortexia en $VORTEXIA_DIR — los mensajes entre agentes (las agent inject/send, cola de voz) no van a funcionar hasta resolverlo.")"
 fi
 
 # ── Install `las` CLI ─────────────────────────────────────────────────────────
-echo "[ +1 ] Installing las CLI..."
+echo "[ +1 ] $(t "Installing las CLI..." "Instalando la CLI las...")"
 if command -v pipx &>/dev/null; then
     pipx install -e "$INSTALL_DIR" --force -q
     # Ensure ~/.local/bin is in PATH for future shells
     pipx ensurepath --force -q 2>/dev/null || true
-    echo "         las → installed via pipx"
+    echo "         las → $(t "installed via pipx" "instalada con pipx")"
 else
     pip3 install -e "$INSTALL_DIR" -q --break-system-packages 2>/dev/null \
         || pip3 install -e "$INSTALL_DIR" -q
-    echo "         las → installed via pip"
+    echo "         las → $(t "installed via pip" "instalada con pip")"
 fi
 
 # ── Verify `las` is reachable — symlink into a PATH dir only if needed ────────
@@ -283,7 +320,7 @@ if [ -f "$LAS_BIN" ]; then
         DEST="$TARGET_DIR/las"
         if [ -d "$TARGET_DIR" ] && [ -w "$TARGET_DIR" ] && [ "$LAS_BIN" != "$DEST" ]; then
             ln -sf "$LAS_BIN" "$DEST" 2>/dev/null \
-                && echo "         las → symlinked to $DEST" \
+                && echo "         las → $(t "symlinked to" "enlazada en") $DEST" \
                 && break
         fi
     done
@@ -294,7 +331,8 @@ if ! command -v las &>/dev/null \
    && [ ! -f "/opt/homebrew/bin/las" ] \
    && [ ! -f "/usr/local/bin/las" ]; then
     echo ""
-    echo "  ⚠️  'las' not found in PATH. Add this to ~/.zshrc and reopen your terminal:"
+    echo "  ⚠️  $(t "'las' not found in PATH. Add this to ~/.zshrc and reopen your terminal:" \
+                   "'las' no está en el PATH. Agregá esto a ~/.zshrc y volvé a abrir la terminal:")"
     echo "       export PATH=\"\$HOME/.local/bin:\$PATH\""
 fi
 
@@ -305,9 +343,20 @@ echo ""
 if command -v las >/dev/null 2>&1; then
     las claude register
 else
-    echo "⚠️  'las' not on PATH yet — run 'las claude register' once it is."
+    echo "⚠️  $(t "'las' not on PATH yet — run 'las claude register' once it is." \
+                 "'las' todavía no está en el PATH — corré 'las claude register' cuando esté.")"
 fi
 
-echo "Done! Start with:"
+# ── LAS's language (`las lang`): the installer's choice, same file and helper ──
+# An earlier choice (`las lang`, the pages' EN | ES switch) stays unless --lang was given.
+LAS_LANG="$LAS_LANG" LANG_EXPLICIT="$LANG_EXPLICIT" PYTHONPATH="$INSTALL_DIR" "$VENV/bin/python" - <<'LANGEOF' || true
+import os
+from cli import society
+if os.environ["LANG_EXPLICIT"] == "1" or "locale" not in society.read_settings():
+    society.set_lang(os.environ["LAS_LANG"])
+print("         las lang: " + society.lang_setting())
+LANGEOF
+
+echo "$(t "Done! Start with:" "¡Listo! Para empezar:")"
 echo "  las start"
 echo "  las status"

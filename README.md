@@ -40,8 +40,10 @@ Every agent knows the rules. They never talk over each other. They never steal p
 ```bash
 git clone https://github.com/josetabuyo/local-agent-society
 cd local-agent-society
-./install.sh
+./install.sh            # or: ./install.sh --lang es|en
 ```
+
+`--lang` picks the language LAS speaks — the installer itself, the LAS page and the chrome of every agent page and card (on Windows, `install.ps1 -Lang es|en`). Without it, the Mac's own language decides (Spanish if it is `es*`, else English), and an earlier choice is kept. Switch any time with `las lang es|en|auto` or the EN | ES at the top right of any LAS page.
 
 This builds the Electron widget, installs Python deps, fetches the Kokoro TTS model, clones/updates vortexia next to this repo, registers both launchd jobs, and installs the `las` CLI. It needs a Node >= 22.12 (it picks Homebrew's first, then PATH, then nvm) and never creates an agent — that's `las agent new`.
 
@@ -78,6 +80,7 @@ las logs                                # tail backend log
 las install                             # run install.sh (compile widget, launchd, CLI)
 las uninstall                           # run uninstall.sh (remove the system)
 las update                              # git pull + reinstall, then what's new
+las lang [es|en|auto]                   # LAS's own language: pages, cards' buttons and dates (auto = the agents' voices)
 las changelog [-n N] [--since REF]      # what's new (default: what the last update brought)
 las completion [--shell zsh|bash|fish] [--install]  # set up shell tab completion
 las shell-init [--install]    # zsh: tint the terminal background with the agent's widget color on every cd

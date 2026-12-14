@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="las-archived" content="{{archived}}">
 <meta name="las-agent" content="{{name}}">
+<meta name="las-ui-lang" content="{{ui_lang}}"><!-- LAS's own labels: `las lang`, else the agent's locale; the served page gets the current one -->
 <title>{{title}}</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&display=swap">
@@ -172,6 +173,12 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 .talk .say:empty { display: none; }
 .talk ~ .news, body:has(.talk) .news { bottom: 100px; }
 @media (max-width: 520px) { .talk { right: 12px; bottom: 12px; } .talk button.mic { width: 56px; height: 56px; } }
+/* LAS's language (`las lang`): EN | ES at the cover's top right; absolute, so using it moves nothing */
+.lang-switch { position: absolute; top: clamp(10px, 1.4vw, 18px); right: var(--gutter); z-index: 3; display: flex; gap: 2px; font: 700 12px/1 var(--display); letter-spacing: .06em; }
+.lang-switch button { all: unset; cursor: pointer; padding: 6px 8px; border-radius: 4px; color: inherit; opacity: .55; }
+.lang-switch button:is(:hover, :focus-visible), .lang-switch button[aria-pressed=true] { opacity: 1; }
+.lang-switch button[aria-pressed=true] { box-shadow: inset 0 -2px currentColor; cursor: default; }
+.lang-switch button:focus-visible { outline: 2px solid currentColor; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; } }
 </style>
 <!-- /las:head -->
@@ -196,10 +203,12 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 <script>
 (() => {
   // kind: page | archive | card (one card exported to share: no live parts, no navigation)
-  const root = document.documentElement, es = root.lang.startsWith('es'), archive = root.dataset.kind !== 'page', single = root.dataset.kind === 'card';
+  // root.lang is the cards' language (the agent's); LAS's own labels and dates follow las-ui-lang (`las lang`).
+  const root = document.documentElement, ui = document.querySelector('meta[name=las-ui-lang]')?.content || root.lang;
+  const es = ui.startsWith('es'), archive = root.dataset.kind !== 'page', single = root.dataset.kind === 'card';
   const $ = (s, el = document) => el.querySelector(s);
   const make = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
-  const day = iso => new Intl.DateTimeFormat(root.lang, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
+  const day = iso => new Intl.DateTimeFormat(ui, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
   const cards = [...document.querySelectorAll('.card')];
 
   // Dates and contents come from the cards themselves: nothing to keep in step by hand.
@@ -339,6 +348,23 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } });
   }
   const pageAgentName = /^https?:$/.test(location.protocol) ? ($('meta[name=las-agent]')?.content || '') : '';
+  // LAS's language: EN | ES on the cover of a served page (it writes the backend's `las lang`), then reload.
+  if (!single && /^https?:$/.test(location.protocol)) {
+    const sw = make('div', { className: 'lang-switch', role: 'group', ariaLabel: es ? 'Idioma de LAS' : 'LAS language' });
+    for (const [code, label, name] of [['en', 'EN', 'English'], ['es', 'ES', 'Español']]) {
+      const b = sw.appendChild(make('button', { type: 'button', textContent: label, title: name, lang: code }));
+      b.setAttribute('aria-pressed', String((code === 'es') === es));
+      b.addEventListener('click', async () => {
+        if ((code === 'es') === es) return;
+        try {
+          const r = await fetch((location.pathname.startsWith('/device/') ? '/device' : '') + '/settings/lang', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lang: code }) });
+          if (!r.ok) return;
+        } catch { return; }
+        try { (window.top !== window && top.location.origin === location.origin ? top : window).location.reload(); } catch { location.reload(); }
+      });
+    }
+    $('.cover')?.append(sw);
+  }
   // Pins: the backend keeps them (/agents/<name>/pins), so the Mac's tab and the phone show the same cards on top.
   const pinBase = (location.pathname.startsWith('/device/') ? '/device' : '') + `/agents/${encodeURIComponent(pageAgentName)}/pins`;
   let pins = [];

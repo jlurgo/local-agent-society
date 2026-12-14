@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 import hashlib
+import html
 import json
 import os
 import urllib.parse
@@ -1943,6 +1944,39 @@ def society_page():
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 
+# ── LAS's own language (`las lang`): one setting for every label LAS draws ───
+class LangRequest(BaseModel):
+    lang: str
+
+
+def _lang_body() -> dict:
+    from cli import society
+    registry = load_json(REGISTRY_FILE, {})
+    return {"lang": society.lang_choice(), "locale": society.lang_setting(),
+            "effective": society.las_locale([_agent_config(n, registry).get("locale") for n in registry])}
+
+
+@app.get("/settings/lang")
+@app.get("/device/settings/lang")
+def lang_get():
+    """LAS's language: lang (es | en | auto), the stored locale, and what the general page speaks now."""
+    return _lang_body()
+
+
+@app.post("/settings/lang")
+@app.post("/device/settings/lang")
+def lang_set(body: LangRequest, request: Request):
+    """Set LAS's language — the pages' EN | ES switch; same file as `las lang` (~/.las/settings.json)."""
+    from cli import society
+    origin = request.headers.get("origin")
+    if origin and not request.url.path.startswith("/device/") and not re.fullmatch(LOCAL_ORIGIN, origin):
+        raise HTTPException(403, "only a LAS page can change LAS's language")
+    if body.lang not in society.LANG_CHOICES:
+        raise HTTPException(422, f"lang must be one of {', '.join(sorted(society.LANG_CHOICES))}")
+    society.set_lang(body.lang)
+    return {"ok": True, **_lang_body()}
+
+
 @app.get("/agents/{name}/hierarchy")
 def agent_hierarchy(name: str, deep: bool = False):
     """Parent and subordinates of `name`, derived purely from registered paths.
@@ -2225,9 +2259,24 @@ def agent_page_root(name: str, request: Request):
 @app.get("/agents/{name}/page/{rel:path}")
 @app.get("/device/agents/{name}/page/{rel:path}")
 def agent_page(name: str, rel: str = ""):
+    return _page_response(name, rel)
+
+
+_UI_LANG_META = re.compile(r'(<meta name="las-ui-lang" content=")[^"]*(")')
+
+
+def _page_response(name: str, rel: str):
+    """One file of NAME's page. The page itself carries LAS's language as of now
+    (`las lang`, else the agent's locale), so the EN | ES switch takes on reload."""
     file = _page_file(name, rel)
     # Never cached: the page polls stamp.js and is rewritten by `las page done`.
-    return FileResponse(file, headers={"Cache-Control": "no-store"})
+    headers = {"Cache-Control": "no-store"}
+    if file.name not in PAGE_FILES:
+        return FileResponse(file, headers=headers)
+    from cli.society import ui_locale
+    text = file.read_text(encoding="utf-8", errors="replace")
+    locale = ui_locale(load_json(file.parent / ".las-agent.json", {}).get("locale"))
+    return HTMLResponse(_UI_LANG_META.sub(lambda m: m[1] + html.escape(locale) + m[2], text, count=1), headers=headers)
 
 
 @app.post("/agents/{name}/voice")
@@ -2288,8 +2337,9 @@ def share_card_to(name: str, card_id: str, body: ShareRequest, request: Request)
         title, target = page_cmd.share_file(folder, card_id)
     except _click.ClickException as exc:
         raise HTTPException(404, exc.message)
+    from cli.society import ui_locale
     config = load_json(folder / ".las-agent.json", {})
-    es = str(config.get("locale") or "").startswith("es")
+    es = ui_locale(config.get("locale")).startswith("es")
     text = (f"[{name}] Te comparto la tarjeta «{title}»: {target} — abrila en el navegador." if es
             else f"[{name}] Sharing the card “{title}” with you: {target} — open it in a browser.")
     return send_message(SendRequest(to=body.to, message=text, source="agent", from_agent=name))
@@ -3525,4 +3575,4 @@ def front_agent_page(short: str, rel: str = ""):
     name = _agent_by_loose_name(short)
     if not name:
         raise HTTPException(404, f"no agent named {short} — the society is at /")
-    return FileResponse(_page_file(name, rel), headers={"Cache-Control": "no-store"})
+    return _page_response(name, rel)

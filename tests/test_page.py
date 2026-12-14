@@ -193,3 +193,23 @@ def test_a_pinned_card_is_kept_beside_the_page(tmp_path):
     assert set_pin(tmp_path, "b") == ["a", "b"]
     assert set_pin(tmp_path, "a", False) == ["b"]
     assert (tmp_path / "communication-files" / "pins.json").read_text().strip() == '["b"]'
+
+
+def test_las_lang_sets_the_pages_labels_not_the_cards_language():
+    from cli import society
+    config = {"name": "Robo", "color": "#3366ff", "locale": "es-AR"}
+    doc = mod._render(config, "archive", 0)
+    assert 'lang="es-AR"' in doc and 'name="las-ui-lang" content="es-AR"' in doc and "<title>Robo, archivo</title>" in doc, "auto: the agent's own"
+    society.set_lang("en")
+    doc = mod._render(config, "archive", 0)
+    assert 'lang="es-AR"' in doc, "the cards keep the agent's language"
+    assert 'name="las-ui-lang" content="en-US"' in doc and "<title>Robo, archive</title>" in doc
+    assert "Shared card" in mod._render(config, "card", 0)
+
+
+def test_sync_brings_las_lang_into_an_existing_page(agent):
+    from cli import society
+    las("card", "uno", "Uno")
+    assert 'name="las-ui-lang" content="es-ES"' in html_of(agent)
+    society.set_lang("en")
+    assert mod.sync_folder(agent) == "updated" and 'name="las-ui-lang" content="en-US"' in html_of(agent)

@@ -217,3 +217,60 @@ def test_las_speaks_its_set_language_else_the_voices(tmp_path):
 def test_the_app_name_is_never_translated():
     text = (Path(__file__).parent.parent / "cli" / "society_template.html").read_text(encoding="utf-8")
     assert "Sociedad" not in text and "sociedad" not in text
+
+
+# ── one language for LAS's labels: `las lang` (the switch, the installers) ──
+
+def test_ui_locale_follows_las_lang_else_the_agent(tmp_path):
+    from cli.society import ui_locale, set_lang, lang_choice, lang_setting
+    f = tmp_path / "settings.json"
+    assert lang_choice(f) == "auto" and ui_locale("es-AR", f) == "es-AR" and ui_locale(None, f) == "en-US"
+    f.write_text('{"keep": 1}')
+    assert set_lang("en", f) == "en-US"
+    assert json.loads(f.read_text()) == {"keep": 1, "locale": "en-US"}, "other keys survive"
+    assert ui_locale("es-AR", f) == "en-US" and lang_choice(f) == "en" and lang_setting(f) == "en-US"
+    set_lang("es", f); assert ui_locale("en-US", f) == "es-MX" and lang_choice(f) == "es"
+    set_lang("auto", f); assert ui_locale("en-US", f) == "en-US" and lang_choice(f) == "auto"
+    with pytest.raises(ValueError):
+        set_lang("fr", f)
+
+
+def test_las_lang_cli_writes_the_shared_setting():
+    from cli import society
+    from cli.commands.lang_cmd import lang
+    out = CliRunner().invoke(lang, ["es"])
+    assert out.exit_code == 0 and "es-MX" in out.output and society.lang_choice() == "es"
+    assert "auto" in CliRunner().invoke(lang, ["auto"]).output
+
+
+def test_the_lang_endpoint_reads_and_writes_las_lang(app):
+    from cli import society
+    _main, client, _session = app
+    assert client.get("/settings/lang").json() == {"lang": "auto", "locale": "auto", "effective": "es-MX"}
+    res = client.post("/settings/lang", json={"lang": "en"})
+    assert res.status_code == 200 and res.json()["effective"] == "en-US" and society.lang_choice() == "en"
+    assert '<html lang="en-US">' in client.get("/").text, "the general page follows it"
+    assert client.post("/device/settings/lang", json={"lang": "es"}).json()["lang"] == "es"
+    assert client.get("/device/settings/lang").json()["locale"] == "es-MX"
+    assert client.post("/settings/lang", json={"lang": "fr"}).status_code == 422
+    assert client.post("/settings/lang", json={"lang": "en"}, headers={"origin": "https://evil.example"}).status_code == 403
+    assert client.post("/settings/lang", json={"lang": "en"}, headers={"origin": "https://las.ba-mac"}).status_code == 200
+
+
+def test_a_served_agent_page_carries_las_lang_now(app, tmp_path):
+    from cli import society
+    _main, client, _session = app
+    (tmp_path / "relay" / "communication.html").write_text(
+        '<html lang="es-MX"><meta name="las-ui-lang" content="es-MX"><p>card</p></html>', encoding="utf-8")
+    assert 'content="es-MX"' in client.get("/agents/Relay/page/").text, "auto: the agent's own locale"
+    society.set_lang("en")
+    for path in ("/agents/Relay/page/", "/device/agents/Relay/page/", "/relay/"):
+        text = client.get(path).text
+        assert 'name="las-ui-lang" content="en-US"' in text and '<html lang="es-MX">' in text, path
+
+
+def test_both_pages_have_the_language_switch():
+    root = Path(__file__).parent.parent / "cli"
+    for name in ("society_template.html", "page_template.html"):
+        text = (root / name).read_text(encoding="utf-8")
+        assert "lang-switch" in text and "/settings/lang" in text and "position: absolute" in text.split(".lang-switch {")[1].split("}")[0], name

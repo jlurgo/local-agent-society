@@ -46,17 +46,61 @@ def majority_locale(locales: list[str | None], default: str = "en-US") -> str:
     return max(seen, key=lambda loc: (counts[loc], -seen.index(loc)))
 
 
-# LAS's own language (the general page, its labels): set with `las lang`, else the voices decide.
+# LAS's own language — the single source of truth for every label LAS itself
+# draws (the general page, agent pages' chrome, cards' buttons and dates).
+# Set with `las lang`, the pages' EN | ES switch (POST /settings/lang) or the
+# installer's --lang; on `auto` (the default) the voices decide.
 SETTINGS_FILE = Path.home() / ".las" / "settings.json"
+LANG_CHOICES = {"es": "es-MX", "en": "en-US", "auto": "auto"}
+
+
+def read_settings(settings_file: Path | None = None) -> dict:
+    """~/.las/settings.json as a dict ({} if missing or unreadable)."""
+    import json
+    try:
+        data = json.loads((settings_file or SETTINGS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def lang_setting(settings_file: Path | None = None) -> str:
+    """The stored locale ("es-MX", "en-US") or "auto" when nothing explicit is set."""
+    chosen = read_settings(settings_file).get("locale")
+    return chosen if isinstance(chosen, str) and chosen and chosen != "auto" else "auto"
+
+
+def lang_choice(settings_file: Path | None = None) -> str:
+    """The setting as `las lang` names it: "es", "en" or "auto"."""
+    chosen = lang_setting(settings_file)
+    return "auto" if chosen == "auto" else chosen.split("-")[0].lower()
+
+
+def set_lang(choice: str, settings_file: Path | None = None) -> str:
+    """Store `las lang CHOICE` (es | en | auto), keeping every other key. Returns the stored value."""
+    import json
+    import os
+    if choice not in LANG_CHOICES:
+        raise ValueError(f"lang must be one of {', '.join(sorted(LANG_CHOICES))}")
+    f = settings_file or SETTINGS_FILE
+    settings = read_settings(f)
+    settings["locale"] = LANG_CHOICES[choice]
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f.name + ".tmp")
+    tmp.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, f)
+    return settings["locale"]
 
 
 def las_locale(agent_locales: list[str | None], settings_file: Path | None = None) -> str:
-    """`las lang es|en` wins; on `auto` (the default) the language most agents' voices speak."""
-    import json
-    try:
-        chosen = json.loads((settings_file or SETTINGS_FILE).read_text(encoding="utf-8")).get("locale")
-    except (OSError, ValueError):
-        chosen = None
-    if isinstance(chosen, str) and chosen and chosen != "auto":
+    """The general page's language: `las lang es|en` wins; on `auto` the language most agents' voices speak."""
+    chosen = lang_setting(settings_file)
+    return chosen if chosen != "auto" else majority_locale(agent_locales)
+
+
+def ui_locale(agent_locale: str | None, settings_file: Path | None = None) -> str:
+    """The language of LAS's labels on one agent's page: `las lang es|en` wins; on `auto` the agent's own."""
+    chosen = lang_setting(settings_file)
+    if chosen != "auto":
         return chosen
-    return majority_locale(agent_locales)
+    return agent_locale if isinstance(agent_locale, str) and agent_locale else "en-US"

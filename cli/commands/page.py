@@ -22,6 +22,7 @@ from pathlib import Path
 
 import click
 
+from cli import society
 from cli.path_utils import agent_config_path, find_nearest_agent_dir
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "page_template.html"
@@ -67,11 +68,13 @@ def _agent() -> tuple[Path, dict]:
 def _render(config: dict, kind: str, archived: int) -> str:
     color = str(config.get("color") or "")
     color = color if re.fullmatch(r"#[0-9a-fA-F]{6}", color) else DEFAULT_COLOR
-    es = str(config.get("locale") or "").startswith("es")
+    # The cards' language is the agent's (<html lang>); LAS's own labels follow `las lang` (las-ui-lang).
+    ui = society.ui_locale(config.get("locale"))
+    es = ui.startswith("es")
     name = config.get("name") or "Agent"
     archive_word = "Archivo" if es else "Archive"
     values = {
-        "lang": config.get("locale") or "en-US", "kind": kind, "archived": str(archived),
+        "lang": config.get("locale") or "en-US", "ui_lang": ui, "kind": kind, "archived": str(archived),
         "color": color, "on_color": on_color(color), "name": name,
         "title": f"{name}, {archive_word.lower()}" if kind == "archive" else name,
         "short": archive_word if kind == "archive" else ("Tarjeta compartida" if es else "Shared card") if kind == "card"
@@ -426,7 +429,7 @@ def share_cmd(card_id, to, out):
     if to:
         from cli import api
         me = config.get("name") or folder.name
-        es = str(config.get("locale") or "").startswith("es")
+        es = society.ui_locale(config.get("locale")).startswith("es")
         text = (f"[{me}] Te comparto la tarjeta «{title}»: {target} — abrila en el navegador." if es
                 else f"[{me}] Sharing the card “{title}” with you: {target} — open it in a browser.")
         api.post("/agents/send", {"to": to, "message": text, "source": "agent", "from_agent": me})

@@ -53,6 +53,12 @@ html.zoomed { overflow: hidden; }
 .mast .goals { list-style: none; margin: 0; padding: 0; font: 500 18px/1.4 var(--display); }
 .mast .goals li { padding: 11px 0; border-top: 2px solid currentColor; }
 .mast .roll { display: flex; height: 12px; }
+/* LAS's language (`las lang`): EN | ES at the cover's top right; absolute, so using it moves nothing */
+.lang-switch { position: absolute; top: clamp(10px, 1.4vw, 18px); right: var(--gutter); z-index: 3; display: flex; gap: 2px; font: 700 12px/1 var(--display); letter-spacing: .06em; }
+.lang-switch button { padding: 6px 8px; border-radius: 4px; opacity: .55; }
+.lang-switch button:is(:hover, :focus-visible), .lang-switch button[aria-pressed=true] { opacity: 1; }
+.lang-switch button[aria-pressed=true] { box-shadow: inset 0 -2px currentColor; cursor: default; }
+.lang-switch button:focus-visible { outline: 2px solid currentColor; }
 .mast .roll i { flex: 1; background: var(--c); }
 .mast .roll i.on { flex: 3; }
 
@@ -667,6 +673,23 @@ svg.talkwire circle { fill: var(--accent); }
   document.addEventListener('pointercancel', e => { if (rec && e.target.closest('.mic')) stop(false); });
   document.addEventListener('click', e => { if (e.target.closest('.mic')) { e.preventDefault(); e.stopPropagation(); } }, true);
   addEventListener('keydown', e => { if (e.key === 'Escape' && rec) stop(false); });
+
+  // ── LAS's language: EN | ES on the cover; writes `las lang` (POST /settings/lang) and reloads ──
+  if (/^https?:$/.test(location.protocol)) {
+    const sw = make('div', { className: 'lang-switch', role: 'group', ariaLabel: es ? 'Idioma de LAS' : 'LAS language' });
+    for (const [code, label, name] of [['en', 'EN', 'English'], ['es', 'ES', 'Español']]) {
+      const b = sw.appendChild(make('button', { type: 'button', textContent: label, title: name, lang: code }));
+      b.setAttribute('aria-pressed', String((code === 'es') === es));
+      b.addEventListener('click', async () => {
+        if ((code === 'es') === es) return;
+        try {
+          const r = await fetch(`${base}/settings/lang`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lang: code }) });
+          if (r.ok) location.reload();
+        } catch {}
+      });
+    }
+    $('.mast').append(sw);
+  }
 
   // ── the cover: printed like an agent page's (cli/page_template.html), in the app's navy, its halftone in the icon's mint ──
   $('.mast .goals').replaceChildren(...T.goals.map(g => make('li', { textContent: g })));
