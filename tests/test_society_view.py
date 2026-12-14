@@ -296,3 +296,10 @@ def test_las_pins_are_stored_newest_first_and_unpin_removes(tmp_path):
     assert las_pins(f) == [{"agent": "B", "card": "two"}, {"agent": "A", "card": "one"}]
     set_las_pin("A", "one", pinned=False, settings_file=f)
     assert las_pins(f) == [{"agent": "B", "card": "two"}]
+
+
+def test_an_agent_page_dock_leads_home_to_the_las_page_and_stays_in_the_float():
+    text = (Path(__file__).parent.parent / "cli" / "page_template.html").read_text(encoding="utf-8")
+    assert ".dock .home" in text and "className: 'home'" in text
+    assert "'/' + (floatNow ? '?float=1' : '')" in text          # the float walks the society without leaving it
+    assert "'http://las.localhost:8700/'" in text               # opened as a file: the served home

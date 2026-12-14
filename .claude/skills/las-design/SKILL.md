@@ -41,9 +41,10 @@ Every page has one dock: a single solid object fixed at the top right, always on
 
 - **the language** on its left, EN over ES; the active one is filled;
 - **the mic** on its right, a circle: hold to talk, release to send, a short tap is hands-free;
+- **the way home**, on an agent's page only: a bottom row across the dock, `‹ LAS`, to the LAS page (every agent). Inside the float it stays in the float (`/?float=1`), so one small window walks the whole society;
 - **the float fold**, its top-right corner folded down as a big triangle in the border's ink: it floats the page in an always-on-top window, and inside that window it folds back to mean "back to the big window".
 
-It is one figure, not loose buttons. Touch targets are at least 40×40px. Nothing else a reader must click goes in the top-right corner (about 160×110px), because the dock covers it. A future settings wheel belongs in the dock too, not elsewhere. The pages build the dock themselves; an agent's card never adds its own mic or language switch.
+It is one figure, not loose buttons. Touch targets are at least 40×40px. Nothing else a reader must click goes in the top-right corner (about 160×140px), because the dock covers it. A future settings wheel belongs in the dock too, not elsewhere. The pages build the dock themselves; an agent's card never adds its own mic or language switch.
 
 ## 4. Both languages
 
