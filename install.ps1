@@ -186,11 +186,24 @@ $env:Path = "$LasBin;$env:Path"
 Step "3/8" (T "Bridge and widget" "Bridge y widget")
 Push-Location (Join-Path $Repo "bridge"); npm install --no-audit --no-fund -q 2>&1 | Out-Null; Check "npm install (bridge)"; Pop-Location
 $widget = Join-Path $Repo "widget-electron"
-Push-Location $widget
-npm install --no-audit --no-fund -q 2>&1 | Out-Null; Check "npm install (widget)"
-# A running widget locks dist\win-unpacked: the caller stops it first.
-npm run build:win 2>&1 | Out-Null
-Pop-Location
+# Rebuilt only when widget-electron\ changed since the last build (its git tree hash, clean checkout) or the .exe
+# is missing: an update that touched nothing there rebuilds nothing.
+$widgetExe = Join-Path $widget "dist\win-unpacked\Local Agent Society.exe"
+$widgetStamp = Join-Path $widget ".las-build-stamp"
+$widgetTree = (git -C $Repo rev-parse HEAD:widget-electron 2>$null)
+if (git -C $Repo status --porcelain -- widget-electron 2>$null) { $widgetTree = "" }
+$built = if (Test-Path $widgetStamp) { (Get-Content $widgetStamp -Raw).Trim() } else { "" }
+if ($widgetTree -and $built -eq $widgetTree -and (Test-Path $widgetExe)) {
+    Write-Host (T "         widget unchanged since the last build - kept" "         widget sin cambios desde la {u}ltima compilaci{o}n - se mantiene")
+} else {
+    Remove-Item $widgetStamp -ErrorAction SilentlyContinue
+    Push-Location $widget
+    npm install --no-audit --no-fund -q 2>&1 | Out-Null; Check "npm install (widget)"
+    # A running widget locks dist\win-unpacked: the caller stops it first.
+    npm run build:win 2>&1 | Out-Null
+    Pop-Location
+    if ($widgetTree -and (Test-Path $widgetExe)) { Set-Content -Path $widgetStamp -Value $widgetTree -Encoding ascii }
+}
 if (Test-Path (Join-Path $widget "dist\win-unpacked\Local Agent Society.exe")) { Write-Host (T "         widget built" "         widget compilado") }
 else { Write-Host (T "         WARNING: the widget build produced no .exe - see widget-electron\dist" "         AVISO: la compilaci{o}n del widget no produjo un .exe - ver widget-electron\dist") }
 

@@ -67,13 +67,19 @@ echo "[ 1/5 ] $(t "Building Electron widget..." "Compilando el widget de Electro
 ELECTRON_DIR="$INSTALL_DIR/widget-electron"
 # A previous build's dist/ can be left non-empty and locked (a widget still
 # running from it) — electron-builder then dies with ENOTEMPTY. Start clean.
-rm -rf "$ELECTRON_DIR/dist"
-(cd "$ELECTRON_DIR" && npm install --no-audit --no-fund -q && npm run build -q)
-ELECTRON_APP="$ELECTRON_DIR/dist/mac-arm64/Local Agent Society.app"
-if [ ! -d "$ELECTRON_APP" ]; then
-    # Intel build output path differs from Apple Silicon's.
-    ELECTRON_APP="$ELECTRON_DIR/dist/mac/Local Agent Society.app"
+# Rebuilt only when widget-electron/ changed since the last build (its git tree hash, clean checkout) or the app
+# is missing: an update that touched nothing there reinstalls nothing (a build is npm install + electron-builder).
+ELECTRON_TREE="$(git -C "$INSTALL_DIR" rev-parse HEAD:widget-electron 2>/dev/null)"
+[ -n "$(git -C "$INSTALL_DIR" status --porcelain -- widget-electron 2>/dev/null)" ] && ELECTRON_TREE=""
+ELECTRON_STAMP="$ELECTRON_DIR/.las-build-stamp"
+electron_app() { for d in "$ELECTRON_DIR/dist/mac-arm64" "$ELECTRON_DIR/dist/mac"; do [ -d "$d/Local Agent Society.app" ] && { echo "$d/Local Agent Society.app"; return; }; done; }
+if [ -n "$ELECTRON_TREE" ] && [ "$(cat "$ELECTRON_STAMP" 2>/dev/null)" = "$ELECTRON_TREE" ] && [ -n "$(electron_app)" ]; then
+    echo "         $(t "unchanged since the last build — kept" "sin cambios desde la última compilación — se mantiene")"
+else
+    rm -rf "$ELECTRON_DIR/dist" "$ELECTRON_STAMP"
+    (cd "$ELECTRON_DIR" && npm install --no-audit --no-fund -q && npm run build -q) && [ -n "$ELECTRON_TREE" ] && echo "$ELECTRON_TREE" > "$ELECTRON_STAMP"
 fi
+ELECTRON_APP="$(electron_app)"
 if [ -d "$ELECTRON_APP" ]; then
     echo "         $(t "built" "compilado"): $ELECTRON_APP"
 else
@@ -300,8 +306,15 @@ fi
 
 # ── Install `las` CLI ─────────────────────────────────────────────────────────
 echo "[ +1 ] $(t "Installing las CLI..." "Instalando la CLI las...")"
-if command -v pipx &>/dev/null; then
-    pipx install -e "$INSTALL_DIR" --force -q
+# Editable install: new code is live without reinstalling. `pipx install --force` rebuilds the whole venv, every
+# dependency again, so it only runs when the dependencies changed (pyproject.toml minus its version line) or las
+# isn't installed yet.
+CLI_STAMP="$HOME/.las/cli-install.stamp"
+CLI_DEPS="$(grep -v '^version *=' "$INSTALL_DIR/pyproject.toml" | shasum | cut -d' ' -f1)"
+if command -v pipx &>/dev/null && command -v las &>/dev/null && [ "$(cat "$CLI_STAMP" 2>/dev/null)" = "$CLI_DEPS" ]; then
+    echo "         las → $(t "dependencies unchanged — kept" "dependencias sin cambios — se mantiene")"
+elif command -v pipx &>/dev/null; then
+    pipx install -e "$INSTALL_DIR" --force -q && mkdir -p "$HOME/.las" && echo "$CLI_DEPS" > "$CLI_STAMP"
     # Ensure ~/.local/bin is in PATH for future shells
     pipx ensurepath --force -q 2>/dev/null || true
     echo "         las → $(t "installed via pipx" "instalada con pipx")"
