@@ -303,3 +303,15 @@ def test_an_agent_page_dock_leads_home_to_the_las_page_and_stays_in_the_float():
     assert ".dock .home" in text and "className: 'home'" in text
     assert "'/' + (floatNow ? '?float=1' : '')" in text          # the float walks the society without leaving it
     assert "'http://las.localhost:8700/'" in text               # opened as a file: the served home
+
+
+def test_each_agent_is_a_link_and_one_tab_per_view_not_per_page():
+    root = Path(__file__).parent.parent / "cli"
+    home = (root / "society_template.html").read_text(encoding="utf-8")
+    page = (root / "page_template.html").read_text(encoding="utf-8")
+    assert "make('a', { href: urlOf(a.name), className: 'open' })" in home        # ⌘-click opens a card in a new tab
+    assert "e.metaKey || e.ctrlKey" in home
+    assert "newTab" not in home and "Abrir aparte" not in home
+    for text in (home, page):                                                    # same agent = same view, on both pages
+        assert "new BroadcastChannel('las-tabs')" in text and "data.view !== view" in text
+    assert "'agent:' + name.toLowerCase()" in home and "'agent:' + named.toLowerCase()" in page

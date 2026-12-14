@@ -625,13 +625,14 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     });
   }
 
-  // One live tab per page: a newer copy (opened by `las page` where the browser can't be asked for its tabs)
+  // One live tab per view (an agent: this page or its zoom on the LAS page): a newer copy (opened by `las page` where the browser can't be asked for its tabs)
   // takes over, and this older one closes itself if it can, or steps aside with a way back.
   if ('BroadcastChannel' in window && !single && window.top === window) {   // an iframe (the society view's zoom) is not a tab
-    const bc = new BroadcastChannel('las-tab:' + location.pathname), born = Date.now();
-    bc.postMessage({ hello: born });
+    // the same channel as the LAS page: this agent's page and its zoom there are one view
+    const bc = new BroadcastChannel('las-tabs'), born = Date.now(), view = named && !archive ? 'agent:' + named.toLowerCase() : 'page:' + location.pathname;
+    bc.postMessage({ view, hello: born });
     bc.onmessage = ({ data }) => {
-      if (!data || !(data.hello > born)) return;
+      if (!data || data.view !== view || !(data.hello > born)) return;
       bc.close();
       if (history.length <= 1) window.close();
       const veil = document.body.appendChild(make('div', { className: 'veil' }));

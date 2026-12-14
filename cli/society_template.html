@@ -38,6 +38,8 @@ h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; }
 p { margin: 0; text-wrap: pretty; }
 ul { margin: 0; padding: 0; list-style: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+/* every way into an agent is a link (#/Name): a click zooms in place, ⌘/Ctrl/middle click opens it in a tab of its own */
+a[data-open] { text-decoration: none; color: inherit; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 html.zoomed { overflow: hidden; }
 [hidden] { display: none !important; }
@@ -151,8 +153,8 @@ html.zoomed { overflow: hidden; }
 /* ── level 2: one agent, zoomed in ── */
 .zoom { position: fixed; inset: 0; z-index: 20; overflow-y: auto; overscroll-behavior: contain; background: var(--paper); }
 .zoom .bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 4px; padding: 8px calc(var(--gutter) - 10px); background: var(--paper); font: 600 17px/1.2 var(--display); border-bottom: 1px solid var(--line); min-height: 56px; }
-.zoom .bar button { padding: 8px 10px; color: var(--ink-2); white-space: nowrap; }
-.zoom .bar button:hover { color: var(--ink); }
+.zoom .bar :is(button, a) { padding: 8px 10px; color: var(--ink-2); white-space: nowrap; }
+.zoom .bar :is(button, a):hover { color: var(--ink); }
 .zoom .bar .back { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 750; }
 .zoom .bar .back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .zoom .bar .crumbs { display: flex; align-items: center; min-width: 0; overflow: hidden; }
@@ -278,7 +280,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     busy: n => n === 1 ? '1 trabajando' : `${n} trabajando`, open: n => `${n} con el widget abierto`,
     terminals: n => n === 1 ? '1 terminal' : `${n} terminales`, speaking: 'hablando', untitled: 'sesión sin título',
     of: p => `en ${p}`, noPage: 'sin página', back: 'Volver', society: 'LAS', subs: 'Contiene', friends: 'Amigos', holds: 'contiene',
-    page: 'Su página', newTab: 'Abrir aparte', noPageBig: 'Todavía no tiene página.',
+    page: 'Su página', noPageBig: 'Todavía no tiene página.',
     noPageHow: 'Pedile que te explique algo en profundidad: lo arma en su página, una tarjeta por tema (las page).',
     hold: n => `Mantené apretado para hablarle a ${n}`, openAgent: n => `Abrir ${n}`, listening: n => `Escuchando para ${n}`,
     sending: n => `Enviando a ${n}…`, sent: n => `Audio enviado a ${n}. Lo escucha y te contesta.`, short: 'Muy corto: no se envió nada.',
@@ -295,7 +297,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     busy: n => `${n} working`, open: n => `${n} with the widget open`,
     terminals: n => n === 1 ? '1 terminal' : `${n} terminals`, speaking: 'speaking', untitled: 'untitled session',
     of: p => `in ${p}`, noPage: 'no page', back: 'Back', society: 'LAS', subs: 'Contains', friends: 'Friends', holds: 'holds',
-    page: 'Its page', newTab: 'Open on its own', noPageBig: 'No page yet.',
+    page: 'Its page', noPageBig: 'No page yet.',
     noPageHow: 'Ask it to explain something in depth: it builds it on its page, one card per subject (las page).',
     hold: n => `Hold to talk to ${n}`, openAgent: n => `Open ${n}`, listening: n => `Listening for ${n}`,
     sending: n => `Sending to ${n}…`, sent: n => `Audio sent to ${n}. It listens and answers.`, short: 'Too short: nothing sent.',
@@ -371,7 +373,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
 
   // ── cards ──
   const kidChip = a => {
-    const b = inked(make('button', { type: 'button', className: 'kid' + (isWorking(a) ? ' live' : ''), textContent: a.name }), a);
+    const b = inked(make('a', { href: urlOf(a.name), className: 'kid' + (isWorking(a) ? ' live' : ''), textContent: a.name }), a);
     b.dataset.open = a.name; b.title = T.openAgent(a.name);
     return b;
   };
@@ -382,7 +384,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     el.dataset.name = a.name;
     const holder = ctx.of && byName.get(a.parent);
     if (holder) { el.classList.add('inside'); el.style.setProperty('--holder', holder.color); }
-    const open = make('button', { type: 'button', className: 'open' });
+    const open = make('a', { href: urlOf(a.name), className: 'open' });
     open.setAttribute('aria-label', T.openAgent(a.name)); open.dataset.open = a.name;
     const kids = ctx.kids ? kidsOf(a.name) : [];
     el.append(...[open,
@@ -440,8 +442,8 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     const sorted = [...all].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
     const isHead = a => isWorking(a) || a.speaking;
     const tileOf = a => {
-      const t = inked(make('button', { type: 'button', className: 'tile' + (!isWorking(a) && a.inactive ? ' asleep' : '') + (isHead(a) ? ' head' : ''), textContent: a.name, title: a.short_description || a.name }), a);
-      t.dataset.name = a.name;
+      const t = inked(make('a', { href: urlOf(a.name), className: 'tile' + (!isWorking(a) && a.inactive ? ' asleep' : '') + (isHead(a) ? ' head' : ''), textContent: a.name, title: a.short_description || a.name }), a);
+      t.dataset.name = t.dataset.open = a.name;
       return t;
     };
     indexEl.replaceChildren(...sorted.map(tileOf));
@@ -449,7 +451,6 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     $('h2', band).replaceChildren(T.everyone, make('span', { textContent: String(all.length) }));
     syncMic(); syncFloat();
   };
-  for (const el of [indexEl]) el.addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) show(t.dataset.name); });
 
   // ── level 1 ──
   const society = $('.society');
@@ -534,7 +535,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     if (crumbs.dataset.sig !== crumbSig) {
       crumbs.dataset.sig = crumbSig;
       const bits = [make('button', { type: 'button', textContent: T.society, onclick: () => go(null) })];
-      for (const n of chain) { bits.push(make('span', { textContent: '/' })); const b = make('button', { type: 'button', textContent: n }); b.dataset.open = n; if (n === name) b.setAttribute('aria-current', 'page'); bits.push(b); }
+      for (const n of chain) { bits.push(make('span', { textContent: '/' })); const b = make('a', { href: urlOf(n), textContent: n }); b.dataset.open = n; if (n === name) b.setAttribute('aria-current', 'page'); bits.push(b); }
       crumbs.replaceChildren(...bits);
     }
     const kids = kidsOf(name), subs = $('.subs', zoom);
@@ -556,7 +557,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     const box = $('.pagebox', zoom), slot = $('.slot', box), src = `${base}/agents/${encodeURIComponent(name)}/page/`;
     const h2 = $('h2', box);
     if (a.has_page) {
-      if (h2.dataset.src !== src) { h2.dataset.src = src; h2.replaceChildren(T.page, make('a', { href: src, target: '_blank', rel: 'noopener', textContent: T.newTab })); }
+      if (h2.dataset.src !== src) { h2.dataset.src = src; h2.replaceChildren(T.page); }
       let f = $('iframe', slot);
       if (!f) { slot.replaceChildren(f = make('iframe', { className: 'frame', title: T.page })); f.addEventListener('load', quietFrame); }
       if (f.dataset.src !== src) { f.dataset.src = src; f.src = src; }
@@ -570,6 +571,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   function quietFrame() { try { const d = this.contentDocument; d?.head.append(Object.assign(d.createElement('style'), { textContent: '.talk{display:none!important}' })); } catch {} }
 
   // ── navigation: two stable levels, a zoom between them, the browser's history underneath ──
+  const viewOf = name => name ? 'agent:' + name.toLowerCase() : 'society';
   const hashName = () => { const m = location.hash.match(/^#\/(.+)$/); return m ? decodeURIComponent(m[1]) : null; };
   const urlOf = name => name ? '#/' + encodeURIComponent(name) : location.pathname + location.search;
   const rectOf = name => {
@@ -600,6 +602,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   let busy = Promise.resolve();
   const show = (name, animate = true) => busy = busy.then(async () => {
     if (name && !byName.has(name)) name = null;
+    window.lasView?.(viewOf(name));
     const prev = current;
     if (name === prev) return;
     const motion = animate && !still();
@@ -638,6 +641,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   addEventListener('keydown', e => { if (e.key === 'Escape' && !rec && current) up(); });
   document.addEventListener('click', e => {
     const o = e.target.closest('[data-open]');
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;   // the browser opens it in a tab of its own
     if (o && !e.target.closest('.mic')) { e.preventDefault(); go(o.dataset.open); }
   });
 
@@ -848,17 +852,23 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     if (current && !byName.has(current)) { history.replaceState({}, '', urlOf(null)); return show(null, false); }
     if (current) renderAgent(current); else renderSociety();
   };
-  // One live tab: a newer copy takes over (see the agent page); the older one closes or steps aside.
+  // One live tab per view: the overview, or one agent (its zoom here or its own page, the same thing). Different
+  // agents live in different tabs side by side; the same one opened again takes over, and the older tab closes or
+  // steps aside — never the same agent in two places unnoticed. A tab that moves to another agent re-announces.
+  window.lasView = null;
   if ('BroadcastChannel' in window && window.top === window) {
-    const bc = new BroadcastChannel('las-tab:' + location.pathname), born = Date.now();
-    bc.postMessage({ hello: born });
+    const bc = new BroadcastChannel('las-tabs');
+    let view = null, born = 0;
+    window.lasView = v => { if (v === view) return; view = v; born = Date.now(); bc.postMessage({ view, hello: born }); };
+    lasView(viewOf(hashName()));
     bc.onmessage = ({ data }) => {
-      if (!data || !(data.hello > born)) return;
-      bc.close();
+      if (!data || data.view !== view || !(data.hello > born)) return;
+      bc.close(); window.lasView = () => {};
       if (history.length <= 1) window.close();
       const veil = document.body.appendChild(document.createElement('div'));
       veil.style.cssText = 'position:fixed;inset:0;z-index:99;display:grid;place-content:center;gap:18px;text-align:center;background:var(--paper,Canvas);color:var(--ink,CanvasText);font:700 28px/1.2 var(--display,system-ui)';
-      veil.innerHTML = `<p>${es ? 'Local Agent Society ya está abierta en otra pestaña.' : 'Local Agent Society is open in another tab.'}</p>`;
+      const what = current || 'Local Agent Society';
+      veil.innerHTML = `<p>${es ? `${what} ya está abierto en otra pestaña.` : `${what} is open in another tab.`}</p>`;
       const b = veil.appendChild(document.createElement('button'));
       b.textContent = es ? 'Usar esta pestaña' : 'Use this tab'; b.onclick = () => location.reload();
       b.style.cssText = 'justify-self:center;font:700 17px/1 inherit;padding:12px 18px';
