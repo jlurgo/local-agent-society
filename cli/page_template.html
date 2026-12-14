@@ -172,10 +172,10 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 .veil { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; gap: 18px; text-align: center; background: oklch(from var(--agent) l c h / .94); color: var(--on-agent); font: 700 clamp(22px, 3vw, 34px)/1.2 var(--display); }
 .veil button { justify-self: center; background: var(--on-agent); color: var(--agent); font: 700 17px/1 var(--display); }
 
-/* ── the dock: the page's controls as one solid object, always on screen at the bottom right — a slab in the agent's
+/* ── the dock: the page's controls as one solid object, always on screen at the top right — a slab in the agent's
    ink with the language on its left (EN over ES), the mic on its right (hold to talk, release to send; only when served
    by the backend) and its top-right corner folded down: the float triangle. The LAS home page has the same dock. ── */
-.dock { --dock-bg: var(--agent); --dock-ink: var(--on-agent); position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 10;
+.dock { --dock-bg: var(--agent); --dock-ink: var(--on-agent); position: fixed; right: max(16px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); z-index: 10;
   display: grid; grid-template-columns: 42px 90px; height: 80px; box-sizing: border-box; background: var(--dock-bg); color: var(--dock-ink); border: 2px solid var(--dock-ink); box-shadow: 0 0 0 2px var(--dock-bg); }
 .dock:not(:has(.mic)) { grid-template-columns: 42px 40px; }
 .dock button { all: unset; box-sizing: border-box; cursor: pointer; }
@@ -198,9 +198,8 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 .dock .float:is(:hover, :focus-visible)::before { clip-path: polygon(-12% 0, 100% 0, 100% 112%); }
 .dock .float.back { top: 0; right: 0; width: 34px; height: 34px; background: var(--dock-bg); }
 .dock .float.back::before { clip-path: polygon(0 0, 100% 100%, 0 100%); }
-.dock .say { position: absolute; right: -2px; bottom: calc(100% + 12px); background: var(--sheet); color: var(--ink); font: 600 15px/1.3 var(--display); padding: 10px 14px; box-shadow: 0 0 0 1px var(--line); width: max-content; max-width: min(320px, calc(100vw - 40px)); }
+.dock .say { position: absolute; right: -2px; top: calc(100% + 12px); background: var(--sheet); color: var(--ink); font: 600 15px/1.3 var(--display); padding: 10px 14px; box-shadow: 0 0 0 1px var(--line); width: max-content; max-width: min(320px, calc(100vw - 40px)); }
 .dock .say:empty { display: none; }
-body:has(.dock) .news { bottom: 116px; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; } }
 </style>
 <!-- /las:head -->
@@ -263,11 +262,12 @@ body:has(.dock) .news { bottom: 116px; }
   const fit = () => {
     if (archive) return;
     head.style.fontSize = '100px'; head.style.width = 'max-content';
-    const s = getComputedStyle(head), pad = parseFloat(s.paddingLeft) * 2, text = head.offsetWidth - pad;
+    // the dock sits at the top right: the name's right edge stops short of it (~136px dock + its margin + a gap)
+    const s = getComputedStyle(head), pad = parseFloat(s.paddingLeft) * 2, text = head.offsetWidth - pad, dock = 176 - parseFloat(s.paddingLeft);
     head.style.width = '';
     // as wide as the cover, but never taller than ~a third of the screen: a short, wide window (a monitor zoomed out,
     // a phone on its side) keeps the deck and the first cards in sight
-    head.style.fontSize = Math.min(100 * (cover.clientWidth - pad) / text, innerHeight * (innerWidth > innerHeight * 1.4 ? .3 : .5)) + 'px';
+    head.style.fontSize = Math.min(100 * (cover.clientWidth - pad - Math.max(0, dock)) / text, innerHeight * (innerWidth > innerHeight * 1.4 ? .3 : .5)) + 'px';
   };
 
   // Cover art: a halftone of sound waves, printed in the agent's ink. The name seeds it, so every agent has its own.
@@ -380,7 +380,7 @@ body:has(.dock) .news { bottom: 116px; }
     addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } });
   }
   const pageAgentName = /^https?:$/.test(location.protocol) ? ($('meta[name=las-agent]')?.content || '') : '';
-  // The dock (bottom right, always on screen): one object holding LAS's language, the mic and the float fold.
+  // The dock (top right, always on screen): one object holding LAS's language, the mic and the float fold.
   let dockEl = null;
   const dock = () => dockEl ||= document.body.appendChild(make('div', { className: 'talk dock' }));
   // LAS's language: EN | ES in the dock of a served page (it writes the backend's `las lang`), then reload.
@@ -487,7 +487,7 @@ body:has(.dock) .news { bottom: 116px; }
   // The page's mic (served by the backend, never as file://, never inside the phone app — it has its own):
   // hold to talk and release to send; a short tap starts hands-free, the next tap sends. The recording is raw
   // (no echo cancellation, noise suppression or gain), at the mic's own rate, sent whole as a 24-bit WAV; the
-  // backend keeps it in ~/.las/audio and the agent gets the words, like a widget dictation.
+  // backend keeps it in ~/.las/audio and the agent gets an audio message pointing at it (LAS never transcribes).
   const served = /^https?:$/.test(location.protocol) && !location.pathname.startsWith('/device/');
   // served at /agents/<Name>/page/ or at the short address /<name>/: the real name is in the page itself
   const pageAgent = served ? ($('meta[name=las-agent]')?.content || '') : '';
@@ -560,9 +560,9 @@ body:has(.dock) .news { bottom: 116px; }
       if (!send || !r.chunks.length || secs < .4) { talk.dataset.state = ''; tell(send ? (es ? 'Muy corto: no se envió nada.' : 'Too short: nothing sent.') : '', 3000); return; }
       talk.dataset.state = 'send'; tell(es ? 'Enviando…' : 'Sending…');
       try {
-        const res = await fetch(`/agents/${encodeURIComponent(pageAgent)}/voice`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav(r.chunks, r.channels, r.rate) });
+        const res = await fetch(`/agents/${encodeURIComponent(pageAgent)}/voice?origin=page&lang=${es ? 'es' : 'en'}`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav(r.chunks, r.channels, r.rate) });
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.status);
-        tell(es ? `Enviado a ${pageAgent}. Te contesta por voz.` : `Sent to ${pageAgent}. It answers by voice.`, 5000);
+        tell(es ? `Audio enviado a ${pageAgent}. Lo escucha y te contesta.` : `Audio sent to ${pageAgent}. It listens and answers.`, 5000);
       } catch (err) {
         tell((es ? 'No se pudo enviar: ' : 'Could not send: ') + err.message, 8000);
       } finally { talk.dataset.state = ''; }

@@ -1393,40 +1393,29 @@ if (window.LasVolume) {
   window.LasVolume.attachVolumeHold(speakerEl, { get: window.las.getAppVolume, set: window.las.setAppVolume, onChange: window.las.onAppVolume });
 }
 
-// -- mic: dictation via local, offline Whisper transcription ----------------
+// -- mic: audio messages ------------------------------------------------------
 //
-// Chromium's built-in SpeechRecognition/webkitSpeechRecognition is a cloud
-// service tied to a Google API key that only official Chrome builds have —
-// verified live, it always fails with error:"network" in Electron even
-// though getUserMedia (mic access) works fine, and there is no
-// flag/permission fix (see main.js's "audio transcription" section for the
-// full writeup). Replacement: this still records with MediaRecorder (same
-// getUserMedia mic access, same click-to-start/click-to-stop UX as before),
-// but instead of a cloud recognizer it decodes the clip to raw PCM here in
-// the renderer (Web Audio API — a browser API, no Node/sandbox issue) and
-// hands that PCM to main.js's local Whisper pipeline over IPC. A result is
-// published to this agent's OWN vortexia inbox (not typed into a live TTY —
-// that mechanism is retired) so the /las-agent skill picks it up at the
-// start of this agent's next Claude Code session (see CLAUDE.md) — exactly
-// the same destination the old SpeechRecognition.onresult used.
+// The mic records and SENDS THE SOUND — LAS never turns it into text
+// (docs/adr/0009). One raw capture (no echo cancellation, noise suppression
+// or automatic gain; the mic's own rate, up to stereo) streams to main.js,
+// which writes it as a 24-bit WAV under ~/.las/audio/<agent>/<date>/. On stop
+// the backend (POST /agents/{to}/audio) writes its sidecar JSON and sends the
+// agent a message pointing at both; the agent decodes it itself.
 
 const micEl = document.getElementById('mic');
-const MAX_RECORDING_MS = 5400000; // 90 min safety net if the user forgets to click stop (long dictations; whisper-base runs ~7x realtime locally, so a full window is ~13 min of transcription)
+const MAX_RECORDING_MS = 5400000; // 90 min safety net if the user forgets to click stop
 
-let mediaRecorder = null;
-let recordedChunks = [];
-let micState = 'idle'; // 'idle' | 'listening' | 'transcribing'
-let dictationDraft = null; // { prefix, destination } while the face mic dictates into the ⌨ box (see "dictating into the box")
+let recording = null;   // the capture in flight (startCapture)
+let micState = 'idle'; // 'idle' | 'listening' | 'sending'
 let discardRecording = false; // a bubble's cancel: stop, throw the audio away, send nothing
 let maxDurationTimer = null;
 let countdownTimers = [];
 
 // The phases of a dictation, for whoever asked for it from outside this
 // window — a speech bubble (main.js → bubbles.js) shows them in place:
-// listening / transcribing / sent {text} / failed {error} / cancelled / idle.
+// listening / sending / sent {audio, seconds} / failed {error} / cancelled / idle.
 function reportMic(state, detail) {
   window.las.micStatus(agentName, state, detail || null);
-  if (dictationDraft && state === 'partial') showDraftText(detail && detail.text);
 }
 
 function setMicState(next) {
@@ -1434,59 +1423,21 @@ function setMicState(next) {
   micState = next;
   reportMic(next);
   micEl.classList.toggle('active', next === 'listening');
-  micEl.classList.toggle('busy', next === 'transcribing');
+  micEl.classList.toggle('busy', next === 'sending');
   if (next === 'listening') {
-    micEl.title = `Recording${micDestination ? ` for ${micDestination.label}` : ''}… click to stop`;
-  } else if (next === 'transcribing') {
-    micEl.title = 'Transcribing…';
+    micEl.title = `Recording${micDestination ? ` for ${micDestination.label}` : ''}… click to stop and send`;
+  } else if (next === 'sending') {
+    micEl.title = 'Sending the audio…';
   } else {
-    micEl.title = 'Dictate (click to start/stop, double-click to test mic)';
+    micEl.title = 'Record an audio message (click to start/stop, double-click to test mic)';
   }
-}
-
-// Pushed from main.js during transcribeAudio — distinguishes "downloading
-// the model, first use only" from ordinary inference so the button doesn't
-// just look frozen on the very first dictation on a machine.
-window.las.onAudioStatus((status) => {
-  if (micState !== 'transcribing' || !status) return;
-  if (status.state === 'loading-model') {
-    micEl.title = 'Downloading speech model (first use only)…';
-  } else if (status.state === 'transcribing') {
-    micEl.title = 'Transcribing…';
-  }
-});
-
-/**
- * Decode a recorded Blob (webm/opus from MediaRecorder) down to mono 16kHz
- * Float32 PCM — the sample format @xenova/transformers' Whisper ASR
- * pipeline expects. An OfflineAudioContext does the resample in one shot
- * instead of a hand-rolled resampler.
- */
-async function blobToMono16kPCM(blob) {
-  const arrayBuffer = await blob.arrayBuffer();
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  const decodeCtx = new AudioCtx();
-  let decoded;
-  try {
-    decoded = await decodeCtx.decodeAudioData(arrayBuffer);
-  } finally {
-    decodeCtx.close();
-  }
-  const targetRate = 16000;
-  const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * targetRate), targetRate);
-  const source = offline.createBufferSource();
-  source.buffer = decoded;
-  source.connect(offline.destination);
-  source.start(0);
-  const rendered = await offline.startRendering();
-  return rendered.getChannelData(0);
 }
 
 // -- countdown beeps across the MAX_RECORDING_MS safety-net window ----------
 // Purely a "how much time is left before this gets force-stopped" awareness
-// aid, distinct from any transcription/model concern — a calm low pip at the
+// aid — a calm low pip at the
 // halfway point, then rising urgency as the cutoff nears (10s, then 5s)
-// before stopRecordingAndTranscribe() fires.
+// before stopRecordingAndSend() fires.
 
 let sharedAudioCtx = null;
 function playBeep(freq, durationMs) {
@@ -1524,7 +1475,7 @@ function clearCountdownTimers() {
 }
 
 // -- mic self-test (double-click): confirms the mic + dictation pipeline is
-// actually live, without having to talk into it and wait for a transcript.
+// actually live, without having to talk into it and send an audio.
 // Answers "me escuchás? estás ok?" instantly instead of after 5 minutes of
 // dictating into a dead mic.
 //
@@ -1594,7 +1545,7 @@ function showMicToast(emoji) {
 }
 
 async function runMicSelfTest() {
-  if (micState !== 'idle') return; // don't interrupt a real recording/transcription
+  if (micState !== 'idle') return; // don't interrupt a real recording
   window.las.log('info', 'mic', 'self-test (double-click): starting');
   let stream;
   try {
@@ -1638,211 +1589,74 @@ async function runMicSelfTest() {
   }
 }
 
-async function stopRecordingAndTranscribe() {
+async function stopRecordingAndSend() {
   clearCountdownTimers();
   if (maxDurationTimer) {
     clearTimeout(maxDurationTimer);
     maxDurationTimer = null;
   }
-  const recorder = mediaRecorder;
-  mediaRecorder = null;
-  if (!recorder) return;
+  const take = recording;
+  recording = null;
+  if (!take) return;
   // Where THIS recording goes was decided when it started (the face mic =
   // this agent; a society tile/row mic = a friend or one session).
   const destination = micDestination;
   micDestination = null;
-
-  window.las.log('info', 'mic', 'stop clicked — flushing recorder');
   micPing(false);
-  const liveSt = stopLiveTranscription();
-  if (liveSt && liveSt.inFlight) await liveSt.inFlight.catch(() => {});   // never two Whisper runs at once
-  await new Promise((resolve) => {
-    if (recorder.state === 'inactive') {
-      resolve();
+  const discard = discardRecording;
+  discardRecording = false;
+  setMicState('sending');
+  try {
+    const audio = await take.stop(!discard);
+    if (discard) {
+      window.las.log('info', 'mic', 'cancelled — audio discarded, nothing sent');
+      reportMic('cancelled');
       return;
     }
-    recorder.addEventListener('stop', resolve, { once: true });
-    recorder.stop();
-  });
-  recorder.stream.getTracks().forEach((track) => track.stop());
-  const draft = dictationDraft;
-  // Kept even when the words fail (no speech, a hum, a melody): a sung idea is worth more than its transcript.
-  const audioRef = await stopArchiveCapture(!discardRecording && recordedChunks.length > 0);
-  if (discardRecording) {
-    discardRecording = false;
-    recordedChunks = [];
-    window.las.log('info', 'mic', 'cancelled — audio discarded, nothing sent');
-    setMicState('idle');
-    reportMic('cancelled');
-    endDictationDraft(draft, null);
-    return;
-  }
-
-  if (!recordedChunks.length) {
-    window.las.log('warn', 'mic', 'stop: no audio chunks recorded — nothing to transcribe');
-    setMicState('idle');
-    endDictationDraft(draft, null, 'Nothing was recorded');
-    return;
-  }
-
-  setMicState('transcribing');
-  try {
-    const blob = new Blob(recordedChunks, { type: recorder.mimeType || 'audio/webm' });
-    window.las.log('info', 'mic', `decoding blob: ${blob.size} bytes, type=${blob.type}`);
-    const pcm = await blobToMono16kPCM(blob);
-    window.las.log('info', 'mic', `decoded: ${pcm.length} samples (~${(pcm.length / 16000).toFixed(1)}s)`);
-    // Dictation language is a separate, user-chosen setting (prefs.micLanguage)
-    // — NOT derived from the agent's TTS voice locale. An agent can speak
-    // back in English (its voice) while the person dictating to it speaks
-    // Spanish; coupling the two silently mistranscribed Spanish speech as
-    // English whenever an agent's registered voice was English. 'auto' lets
-    // Whisper auto-detect (pass no language hint).
-    const languageHint = prefs.micLanguage && prefs.micLanguage !== 'auto' ? prefs.micLanguage : null;
-    const result = await window.las.transcribeAudio(pcm.buffer, languageHint);
-    window.las.log(
-      'info',
-      'mic',
-      `transcribeAudio returned ok=${!!(result && result.ok)} chars=${result && result.text ? result.text.length : 0}`
-    );
-    if (result && result.ok && result.text && isNonSpeechText(result.text)) {
-      // The whole dictation came out as "[Música]" & co.: there is no speech
-      // in it, so nothing is sent — the person hears it and sees why.
-      window.las.log('warn', 'mic', `transcription is non-speech only (${JSON.stringify(result.text.slice(0, 60))}) — nothing published`);
-      warnBeep();
-      reportMic('failed', { error: MIC_WARNINGS.nonspeech });
-      endDictationDraft(draft, null, MIC_WARNINGS.nonspeech);
-    } else if (result && result.ok && result.text && draft) {
-      // The face mic dictates INTO the ⌨ box: the words stay there to be
-      // read and corrected, and Enter sends them (sendKeyboardText).
-      window.las.log('info', 'mic', `dictation left in the ⌨ box for review (${result.text.length} chars)`);
-      keyboardAudio = audioRef;
-      endDictationDraft(draft, result.text);
-    } else if (result && result.ok && result.text) {
-      // Publish via vortexia — NOT a direct live write into the linked
-      // terminal. An earlier pass here did the opposite (writeToTty first,
-      // vortexia only as a fallback), faithfully porting the retired Swift
-      // injectToSession's live-TTY-write behavior. Reversed on explicit
-      // request: direct terminal injection depends on iTerm2/AppleScript
-      // specifically and isn't portable across terminal apps (or platforms —
-      // Windows has no equivalent at all), which is exactly the class of
-      // mechanism this whole project moved away from in favor of vortexia.
-      //
-      // Don't also appendLogEntry here — this agent is subscribed to its own
-      // inbox topic, so the publish loops back through onVortexiaMessage and
-      // displays itself; appending it here too would show the line twice.
-      // No target here: WHICH of this agent's sessions hears it (the
-      // last-used one, all, or one — the children button) is the agent's
-      // own `sessions.target` in its .las-agent.json, applied by the
-      // backend when it routes the send (docs/adr/0005).
-      const sendResult = await sendDictation(destination, result.text, audioRef);
-      if (sendResult && sendResult.ok) reportMic('sent', { text: result.text });
-      if (!sendResult || !sendResult.ok) {
-        window.las.log('error', 'mic', `failed to publish dictation to own inbox: ${sendResult && sendResult.error}`);
-        reportMic('failed', { error: `not delivered: ${sendResult && sendResult.error}` });
-        console.warn('[widget] mic: failed to publish dictation to own inbox:', sendResult && sendResult.error);
-      } else if (sendResult.fallback_from) {
-        window.las.log('warn', 'mic', `target ${sendResult.fallback_from} is not connected — the dictation went to the last-used session`);
-      }
-    } else if (result && !result.ok) {
-      window.las.log('error', 'mic', `transcription failed: ${result.error}`);
-      reportMic('failed', { error: `transcription failed: ${result.error}` });
-      endDictationDraft(draft, null, `Transcription failed: ${result.error}`);
-      console.warn('[widget] mic: transcription failed:', result.error);
+    if (!audio) {
+      window.las.log('warn', 'mic', 'stop: nothing was recorded — nothing sent');
+      reportMic('failed', { error: 'Nothing was recorded' });
+      return;
+    }
+    // No target here: WHICH of the agent's sessions hears it (the last-used
+    // one, all, or one — the children button) is the recipient's own
+    // `sessions.target`, applied by the backend (docs/adr/0005).
+    const sendResult = await sendAudio(destination, audio);
+    if (sendResult && sendResult.ok) {
+      reportMic('sent', { audio: true, seconds: Math.round((audio.duration_ms || 0) / 1000) });
+      if (sendResult.fallback_from) window.las.log('warn', 'mic', `target ${sendResult.fallback_from} is not connected — the audio went to the last-used session`);
     } else {
-      window.las.log('warn', 'mic', 'transcription returned ok but empty text — nothing published');
-      reportMic('failed', { error: 'nothing heard' });
-      endDictationDraft(draft, null, 'Nothing heard');
+      reportMic('failed', { error: `not delivered: ${sendResult && sendResult.error} — the recording is kept` });
     }
   } catch (err) {
-    window.las.log('error', 'mic', `transcription pipeline failed: ${err && err.stack ? err.stack : err}`);
+    window.las.log('error', 'mic', `recording failed: ${err && err.stack ? err.stack : err}`);
     reportMic('failed', { error: String(err && err.message ? err.message : err) });
-    endDictationDraft(draft, null, String(err && err.message ? err.message : err));
-    console.warn('[widget] mic: transcription pipeline failed:', err);
   } finally {
     setMicState('idle');
   }
 }
 
-// ── live transcription while recording ─────────────────────────────────────
-// The bubble that asked for a dictation shows the words as they come
-// (reportMic 'partial'). A second tap on the same mic stream feeds 16 kHz
-// PCM into a buffer; every LIVE_TICK_MS (after the previous pass finished —
-// never two Whisper runs at once) the audio since the last commit point is
-// transcribed and shown as the tail; past LIVE_COMMIT_S of tail the words
-// are frozen as committed text and the window starts again, so a pass stays
-// short however long the dictation runs. The final text sent is still ONE
-// transcription of the whole recording (stopRecordingAndTranscribe) — the
-// live words are a preview, and a cut mid-word at a commit point only ever
-// touches the preview.
-const LIVE_TICK_MS = 1500;
-const LIVE_MIN_S = 1.2;
-const LIVE_COMMIT_S = 12;
-let live = null;
-
-function startLiveTranscription(stream) {
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  let ctx;
-  try {
-    ctx = new AudioCtx({ sampleRate: 16000 });   // Chromium resamples the mic to the context rate
-  } catch {
-    ctx = new AudioCtx();
-  }
-  const src = ctx.createMediaStreamSource(stream);
-  const proc = ctx.createScriptProcessor(4096, 1, 1);
-  const mute = ctx.createGain();
-  mute.gain.value = 0;                             // a processor only runs when wired to the output; never echo the mic
-  const st = { ctx, proc, rate: ctx.sampleRate, chunks: [], total: 0, commitOffset: 0, committed: '', tail: '', inFlight: null, timer: null, stopped: false };
-  const watch = startSignalWatch(stream);
-  st.watch = watch;
-  proc.onaudioprocess = (e) => {
-    if (st.stopped) return;
-    const d = e.inputBuffer.getChannelData(0);
-    st.chunks.push(new Float32Array(d));
-    st.total += d.length;
-    watch.feed(d);
-  };
-  src.connect(proc);
-  proc.connect(mute);
-  mute.connect(ctx.destination);
-  live = st;
-  st.timer = setTimeout(liveTick, LIVE_TICK_MS);
-}
-
 // ── signal watchdog: find out a dictation is lost WHILE it is recorded ──────
 // The failure this exists for: a long dictation with the laptop lid closed
 // (macOS cuts the built-in mic in clamshell), a muted or unplugged input, or
-// a mic that only picks up a room's music — minutes of talking that end up
-// transcribed as "[Música]". Two signals, checked live, each one a warning
+// a dead input — minutes of talking that end up as silence. Checked live, a warning
 // beep (a low falling pair, unlike the countdown's rising pips) plus a mic
 // state the bubble and the log can show, repeated every SIGNAL_REALERT_MS
 // while it lasts:
 //   dead      — the input's peak stays below SIGNAL_DEAD_PEAK for
 //               SIGNAL_DEAD_S: digital silence, under any live mic's noise
-//               floor, so a quiet room never trips it;
-//   nonspeech — after NONSPEECH_MIN_S, the live transcription holds only
-//               Whisper's non-speech tags ([Música], [BLANK_AUDIO], ♪…).
+//               floor, so a quiet room never trips it.
 // The track ending or muting (device unplugged, taken by another app) warns
 // at once. Nothing is stopped: the person decides.
 const SIGNAL_DEAD_PEAK = 0.0008;   // ≈ −62 dBFS
 const SIGNAL_DEAD_S = 4;
-const NONSPEECH_MIN_S = 12;
 const SIGNAL_REALERT_MS = 20000;
 const SIGNAL_CHECK_MS = 1000;
 
 const MIC_WARNINGS = {
   dead: 'No audio is reaching the mic — lid closed, input muted or disconnected?',
   lost: 'The mic input stopped (unplugged or taken by another app)',
-  nonspeech: 'Only music/noise is being heard, no speech',
 };
-
-/** True when the text holds no words: only non-speech tags, notes, punctuation. */
-function isNonSpeechText(text) {
-  const words = String(text || '')
-    .replace(/[[(（【][^\])）】]*[\])）】]/g, ' ')
-    .replace(/\*[^*]*\*/g, ' ')
-    .replace(/[♪♫♬*.…,;:!?¡¿\-–—'"«»\s]/g, '');
-  return words.length === 0;
-}
 
 function warnBeep() {
   playBeep(392, 160);
@@ -1890,12 +1704,6 @@ function startSignalWatch(stream) {
     window.las.log('info', 'mic', `signal back (${kind} cleared)`);
     reportMic('signal-ok');
   };
-  /** Called by liveTick with the running live transcript. */
-  w.checkText = (text) => {
-    if ((performance.now() - startedAt) / 1000 < NONSPEECH_MIN_S) return;
-    if (String(text || '').trim() && isNonSpeechText(text)) w.warn('nonspeech');
-    else if (w.active === 'nonspeech') w.clear('nonspeech');
-  };
   w.timer = setInterval(() => {
     if ((performance.now() - w.lastAliveAt) / 1000 >= SIGNAL_DEAD_S) w.warn('dead');
   }, SIGNAL_CHECK_MS);
@@ -1904,70 +1712,6 @@ function startSignalWatch(stream) {
     micEl.classList.remove('no-signal');
   };
   return w;
-}
-
-function livePcmSince(st, offset) {
-  const out = new Float32Array(Math.max(0, st.total - offset));
-  let pos = 0;
-  let skip = offset;
-  for (const c of st.chunks) {
-    if (skip >= c.length) {
-      skip -= c.length;
-      continue;
-    }
-    const part = skip ? c.subarray(skip) : c;
-    skip = 0;
-    out.set(part, pos);
-    pos += part.length;
-  }
-  return out;
-}
-
-function to16k(pcm, rate) {
-  if (rate === 16000) return pcm;
-  const ratio = rate / 16000;
-  const out = new Float32Array(Math.floor(pcm.length / ratio));
-  for (let i = 0; i < out.length; i++) out[i] = pcm[Math.floor(i * ratio)];
-  return out;
-}
-
-async function liveTick() {
-  const st = live;
-  if (!st || st.stopped) return;
-  const snapshot = st.total;
-  const newSeconds = (snapshot - st.commitOffset) / st.rate;
-  if (newSeconds >= LIVE_MIN_S) {
-    const pcm = to16k(livePcmSince(st, st.commitOffset).subarray(0, snapshot - st.commitOffset), st.rate);
-    const languageHint = prefs.micLanguage && prefs.micLanguage !== 'auto' ? prefs.micLanguage : null;
-    st.inFlight = window.las.transcribeAudio(pcm.buffer, languageHint, { live: true });
-    const res = await st.inFlight.catch(() => null);
-    st.inFlight = null;
-    if (st.stopped) return;
-    if (res && res.ok) {
-      st.tail = (res.text || '').trim();
-      reportMic('partial', { text: `${st.committed} ${st.tail}`.trim() });
-      if (st.watch) st.watch.checkText(`${st.committed} ${st.tail}`);
-      if (newSeconds >= LIVE_COMMIT_S) {
-        st.committed = `${st.committed} ${st.tail}`.trim();
-        st.tail = '';
-        st.commitOffset = snapshot;
-      }
-    }
-  }
-  st.timer = setTimeout(liveTick, LIVE_TICK_MS);
-}
-
-/** Stops the tap; returns its state so a caller can await an in-flight pass. */
-function stopLiveTranscription() {
-  const st = live;
-  if (!st) return null;
-  st.stopped = true;
-  clearTimeout(st.timer);
-  if (st.watch) st.watch.stop();
-  try { st.proc.disconnect(); } catch { /* already gone */ }
-  st.ctx.close().catch(() => {});
-  live = null;
-  return st;
 }
 
 /**
@@ -1989,12 +1733,20 @@ async function defaultDestination() {
   return friend ? { to: friend, label: friend } : null;
 }
 
-async function sendDictation(destination, text, audio = null) {
+/** Typed words (the ⌨ box) to the destination — this agent, a friend or one session. */
+async function sendDictation(destination, text) {
   if (!destination) destination = await defaultDestination();
-  if (!destination) return window.las.sendToSelf(agentName, text, audio ? { audio } : null);
-  window.las.log('info', 'mic', `dictation to ${destination.label}`);
-  const opts = { ...(destination.session ? { session: destination.session } : {}), ...(audio ? { audio } : {}) };
-  return window.las.sendHuman(destination.to, text, Object.keys(opts).length ? opts : null);
+  if (!destination) return window.las.sendToSelf(agentName, text, null);
+  window.las.log('info', 'keyboard', `text to ${destination.label}`);
+  return window.las.sendHuman(destination.to, text, destination.session ? { session: destination.session } : null);
+}
+
+/** A kept recording to the destination, as an audio message. */
+async function sendAudio(destination, audio) {
+  if (!destination) destination = await defaultDestination();
+  const to = destination ? destination.to : agentName;
+  window.las.log('info', 'mic', `audio message to ${destination ? destination.label : agentName}`);
+  return window.las.sendAudio(to, audio, destination && destination.session ? { session: destination.session } : null);
 }
 
 // A recording is never silent to start or to end: a rising "ping" just
@@ -2007,105 +1759,80 @@ function micPing(rising) {
   setTimeout(() => playBeep(rising ? 1320 : 880, MIC_PING_MS), MIC_PING_MS + 20);
 }
 
-// ── the recording kept on disk (cli/audio_store.py) ──────────────────────────
-// Alongside the dictation's own stream, a second one with NO processing (no
-// echo cancellation, noise suppression or automatic gain: what the mic heard),
-// at the mic's own rate, up to stereo. Chunks go to main every ~1 s, which
-// writes them as 24-bit WAV, so a long take never piles up in memory. The
-// dictation path never depends on it: if this fails, the dictation goes on.
-let archive = null;
-let keyboardAudio = null;   // the recording behind the words now in the ⌨ box
+// ── the recording (cli/audio_store.py) ──────────────────────────────────────
+// What the mic heard, with NO processing (no echo cancellation, noise
+// suppression or automatic gain), at the mic's own rate, up to stereo. Chunks
+// go to main every ~0.3 s, which writes them as 24-bit WAV, so a long take
+// never piles up in memory. The same samples feed the signal watchdog.
 
-async function startArchiveCapture() {
-  const st = { stopped: false, ready: null };
-  archive = st;
-  st.ready = (async () => {
-    if (!(await window.las.audioWanted())) return;
-    const raw = await navigator.mediaDevices.getUserMedia({ audio: {
-      echoCancellation: false, noiseSuppression: false, autoGainControl: false,
-      channelCount: { ideal: 2 }, sampleRate: { ideal: 48000 }, sampleSize: { ideal: 24 },
-    } });
-    if (st.stopped) { raw.getTracks().forEach((t) => t.stop()); return; }
-    const settings = raw.getAudioTracks()[0].getSettings();
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    let ctx;
-    try { ctx = new AudioCtx(settings.sampleRate ? { sampleRate: settings.sampleRate } : undefined); } catch { ctx = new AudioCtx(); }
-    const channels = Math.max(1, Math.min(2, settings.channelCount || 1));
-    const src = ctx.createMediaStreamSource(raw);
-    const proc = ctx.createScriptProcessor(16384, channels, channels);
-    const mute = ctx.createGain();
-    mute.gain.value = 0;
-    const id = await window.las.audioBegin(agentName, ctx.sampleRate, channels);
-    Object.assign(st, { raw, ctx, src, proc, mute, id, channels, rate: ctx.sampleRate });
-    proc.onaudioprocess = (e) => {
-      if (st.stopped) return;
-      const n = e.inputBuffer.length;
-      const out = new Float32Array(n * channels);
-      for (let c = 0; c < channels; c++) {
-        const d = e.inputBuffer.getChannelData(c);
-        for (let i = 0; i < n; i++) out[i * channels + c] = d[i];
-      }
-      window.las.audioChunk(id, out.buffer);
-    };
-    src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
-  })().catch((err) => window.las.log('warn', 'mic', `raw recording unavailable: ${err && err.message ? err.message : err}`));
-}
-
-/** Stop the raw recording: keep = write it and return its {path, …}; otherwise throw it away. */
-async function stopArchiveCapture(keep) {
-  const st = archive;
-  archive = null;
-  if (!st) return null;
-  st.stopped = true;
-  await st.ready;
-  if (st.raw) st.raw.getTracks().forEach((t) => t.stop());
-  try { st.proc && st.proc.disconnect(); st.ctx && st.ctx.close(); } catch { /* already closed */ }
-  if (!st.id) return null;
-  const lang = prefs.micLanguage && prefs.micLanguage !== 'auto' ? prefs.micLanguage : null;
-  const ref = await window.las.audioEnd(st.id, keep, lang).catch(() => null);
-  if (ref) window.las.log('info', 'mic', `recording kept: ${ref.path} (${ref.rate} Hz, ${ref.channels} ch, ${Math.round((ref.duration_ms || 0) / 1000)} s)`);
-  return ref;
+/** Open the mic and start writing; → {stop(keep) → Promise<audio|null>}. Throws if the mic can't open. */
+async function startCapture() {
+  const raw = await navigator.mediaDevices.getUserMedia({ audio: {
+    echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+    channelCount: { ideal: 2 }, sampleRate: { ideal: 48000 }, sampleSize: { ideal: 24 },
+  } });
+  const settings = raw.getAudioTracks()[0].getSettings();
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let ctx;
+  try { ctx = new AudioCtx(settings.sampleRate ? { sampleRate: settings.sampleRate } : undefined); } catch { ctx = new AudioCtx(); }
+  const channels = Math.max(1, Math.min(2, settings.channelCount || 1));
+  const src = ctx.createMediaStreamSource(raw);
+  const proc = ctx.createScriptProcessor(16384, channels, channels);
+  const mute = ctx.createGain();
+  mute.gain.value = 0;   // a processor only runs when wired to the output; never echo the mic
+  const id = await window.las.audioBegin(agentName, ctx.sampleRate, channels);
+  const watch = startSignalWatch(raw);
+  let stopped = false;
+  proc.onaudioprocess = (e) => {
+    if (stopped) return;
+    const n = e.inputBuffer.length;
+    const out = new Float32Array(n * channels);
+    for (let c = 0; c < channels; c++) {
+      const d = e.inputBuffer.getChannelData(c);
+      if (c === 0) watch.feed(d);
+      for (let i = 0; i < n; i++) out[i * channels + c] = d[i];
+    }
+    window.las.audioChunk(id, out.buffer);
+  };
+  src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+  window.las.log('info', 'mic', `recording at ${ctx.sampleRate} Hz, ${channels} ch, 24-bit`);
+  return {
+    async stop(keep) {
+      stopped = true;
+      watch.stop();
+      raw.getTracks().forEach((t) => t.stop());
+      try { proc.disconnect(); ctx.close(); } catch { /* already closed */ }
+      const lang = prefs.micLanguage && prefs.micLanguage !== 'auto' ? prefs.micLanguage : null;
+      const ref = await window.las.audioEnd(id, keep, lang).catch(() => null);
+      if (ref) window.las.log('info', 'mic', `recording kept: ${ref.path} (${ref.rate} Hz, ${ref.channels} ch, ${Math.round((ref.duration_ms || 0) / 1000)} s)`);
+      return ref;
+    },
+  };
 }
 
 let micStarting = false; // the ping is playing: a second start must not open a second mic
 
-async function startRecording(destination = null, source = 'unknown', opts = null) {
-  if (micStarting || mediaRecorder) return;
-  const draft = !!(opts && opts.draft);   // the face mic: dictate into the ⌨ box
+async function startRecording(destination = null, source = 'unknown') {
+  if (micStarting || recording) return;
   micStarting = true;
   micDestination = destination;
-  dictationDraft = null;
   micPing(true);
   await new Promise((r) => setTimeout(r, 2 * MIC_PING_MS + 60));
-  micStarting = false;
-  let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recording = await startCapture();
   } catch (err) {
     micDestination = null;
-    window.las.log('error', 'mic', `getUserMedia failed: ${err && err.message ? err.message : err}`);
-    console.warn('[widget] mic: getUserMedia failed:', err);
+    window.las.log('error', 'mic', `could not open the mic: ${err && err.message ? err.message : err}`);
+    reportMic('failed', { error: `could not open the mic: ${err && err.message ? err.message : err}` });
     return;
+  } finally {
+    micStarting = false;
   }
-  recordedChunks = [];
-  keyboardAudio = null;
-  startArchiveCapture();
-  mediaRecorder = new MediaRecorder(stream);
-  mediaRecorder.addEventListener('dataavailable', (e) => {
-    if (e.data && e.data.size) recordedChunks.push(e.data);
-  });
-  mediaRecorder.start();
-  if (draft) beginDictationDraft(destination);
   setMicState('listening');
-  window.las.log('info', 'mic', `recording started (by ${source}${draft ? ', into the ⌨ box' : ''})`);
-  try {
-    startLiveTranscription(stream);
-  } catch (err) {
-    window.las.log('warn', 'mic', `live transcription unavailable: ${err && err.message ? err.message : err}`);
-  }
+  window.las.log('info', 'mic', `recording started (by ${source})`);
   maxDurationTimer = setTimeout(() => {
     window.las.log('warn', 'mic', `max recording duration (${MAX_RECORDING_MS}ms) hit — auto-stopping`);
-    stopRecordingAndTranscribe();
+    stopRecordingAndSend();
   }, MAX_RECORDING_MS);
   scheduleCountdownBeeps();
 }
@@ -2121,11 +1848,11 @@ micEl.addEventListener('click', (e) => {
   micClickTimer = setTimeout(() => {
     micClickTimer = null;
     if (micState === 'listening') {
-      stopRecordingAndTranscribe();
+      stopRecordingAndSend();
     } else if (micState === 'idle') {
-      startRecording(null, 'mic button click', { draft: true });
+      startRecording(null, 'mic button click');
     }
-    // clicks while 'transcribing' are ignored — nothing meaningful to toggle
+    // clicks while 'sending' are ignored — nothing meaningful to toggle
   }, 220);
 });
 
@@ -2139,11 +1866,11 @@ window.las.onSpeechStop(() => stopCurrentSpeech());
 
 window.las.onMicRequest((command) => {
   if (command === 'stop') {
-    if (micState === 'listening') stopRecordingAndTranscribe();
+    if (micState === 'listening') stopRecordingAndSend();
   } else if (command === 'cancel') {
     if (micState === 'listening') {
       discardRecording = true;
-      stopRecordingAndTranscribe();
+      stopRecordingAndSend();
     }
   } else if (micState === 'idle') {
     startRecording(null, 'speech bubble 🎤');
@@ -2224,63 +1951,14 @@ function insertIntoKeyboard(text) {
   fitKeyboardInput();
 }
 
-// -- dictating into the box ---------------------------------------------------
-// The face mic writes where you can see it (José, 2026-12-04: "en el widget es
-// un misterio mientras hablo si se está grabando o no"): it opens this box and
-// the live transcription fills it as you talk, after whatever draft was
-// already there. On stop, the final transcription (one pass over the whole
-// recording, better than the live preview) replaces the preview and the box
-// is editable again: correct it, Enter sends — nothing goes out by itself.
-// Enter while still recording stops the mic (the text then lands for review).
-
-function beginDictationDraft(destination) {
-  setKeyboardDestination(destination);
-  openKeyboard();
-  setKeyboardDestination(destination);   // opening the drawer resets the aim
-  dictationDraft = { prefix: keyboardInputEl.value.replace(/\s+$/, ''), destination };
-  keyboardInputEl.readOnly = true;
-  keyboardInputEl.title = '';
-  keyboardInputEl.classList.add('dictating');
-  keyboardInputEl.placeholder = 'Listening… speak — click 🎤 or Enter to stop';
-}
-
-function draftJoin(prefix, text) {
-  return [prefix, String(text || '').trim()].filter(Boolean).join(' ');
-}
-
-function showDraftText(text) {
-  if (!dictationDraft) return;
-  if (!keyboardOpen) openKeyboard();
-  keyboardInputEl.value = draftJoin(dictationDraft.prefix, text);
-  keyboardInputEl.scrollTop = keyboardInputEl.scrollHeight;
-  fitKeyboardInput();
-}
-
-/** The recording ended: final text (or nothing) into the box, editable, caret at the end. */
-function endDictationDraft(draft, text, error) {
-  if (!draft) return;
-  if (dictationDraft === draft) dictationDraft = null;
-  keyboardInputEl.readOnly = false;
-  keyboardInputEl.classList.remove('dictating');
-  setKeyboardDestination(draft.destination);
-  openKeyboard();
-  setKeyboardDestination(draft.destination);
-  keyboardInputEl.value = text ? draftJoin(draft.prefix, text) : draft.prefix;
-  keyboardInputEl.title = error ? `${error} — nothing was sent` : '';
-  if (error) keyboardInputEl.placeholder = `${error} — nothing was sent`;
-  keyboardInputEl.selectionStart = keyboardInputEl.selectionEnd = keyboardInputEl.value.length;
-  fitKeyboardInput();
-}
-
 async function sendKeyboardText() {
   const text = keyboardInputEl.value.trim();
-  if (!text || keyboardSending || dictationDraft) return;
+  if (!text || keyboardSending) return;
   keyboardSending = true;
   keyboardEl.classList.add('busy');
   try {
-    const sendResult = await sendDictation(keyboardDestination, text, keyboardAudio);
+    const sendResult = await sendDictation(keyboardDestination, text);
     if (sendResult && sendResult.ok) {
-      keyboardAudio = null;
       window.las.log('info', 'keyboard', `sent ${text.length} chars`);
       if (sendResult.fallback_from) {
         window.las.log('warn', 'keyboard', `target ${sendResult.fallback_from} is not connected — the text went to the last-used session`);
@@ -2313,10 +1991,6 @@ keyboardInputEl.addEventListener('keydown', (e) => {
   if (e.isComposing) return;
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
-    if (dictationDraft) {
-      if (micState === 'listening') stopRecordingAndTranscribe();
-      return;   // still transcribing: the final text lands, then Enter sends
-    }
     sendKeyboardText();
   } else if (e.key === 'Escape') {
     e.preventDefault();
@@ -2612,7 +2286,7 @@ const societyHandlers = {
 
 /** The item's mic: start a dictation for it, or stop (and send) the one in flight. */
 function societyMic(item) {
-  if (micState === 'listening') return stopRecordingAndTranscribe();
+  if (micState === 'listening') return stopRecordingAndSend();
   if (micState !== 'idle') return;
   const destination = item.kind === 'friend'
     ? { to: item.agent, label: item.agent }

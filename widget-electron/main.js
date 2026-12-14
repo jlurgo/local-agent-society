@@ -19,8 +19,8 @@
  * of the two-action "Open" button — see the agent:open section below). (Mosaic/tiling layout for multiple occlusion-expanded
  * widgets sharing a display WAS ported — see mosaicTiles + the tile reconciler
  * below.)
- * (Mic/STT dictation IS implemented — via local offline Whisper, not the
- * Web Speech API; see the "audio transcription" section below for why.)
+ * (The mic records and sends AUDIO MESSAGES — LAS never transcribes; see the
+ * "audio messages" section below.)
  *
  * IMPORTANT re: AppleScript/Apple Events — a past incident in this project
  * revoked Apple Events TCC permissions on every rebuild of the retired Swift
@@ -662,10 +662,9 @@ const DEFAULT_PREFS = {
   // What this agent says out loud also pops up as a speech bubble at the
   // screen edge when its widget is on another Space (see bubbles.js).
   speechBubbles: true,
-  // Mic dictation language hint for Whisper — independent of the agent's
-  // TTS voice locale (an agent can speak English while being dictated to in
-  // Spanish). Defaults to Spanish per explicit request; 'auto' lets Whisper
-  // auto-detect instead of forcing a language.
+  // The language the human speaks into the mic — independent of the agent's
+  // TTS voice locale. Only a hint in the audio message's data (`lang`), so
+  // the agent decoding it saves a guess; 'auto' sends no hint.
   micLanguage: 'es',
   // "Open" button actions, in menu order — the FIRST one is what a plain
   // click runs; press-and-hold shows the menu that reorders them.
@@ -1585,21 +1584,13 @@ function nameForWindow(win) {
 }
 
 // ── dictation audio kept on disk (cli/audio_store.py) ─────────────────────
-// The renderer streams a raw copy of each dictation here; it becomes a 24-bit
-// WAV at the mic's own rate under ~/.las/audio/<agent>/<date>/. The policy
+// The renderer streams each recording here, raw; it becomes a 24-bit WAV at
+// the mic's own rate under ~/.las/audio/<agent>/<date>/ — the audio message
+// itself, never transcribed (see "audio messages" below). The policy
 // (keep the newest N untouched, compress older ones, warn past a budget) runs
 // in the backend after each save: POST /audio/maintain.
 const AUDIO_DIR = process.env.LAS_AUDIO_DIR || path.join(os.homedir(), '.las', 'audio');
 const audioTakes = new Map();   // id -> { fd, tmp, final, rate, channels, frames, agent }
-
-function audioWanted() {
-  try {
-    const s = JSON.parse(fs.readFileSync(path.join(AUDIO_DIR, 'settings.json'), 'utf8'));
-    return s.quality !== 'voice';
-  } catch {
-    return true;   // no settings yet: the default is max
-  }
-}
 
 function wavHeader(rate, channels, dataBytes) {
   const h = Buffer.alloc(44);
@@ -1619,8 +1610,6 @@ function floatTo24(buffer) {
   }
   return out;
 }
-
-ipcMain.handle('audio:wanted', () => audioWanted());
 
 ipcMain.handle('audio:begin', (_event, agent, rate, channels) => {
   const now = new Date();
@@ -1869,7 +1858,7 @@ function onBubbleAction(kind, name, payload) {
     // (only this message: the agent is not muted, the next one plays).
     if (win && !win.isDestroyed()) win.webContents.send('speech:stop');
   } else if (kind === 'voice' || kind === 'mic-stop' || kind === 'mic-cancel') {
-    // The widget records, transcribes and sends from its own Space, unseen;
+    // The widget records and sends its audio from its own Space, unseen;
     // the bubble shows the phases (mic:status below). No Space switch.
     const command = kind === 'voice' ? 'start' : kind === 'mic-stop' ? 'stop' : 'cancel';
     if (win && !win.isDestroyed()) win.webContents.send('mic:request', command);
@@ -2561,178 +2550,57 @@ ipcMain.handle('agent:get-wake-enabled', async (_event, name) => {
   }
 });
 
-// ── audio transcription (local Whisper via @xenova/transformers) ───────────
+// ── audio messages: LAS passes the sound through, never transcribes it ──────
 //
-// The mic button used to rely on Chromium's built-in SpeechRecognition /
-// webkitSpeechRecognition. That API is a cloud service tied to a Google API
-// key that only official Chrome builds carry — verified live, it fails with
-// error:"network" every time in Electron, even though getUserMedia (mic
-// permission/access) works fine. This is a well-known Electron limitation
-// with no flags/permissions fix; there is no working backend for
-// webkitSpeechRecognition in Electron, full stop.
-//
-// Replacement: local, offline Whisper transcription, run in THIS (main/Node)
-// process via @xenova/transformers (transformers.js) — same pattern as the
-// vortexia import just below (a CJS file dynamic-import()ing an ESM
-// dependency). The renderer keeps owning getUserMedia/MediaRecorder (see
-// widget.js's mic section); it decodes the recorded clip to raw mono 16kHz
-// PCM with the Web Audio API (a browser API, not Node — no sandbox issue)
-// and ships that PCM over IPC. Inference itself never runs in the sandboxed
-// renderer, matching every other Node-side feature in this file.
-//
-// Model: Xenova/whisper-base — multilingual (so it doesn't need a separate
-// English-only variant per the locale system in CLAUDE.md), quantized
-// (~140MB on disk). Started as whisper-tiny, but that was noticeably poor on
-// Spanish dictation in practice (confirmed by the user); base is meaningfully
-// more accurate on non-English speech/accents at a modest speed cost. Not
-// bundled into the app: transformers.js downloads it into WHISPER_CACHE_DIR
-// on first use and reuses it after that. First transcription after a fresh
-// cache pays that download (tens of seconds to a couple minutes depending on
-// connection) plus model load; every call after only pays inference time
-// (a few seconds for a few-second dictation clip on a modern laptop CPU,
-// using the onnxruntime-node native backend that ships alongside
-// @xenova/transformers — see package.json's asarUnpack for
-// why its native binaries must NOT be packed inside asar).
-//
-// Cache directory: deliberately NOT inside the per-agent userData path (see
-// the userData-scoping comment near the top of this file) — that would
-// download and store a separate copy of the model per agent. It sits one
-// level up, under the app's shared appData root, so every agent's widget on
-// this machine shares one cached model.
-
-// whisper-tiny was noticeably poor on Spanish dictation (confirmed by the
-// user) — whisper-base is meaningfully more accurate, especially on
-// non-English speech and accents, while still small enough to run fast on
-// CPU. If accuracy is still not good enough, Xenova/whisper-small is the
-// next step up (bigger download, slower inference, better accuracy).
-const WHISPER_MODEL = 'Xenova/whisper-base';
-const WHISPER_CACHE_DIR = path.join(app.getPath('appData'), 'widget-electron-whisper-cache');
-
-let whisperPipelinePromise = null;
-
-/**
- * Lazily creates (and memoizes) the ASR pipeline. `onProgress` is only ever
- * actually useful the first time (subsequent calls resolve the already-
- * memoized promise without re-invoking the loader), which is fine — that's
- * exactly the "loading model…" case callers care about giving feedback for.
- */
-function getWhisperPipeline(onProgress) {
-  if (!whisperPipelinePromise) {
-    log.info('mic', `whisper: loading model ${WHISPER_MODEL} (first use — cache=${WHISPER_CACHE_DIR})`);
-    whisperPipelinePromise = (async () => {
-      const { pipeline, env } = await import('@xenova/transformers');
-      env.cacheDir = WHISPER_CACHE_DIR;
-      return pipeline('automatic-speech-recognition', WHISPER_MODEL, {
-        quantized: true,
-        progress_callback: onProgress,
-      });
-    })().then(
-      (p) => {
-        log.info('mic', 'whisper: model loaded');
-        return p;
-      },
-      (err) => {
-        log.error('mic', `whisper: model load failed: ${err && err.stack ? err.stack : err}`);
-        whisperPipelinePromise = null; // allow retry on next dictation
-        throw err;
-      }
-    );
-  }
-  return whisperPipelinePromise;
-}
-
-/**
- * @param {BrowserWindow|null} win window to push 'audio:status' progress to
- * @param {Float32Array} pcmFloat32 mono PCM samples at 16kHz (Whisper's
- *   expected input rate — the renderer resamples to this before sending)
- * @param {string|null} languageHint reduced language code (e.g. "en", "es")
- *   from the agent's resolved TTS locale, or null to let Whisper auto-detect
- * @returns {Promise<string>}
- */
-async function transcribeAudio(win, pcmFloat32, languageHint, { live = false } = {}) {
-  const lvl = live ? 'debug' : 'info'; // a live pass every couple of seconds must not flood the log
-  const send = (status) => {
-    if (win && !win.isDestroyed()) win.webContents.send('audio:status', status);
-  };
-  const durationS = (pcmFloat32.length / 16000).toFixed(1);
-  log[lvl]('mic', `transcribe: start samples=${pcmFloat32.length} (~${durationS}s) language=${languageHint || 'auto'}`);
-  const startedAt = Date.now();
-  const modelAlreadyLoaded = whisperPipelinePromise !== null;
-  if (!modelAlreadyLoaded) send({ state: 'loading-model' });
-  const transcriber = await getWhisperPipeline((progress) => {
-    if (progress && progress.status === 'progress') {
-      send({ state: 'loading-model', progress: progress.progress, file: progress.file });
-    }
-  });
-  send({ state: 'transcribing' });
-
-  // Whisper's encoder only sees 30s per forward pass; without chunking, any
-  // dictation longer than that gets silently truncated instead of erroring
-  // (confirmed by the user — dictated bubbles were cutting off). chunk_length_s
-  // + stride_length_s makes transformers.js split long-form audio into
-  // overlapping 30s windows and stitch the results back together.
-  const options = { task: 'transcribe', chunk_length_s: 30, stride_length_s: 5 };
-  if (languageHint) options.language = languageHint;
-  let output;
-  try {
-    output = await transcriber(pcmFloat32, options);
-  } catch (err) {
-    // Not every language hint the locale system produces is guaranteed to
-    // be one Whisper's language-token table accepts; degrade to
-    // auto-detection rather than failing the whole dictation.
-    if (options.language) {
-      log.warn('mic', `transcribe: language hint "${options.language}" failed, retrying with auto-detect: ${err && err.message ? err.message : err}`);
-      delete options.language;
-      output = await transcriber(pcmFloat32, options);
-    } else {
-      log.error('mic', `transcribe: inference failed: ${err && err.stack ? err.stack : err}`);
-      throw err;
-    }
-  }
-  const text = (output && output.text ? output.text : '').trim();
-  log[lvl]('mic', `transcribe: done in ${Date.now() - startedAt}ms, ${text.length} chars`);
-  return text;
-}
+// A mic recording is kept as the human made it (the "dictation audio kept on
+// disk" section above) and delivered as an AUDIO MESSAGE: the backend's
+// POST /agents/{to}/audio writes its sidecar JSON and sends the agent a
+// message pointing at both — no transcript. The agent (Claude, Codex…)
+// decodes the sound itself (docs/adr/0009). This app used to run a local
+// Whisper (@xenova/transformers) here; it is gone, and so is its model cache.
 
 // Lets the sandboxed renderer (no fs access) write into session/widget.log
-// through the same logger the main process uses — needed because the mic
-// click-handling, MediaRecorder, and PCM decode steps all run in the
-// renderer, upstream of anything main.js sees.
+// through the same logger the main process uses — the mic's click handling
+// and recording run in the renderer, upstream of anything main.js sees.
 ipcMain.on('log:write', (_event, level, component, message) => {
   writeLog(String(level || 'INFO'), String(component || 'widget'), String(message || ''));
 });
 
-async function fixDictation(text) {
+/** Deliver a kept recording to `toName` as an audio message (backend routes it like a dictation). */
+async function sendAudioMessage(fromName, toName, audio, opts = {}) {
+  const body = { ...audio, origin: opts.origin || 'widget', recorded_by: fromName };
+  delete body.meta;
+  if (opts.session) body.session = opts.session;
+  if (opts.via) body.via = opts.via;
   try {
-    const res = await fetch(`${REGISTRY_URL}/dictation/fix`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }), signal: AbortSignal.timeout(3000) });
+    const res = await fetch(`${REGISTRY_URL}/agents/${encodeURIComponent(toName)}/audio`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
     const json = await res.json().catch(() => ({}));
-    if (res.ok && typeof json.text === 'string') {
-      if (json.changed) log.info('mic', `vocabulary: "${text}" → "${json.text}"`);
-      return json.text;
+    if (res.ok && json.injected) {
+      log.info('mic', `audio message ${fromName} → ${toName}${opts.session ? `/${opts.session}` : ''}: ${audio.path} targets=${(json.targets || []).join(',') || '-'}`);
+      return { ok: true, mode: json.mode, targets: json.targets || [], fallback_from: json.fallback_from || null };
     }
+    log.error('mic', `audio message to ${toName} failed: HTTP ${res.status} ${json.detail || ''} — the recording stays at ${audio.path}`);
+    return { ok: false, error: json.detail || `HTTP ${res.status}` };
   } catch (err) {
-    log.warn('mic', `vocabulary fix skipped (backend unreachable): ${err && err.message ? err.message : err}`);
+    log.error('mic', `audio message to ${toName} failed: ${err && err.message ? err.message : err} — the recording stays at ${audio.path}`);
+    return { ok: false, error: String(err && err.message ? err.message : err) };
   }
-  return text;
 }
 
-ipcMain.handle('audio:transcribe', async (event, pcmBuffer, languageHint, opts) => {
+ipcMain.handle('audio:send', async (event, toName, audio, opts) => {
   const win = BrowserWindow.fromWebContents(event.sender);
-  try {
-    const pcm = new Float32Array(pcmBuffer);
-    const live = Boolean(opts && opts.live);
-    let text = await transcribeAudio(win, pcm, languageHint || null, { live });
-    // The final text goes through the dictation vocabulary (backend
-    // POST /dictation/fix: agent names, dev terms, ~/.las/vocabulary.txt —
-    // "JIT" → "git", "guabi" → "Wavi"). The live preview skips it (it ticks
-    // every 1.5 s); an unreachable backend leaves the text as heard.
-    if (!live && text) text = await fixDictation(text);
-    return { ok: true, text };
-  } catch (err) {
-    log.error('mic', `audio:transcribe IPC failed: ${err && err.stack ? err.stack : err}`);
-    return { ok: false, error: String(err) };
-  }
+  const fromName = win ? nameForWindow(win) : null;
+  if (!fromName || !audio || typeof audio.path !== 'string') return { ok: false, error: 'no recording to send' };
+  return sendAudioMessage(fromName, toName || fromName, audio, { session: opts && typeof opts.session === 'string' ? opts.session : null });
 });
+
+/** The old local-Whisper model cache (~140 MB) has no use any more: removed once, quietly. */
+function removeWhisperCache() {
+  const dir = path.join(app.getPath('appData'), 'widget-electron-whisper-cache');
+  fs.rm(dir, { recursive: true, force: true }, (err) => {
+    if (err) log.warn('mic', `could not remove the old Whisper cache ${dir}: ${err.message}`);
+  });
+}
 
 // ── local text-to-speech (Kokoro-82M, via the backend's /tts/synthesize) ────
 //
@@ -3002,10 +2870,10 @@ async function fetchAgentsWhenRegistryUp({ delayMs = 3000 } = {}) {
 // vortexia's gateway decrypts each clip into its device inbox and notifies
 // the SYSTEM mailbox `las-device-audio` (vortexia docs/adr/0001): a mailbox
 // nobody but this process holds — not an agent, no LLM reads it — so the
-// broker queues clips even while this app is down. Each clip is decoded in
-// a hidden window, transcribed with the same Whisper as the widget mic and
-// delivered to its target {agent, session?} as a mic dictation. The file is
-// the source of truth (lib/deviceAudio.js): it is deleted only after
+// broker queues clips even while this app is down. Each clip is kept in
+// ~/.las/audio as it came and delivered to its target {agent, session?} as
+// an audio message — never transcribed here (docs/adr/0009). The inbox file
+// is the source of truth (lib/deviceAudio.js): it is deleted only after
 // delivery, and the inbox is scanned at startup.
 
 const deviceAudio = require('./lib/deviceAudio');
@@ -3060,46 +2928,8 @@ function scanDeviceInbox(root, { quiet = false } = {}) {
   const fresh = left.filter((clip) => deviceAudioQueue.enqueue(clip, { quiet: true }));
   if (fresh.length) log.info('device-audio', `${fresh.length} clip(s) found in ${root}${quiet ? ' with no notice' : ''} — processing`);
 }
-const DECODE_TIMEOUT_MS = 120000;
-let decoderWindow = null;
-let decoderSeq = 0;
-const decoderWaiting = new Map();
 let deviceAudioClient = null;
 let deviceAudioQueue = null;
-
-ipcMain.on('decoder:reply', (_event, id, pcm, error) => {
-  const waiting = decoderWaiting.get(id);
-  if (!waiting) return;
-  decoderWaiting.delete(id);
-  clearTimeout(waiting.timer);
-  if (error || !pcm) waiting.reject(new Error(`decode failed: ${error || 'no audio'}`));
-  else waiting.resolve(new Float32Array(pcm));
-});
-
-function getDecoderWindow() {
-  if (decoderWindow && !decoderWindow.isDestroyed()) return Promise.resolve(decoderWindow);
-  decoderWindow = new BrowserWindow({
-    show: false,
-    webPreferences: { preload: path.join(__dirname, 'decoder-preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
-  });
-  decoderWindow.on('closed', () => { decoderWindow = null; });
-  const win = decoderWindow;
-  return win.loadFile(path.join(__dirname, 'renderer', 'decoder.html')).then(() => win);
-}
-
-async function decodeCompressedAudio(bytes) {
-  const win = await getDecoderWindow();
-  const id = ++decoderSeq;
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      decoderWaiting.delete(id);
-      reject(new Error('decode timed out'));
-    }, DECODE_TIMEOUT_MS);
-    decoderWaiting.set(id, { resolve, reject, timer });
-    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    win.webContents.send('decoder:request', id, ab);
-  });
-}
 
 const LOCAL_PAGE_ENV = 'local-page';   // cli/audio_store.py PAGE_ENV
 
@@ -3119,12 +2949,14 @@ function keepDeviceClips(agent, clips) {
       return dst;
     });
     const ms = clips.reduce((s, c) => s + (c.durationMs || 0), 0);
-    return { path: kept[0], format: path.extname(kept[0]).slice(1), ...(ms ? { duration_ms: ms } : {}) };
+    return { path: kept[0], ...(kept.length > 1 ? { parts: kept } : {}), format: path.extname(kept[0]).slice(1), ...(ms ? { duration_ms: ms } : {}) };
   } catch (err) {
     log.warn('device-audio', `phone recording not kept: ${err && err.message ? err.message : err}`);
     return null;
   }
 }
+
+const keptDeviceTakes = new Map();   // sha256s of a take → its copy in ~/.las/audio
 
 function deviceAudioDeps() {
   return {
@@ -3134,26 +2966,20 @@ function deviceAudioDeps() {
       if (!res.ok) throw new Error(`backend answered HTTP ${res.status}`);   // unknown ≠ absent: retry later
       return Object.prototype.hasOwnProperty.call(await res.json(), name);
     },
-    decode: (bytes) => decodeCompressedAudio(bytes),
-    transcribe: async (pcm, agent) => {
-      const language = getPrefs(agent).micLanguage;
-      const text = await transcribeAudio(null, pcm, language && language !== 'auto' ? language : null);
-      return text ? fixDictation(text) : text;
-    },
-    // A mic dictation of the target agent, exactly as its widget's mic
-    // sends one (from = to = the agent, source human): the backend picks
-    // the session unless the phone named one.
-    deliver: async (clip, text, clips = [clip]) => {
-      // via: the agent's spoken answer goes back to this phone, not the Mac.
-      // A page on this Mac (`local-page`) is not a phone: its answer plays here.
-      const local = clip.from === LOCAL_PAGE_ENV;
-      const body = { message: text, to: clip.target.agent, source: 'human', from_agent: clip.target.agent, ...(local ? {} : { via: `device:${clip.from}` }) };
-      if (clip.target.session) body.session = clip.target.session;
-      const audio = clip.kept || keepDeviceClips(clip.target.agent, clips);
-      if (audio) body.audio = audio;
-      const res = await fetch(`${REGISTRY_URL}/agents/send`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
-      const json = await res.json().catch(() => ({}));
-      return res.ok && json.injected ? { ok: true } : { ok: false, error: json.detail || `HTTP ${res.status}` };
+    // An audio message of the target agent, like its widget's mic sends one:
+    // the clips kept in ~/.las/audio (as they came, no re-encoding), the
+    // backend writes the sidecar and picks the session unless the phone named one.
+    deliver: async (clip, clips = [clip]) => {
+      const local = clip.from === LOCAL_PAGE_ENV;   // a page on this Mac (older queued clips): not a phone
+      // Kept once per take: a retry after a failed delivery reuses the copy.
+      const key = clips.map((c) => c.sha256).join(',');
+      const audio = clip.kept || keptDeviceTakes.get(key) || keepDeviceClips(clip.target.agent, clips);
+      if (audio && !clip.kept) keptDeviceTakes.set(key, audio);
+      if (!audio) return { ok: false, error: 'could not keep the recording' };
+      const opts = { origin: local ? 'page' : 'phone', session: clip.target.session || null,
+        // via: the agent's spoken answer goes back to this phone, not the Mac.
+        ...(local ? {} : { via: `device:${clip.from}` }) };
+      return sendAudioMessage(clip.target.agent, clip.target.agent, audio, opts);
     },
     reply: async (to, payload) => {
       if (!deviceAudioClient || to === LOCAL_PAGE_ENV) return;   // a local page reads its answer from the agent, not a reply
@@ -3313,6 +3139,7 @@ app.whenReady().then(async () => {
   if (process.platform === 'darwin') {
     app.dock?.hide();
   }
+  removeWhisperCache();
   startDeviceAudio();
   // No window records at launch: closes any "[mic] recording started" a
   // crash or restart left open, which restart-widget.sh would otherwise

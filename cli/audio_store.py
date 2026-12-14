@@ -1,17 +1,21 @@
-"""Dictation audio kept on disk: every mic recording, at the quality the human chose.
+"""Audio messages: every mic recording, kept on disk and passed through as sound.
 
-The widget records a raw copy of each dictation (no echo cancellation, no
-noise suppression, no automatic gain: what the mic heard) and writes it here
-as a WAV at the mic's own sample rate, 24-bit. The message that carries the
-transcription also carries the path, so an agent — or, later, the helpers that
-make music with the human's voice — can go back to the sound itself.
+LAS never turns audio into text (docs/adr/0009). A recording — from the
+widget's mic, an agent page, the LAS home, a paired phone — is kept here as
+the human made it, with a small JSON beside it, and the recipient agent is
+sent a message that points at it: "an audio message for you, decode it". The
+agent (Claude, Codex, …) does the listening; LAS is a tool for AI, not one.
 
-    ~/.las/audio/<agent>/<YYYY-MM-DD>/<HHMMSS>-<id>.wav     newest: untouched
-    ~/.las/audio/<agent>/<YYYY-MM-DD>/<HHMMSS>-<id>.m4a     older: compressed
+    ~/.las/audio/<agent>/<YYYY-MM-DD>/<HHMMSS>-<id>.wav     the recording
+    ~/.las/audio/<agent>/<YYYY-MM-DD>/<HHMMSS>-<id>.json    its data (sidecar)
 
-Policy (~/.las/audio/settings.json, `las audio set`):
-  quality      max      WAV, native rate, 24-bit (the default)
-               voice    no raw copy is kept at all (transcription only)
+The format is plain and standard, chosen for editing later, not for a
+recogniser: WAV, the mic's own sample rate, 24-bit, mono or stereo as
+captured, no echo cancellation, noise suppression or automatic gain. A phone
+sends AAC (.m4a), kept as it came. There is no quality setting: one good
+default for every agent.
+
+Policy (~/.las/audio/settings.json, `las audio set`), only about disk space:
   keep_raw     10       the newest N recordings stay exactly as recorded
   older        lossless older ones become Apple Lossless (.m4a, about half the
                         size, bit-identical sound) — `compact` = AAC 256 kbps,
@@ -33,8 +37,8 @@ import time
 from pathlib import Path
 
 AUDIO_DIR = Path(os.getenv("LAS_AUDIO_DIR", str(Path.home() / ".las" / "audio")))
-DEFAULTS = {"quality": "max", "keep_raw": 10, "older": "lossless", "budget_gb": 20.0}
-CHOICES = {"quality": ("max", "voice"), "older": ("lossless", "compact", "keep")}
+DEFAULTS = {"keep_raw": 10, "older": "lossless", "budget_gb": 20.0}
+CHOICES = {"older": ("lossless", "compact", "keep")}
 WARN_EVERY_S = 24 * 3600
 _SAFE = re.compile(r"[^A-Za-z0-9._ -]+")
 
@@ -138,6 +142,7 @@ def compress(wav: Path, older: str) -> Path | None:
     tmp.replace(out)
     os.utime(out, (st.st_atime, st.st_mtime))
     wav.unlink()
+    _repoint_sidecar(wav, out)
     return out
 
 
@@ -174,20 +179,13 @@ def maintain(root: Path | None = None, now: float | None = None) -> dict:
     return {**use, "settings": s, "compressed": compressed, "budget_bytes": budget, "warning": warning}
 
 
-# ── Recordings that arrive as a file (the agent's page) ──────────────────────
+# ── Recordings that arrive as a file (a page, the LAS home) ──────────────────
 EXT = {"audio/wav": ".wav", "audio/x-wav": ".wav", "audio/wave": ".wav", "audio/webm": ".webm",
        "audio/ogg": ".ogg", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/flac": ".flac"}
-PAGE_ENV = "local-page"   # the inbox folder (and `from`) of clips recorded by a page on this machine
-
-
-def device_inbox() -> Path:
-    """Where the widget's device-audio consumer picks clips up (widget-electron/lib/deviceAudio.js)."""
-    first = (os.getenv("VORTEXIA_DEVICE_INBOX") or "").split(os.pathsep)[0]
-    return Path(first) if first else Path(__file__).resolve().parents[2] / "vortexia" / "data" / "device-inbox"
 
 
 def wav_info(data: bytes) -> dict:
-    """{rate, channels, duration_ms} from a PCM WAV header, {} if it isn't one."""
+    """{rate, channels, bits, duration_ms} from a PCM WAV header, {} if it isn't one."""
     import struct
     if len(data) < 44 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
         return {}
@@ -195,25 +193,18 @@ def wav_info(data: bytes) -> dict:
     while pos + 8 <= len(data):
         cid, size = data[pos:pos + 4], struct.unpack("<I", data[pos + 4:pos + 8])[0]
         if cid == b"fmt " and size >= 16:
-            _fmt, ch, rate, byte_rate = struct.unpack("<HHII", data[pos + 8:pos + 20])
-            info.update(channels=ch, rate=rate, byte_rate=byte_rate)
+            _fmt, ch, rate, byte_rate, _align, bits = struct.unpack("<HHIIHH", data[pos + 8:pos + 24])
+            info.update(channels=ch, rate=rate, byte_rate=byte_rate, bits=bits)
         if cid == b"data" and info.get("byte_rate"):
             n = min(size, len(data) - pos - 8)
-            return {"rate": info["rate"], "channels": info["channels"], "duration_ms": int(n * 1000 / info["byte_rate"])}
+            return {"rate": info["rate"], "channels": info["channels"], "bits": info["bits"],
+                    "duration_ms": int(n * 1000 / info["byte_rate"])}
         pos += 8 + size + (size & 1)
     return {}
 
 
-def save_upload(agent: str, data: bytes, mime: str, session: str | None = None,
-                root: Path | None = None, inbox: Path | None = None, now: float | None = None) -> dict:
-    """Keep a recording sent as a file, then queue it for transcription to `agent`.
-
-    The kept copy is hard-linked into the device inbox (a copy if links can't
-    be made), so the consumer deleting its clip after delivery leaves the
-    recording here. The sidecar is written last, atomically: the consumer
-    scans for it.
-    """
-    import hashlib
+def save_upload(agent: str, data: bytes, mime: str, root: Path | None = None, now: float | None = None) -> dict:
+    """Keep a recording sent as a file under `agent`'s folder; → its {path, format, rate, …}."""
     import secrets
     t = now if now is not None else time.time()
     ext = EXT.get(mime, ".audio")
@@ -223,21 +214,96 @@ def save_upload(agent: str, data: bytes, mime: str, session: str | None = None,
     kept = folder / f"{time.strftime('%H%M%S', stamp)}-{secrets.token_hex(4)}{ext}"
     kept.write_bytes(data)
     info = wav_info(data) if ext == ".wav" else {}
-    audio = {"path": str(kept), "format": "wav" if ext == ".wav" else ext.lstrip("."), **info}
-    sha = hashlib.sha256(data).hexdigest()
-    box = (inbox or device_inbox()) / PAGE_ENV
-    box.mkdir(parents=True, exist_ok=True)
-    clip = box / f"{sha}{ext}"
-    if not clip.exists():
-        try:
-            os.link(kept, clip)
-        except OSError:
-            shutil.copyfile(kept, clip)
-    notice = {"type": "device-audio", "from": PAGE_ENV, "label": "page", "path": str(clip), "sha256": sha, "mime": mime,
-              "target": {"agent": agent, **({"session": session} if session else {})},
-              "capturedAt": int(t * 1000), "kept": audio,
-              **({"durationMs": info["duration_ms"]} if info.get("duration_ms") else {})}
-    tmp = box / f".{sha}.json.tmp"
-    tmp.write_text(json.dumps(notice), encoding="utf-8")
-    tmp.replace(box / f"{sha}.json")
-    return {"audio": audio, "queued": str(clip)}
+    fmt = f"wav-pcm{info['bits']}" if info.get("bits") else ("wav" if ext == ".wav" else ext.lstrip("."))
+    return {"path": str(kept), "format": fmt, **{k: v for k, v in info.items() if k != "bits"}}
+
+
+# ── The sidecar and the message ──────────────────────────────────────────────
+ORIGINS = ("widget", "page", "home", "phone", "other")
+
+
+def sidecar_of(path: str | Path) -> Path:
+    return Path(path).with_suffix(".json")
+
+
+def inside(path: str | Path, root: Path | None = None) -> bool:
+    """Is `path` a recording under the audio folder (so a message may point at it)?"""
+    try:
+        real = Path(path).resolve(strict=True)
+        return real.is_file() and real.is_relative_to((root or AUDIO_DIR).resolve())
+    except (OSError, ValueError):
+        return False
+
+
+def write_sidecar(audio: dict, *, to: str, origin: str, recorded_by: str | None = None,
+                  session: str | None = None, via: str | None = None, parts: list[str] | None = None,
+                  now: float | None = None) -> Path:
+    """The recording's data, beside it: who it is for, where it came from, how it sounds.
+
+    Plain JSON (`"type": "las-audio"`), so any tool — an agent decoding it, an
+    audio editor's script later — reads it without LAS.
+    """
+    t = now if now is not None else time.time()
+    data = {
+        "type": "las-audio", "version": 1,
+        "path": audio["path"],
+        **({"parts": parts} if parts and len(parts) > 1 else {}),
+        "to": to,
+        "from": "human",
+        "origin": origin if origin in ORIGINS else "other",
+        **({"recorded_by": recorded_by} if recorded_by and recorded_by != to else {}),
+        **({"session": session} if session else {}),
+        **({"via": via} if via else {}),
+        "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(t)),
+        **{k: audio[k] for k in ("format", "rate", "channels", "duration_ms", "lang") if audio.get(k) is not None},
+    }
+    out = sidecar_of(audio["path"])
+    tmp = out.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(out)
+    return out
+
+
+def _repoint_sidecar(old: Path, new: Path) -> None:
+    """A recording compressed to .m4a: its sidecar (same stem) now names the new file."""
+    side = sidecar_of(old)
+    try:
+        data = json.loads(side.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if data.get("path") == str(old):
+        data["path"] = str(new)
+        data["format"] = "m4a"
+        side.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+_LANG_NAME = {"es": ("español", "Spanish"), "en": ("inglés", "English"), "pt": ("portugués", "Portuguese"),
+              "fr": ("francés", "French"), "it": ("italiano", "Italian"), "de": ("alemán", "German")}
+_ORIGIN_NAME = {"widget": ("el widget", "the widget"), "page": ("tu página", "your page"),
+                "home": ("la página de LAS", "the LAS page"), "phone": ("el teléfono", "the phone"),
+                "other": ("un micrófono", "a mic")}
+
+
+def message_text(audio: dict, sidecar: Path | str, *, origin: str, spanish: bool, parts: list[str] | None = None) -> str:
+    """The words the agent receives with an audio message: what it is, where, and to decode it.
+
+    No transcript — there is none. One line, in the recipient's language.
+    """
+    i = 0 if spanish else 1
+    bits = []
+    if audio.get("duration_ms"):
+        bits.append(f"{audio['duration_ms'] / 1000:.0f} s")
+    lang = (audio.get("lang") or "").split("-")[0].lower()
+    if lang:
+        name = _LANG_NAME.get(lang, (lang, lang))[i]
+        bits.append(f"en {name}" if spanish else f"in {name}")
+    bits.append(("desde " if spanish else "from ") + _ORIGIN_NAME.get(origin, _ORIGIN_NAME["other"])[i])
+    files = parts if parts and len(parts) > 1 else [audio["path"]]
+    where = ", ".join(files)
+    if spanish:
+        head = f"🎙 Mensaje de audio para vos ({', '.join(bits)}). Decodificalo y actuá según lo que dice"
+        many = f" — está en {len(files)} partes, en orden" if len(files) > 1 else ""
+        return f"{head}{many}: {where} — sus datos: {sidecar}"
+    head = f"🎙 Audio message for you ({', '.join(bits)}). Decode it and act on what it says"
+    many = f" — it comes in {len(files)} parts, in order" if len(files) > 1 else ""
+    return f"{head}{many}: {where} — its data: {sidecar}"

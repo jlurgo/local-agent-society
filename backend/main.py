@@ -503,13 +503,15 @@ class InjectRequest(BaseModel):
 
 
 class AudioRef(BaseModel):
-    """The recording a dictation was transcribed from (cli/audio_store.py): kept on disk, quality as recorded."""
+    """An audio message's recording (cli/audio_store.py): kept on disk as recorded, never transcribed by LAS."""
     path:        str = Field(max_length=1024)
     duration_ms: Optional[int] = None
     rate:        Optional[int] = None
     channels:    Optional[int] = None
     lang:        Optional[str] = Field(default=None, max_length=16)
     format:      Optional[str] = Field(default=None, max_length=32)
+    meta:        Optional[str] = Field(default=None, max_length=1024)   # the sidecar JSON beside it
+    parts:       Optional[list[str]] = None                             # a phone's long take, in order
 
 
 class SendRequest(BaseModel):
@@ -530,7 +532,7 @@ class SendRequest(BaseModel):
     all_sessions: bool          = False
     # Which medium a human input came through: unset = this Mac (the widget
     # mic, a terminal); "device:<envName>" = a paired phone (its dictation,
-    # transcribed by the widget). The agent's spoken answers follow it —
+    # an audio message). The agent's spoken answers follow it —
     # "answer through the medium you were spoken to" (see _reply_routes).
     via:          Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9._:@-]{1,96}$")
     # Envelope kind: "message" (prose) or "command" (something a shell runs —
@@ -2177,7 +2179,6 @@ def enqueue_speak(req: SpeakRequest):
 # ── Dictation audio (cli/audio_store.py) ─────────────────────────────────────
 
 class AudioSettingsPatch(BaseModel):
-    quality:   Optional[str] = None
     keep_raw:  Optional[int] = None
     older:     Optional[str] = None
     budget_gb: Optional[float] = None
@@ -2341,12 +2342,71 @@ def _page_response(name: str, rel: str):
     return HTMLResponse(_UI_LANG_META.sub(lambda m: m[1] + html.escape(locale) + m[2], text, count=1), headers=headers)
 
 
+class AudioMessage(BaseModel):
+    """A recording already kept in ~/.las/audio (the widget wrote it), to deliver as an audio message."""
+    path:        str = Field(max_length=1024)
+    parts:       Optional[list[str]] = None
+    duration_ms: Optional[int] = None
+    rate:        Optional[int] = None
+    channels:    Optional[int] = None
+    lang:        Optional[str] = Field(default=None, max_length=16)
+    format:      Optional[str] = Field(default=None, max_length=32)
+    origin:      str = Field(default="widget", max_length=16)   # widget | page | home | phone
+    recorded_by: Optional[str] = Field(default=None, max_length=120)
+    session:     Optional[str] = Field(default=None, max_length=120)
+    via:         Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9._:@-]{1,96}$")
+
+
+def _deliver_audio(to: str, audio: dict, *, origin: str, recorded_by: str | None = None,
+                   session: str | None = None, via: str | None = None, parts: list[str] | None = None) -> dict:
+    """The one way a human's voice reaches an agent (docs/adr/0009): its recording
+    gets a sidecar JSON and `to` gets a message pointing at both — no transcript,
+    the agent decodes the sound itself. Like a mic dictation (from = to, source
+    human), so routing, the widget's bubble and the phone's answer route all work
+    as before; kind "audio" says what it is (a shell prints it, never runs it)."""
+    registry = load_json(REGISTRY_FILE, {})
+    if to not in registry:
+        raise HTTPException(404, f"no agent named {to}")
+    side = audio_store.write_sidecar(audio, to=to, origin=origin, recorded_by=recorded_by,
+                                     session=session, via=via, parts=parts)
+    spanish = str(_agent_config(to, registry).get("locale") or "").lower().startswith("es")
+    text = audio_store.message_text(audio, side, origin=origin, spanish=spanish, parts=parts)
+    ref = {k: audio[k] for k in ("path", "duration_ms", "rate", "channels", "lang", "format") if audio.get(k) is not None}
+    ref["meta"] = str(side)
+    if parts and len(parts) > 1:
+        ref["parts"] = parts
+    result = _route_send(to=to, scope=None, message=text, source="human", sender=to, session=session,
+                         kind="audio", via=via, audio=ref)
+    logger.info(f"[audio] {origin} → {to}{'/' + session if session else ''}: {audio['path']} "
+                f"({(audio.get('duration_ms') or 0) / 1000:.1f}s) delivered={result.get('injected')}")
+    _maintain_audio_later(to)
+    return {**result, "audio": ref, "text": text}
+
+
+def _maintain_audio_later(agent: str) -> None:
+    audio_maintain(AudioSaved(agent=agent))   # runs on its own thread
+
+
+@app.post("/agents/{name}/audio")
+def agent_audio(name: str, body: AudioMessage, request: Request):
+    """Deliver a recording the widget (or the phone's consumer) already kept in
+    ~/.las/audio to `name`, as an audio message."""
+    origin = request.headers.get("origin")
+    if origin and not re.fullmatch(LOCAL_ORIGIN, origin):
+        raise HTTPException(403, "only this machine can send audio")
+    files = body.parts or [body.path]
+    if not all(audio_store.inside(f) for f in files):
+        raise HTTPException(422, "the recording must be a file under the audio folder (las audio)")
+    audio = body.model_dump(include={"path", "duration_ms", "rate", "channels", "lang", "format"}, exclude_none=True)
+    return _deliver_audio(name, audio, origin=body.origin, recorded_by=body.recorded_by,
+                          session=body.session, via=body.via, parts=body.parts)
+
+
 @app.post("/agents/{name}/voice")
 async def agent_voice(name: str, request: Request):
-    """A dictation recorded by the agent's page (audio/wav, raw, any rate): kept
-    in ~/.las/audio like the widget's own recordings, then handed to the widget's
-    transcriber through the same inbox the phone's clips use; the words reach
-    this agent as a mic dictation, with the recording's path."""
+    """A recording made by a page (the agent's page, the LAS home): any audio/*,
+    raw, any rate. Kept in ~/.las/audio and delivered to `name` as an audio
+    message — `?origin=page|home`, `?lang=es`, `?session=<sid>`."""
     _agent_folder(name)
     origin = request.headers.get("origin")
     if origin and not re.fullmatch(LOCAL_ORIGIN, origin):
@@ -2359,12 +2419,18 @@ async def agent_voice(name: str, request: Request):
         raise HTTPException(422, "empty recording")
     if len(body) > VOICE_MAX_BYTES:
         raise HTTPException(413, "recording too large")
-    session = request.query_params.get("session") or None
+    q = request.query_params
+    lang = (q.get("lang") or "").strip()[:16] or None
     try:
-        saved = audio_store.save_upload(name, body, mime, session=session)
+        audio = audio_store.save_upload(name, body, mime)
     except OSError as exc:
         raise HTTPException(500, f"could not keep the recording: {exc}")
-    return {"ok": True, "audio": saved["audio"], "queued": saved["queued"]}
+    if lang:
+        audio["lang"] = lang
+    via_origin = q.get("origin") if q.get("origin") in ("page", "home") else "page"
+    result = _deliver_audio(name, audio, origin=via_origin, session=q.get("session") or None)
+    return {"ok": bool(result.get("injected")), "audio": result["audio"], "delivered": result.get("injected"),
+            "targets": result.get("targets", [])}
 
 
 class ShareRequest(BaseModel):
@@ -3289,28 +3355,6 @@ def inject_message(name: str, body: InjectRequest):
     # backward compatibility with existing callers — only _route_send's
     # internal field was renamed to "relayed".
     return {"ok": True, "injected": result["injected"], "queued": False, "via": "vortexia", "federated": result["relayed"]}
-
-
-# ── dictation vocabulary (cli/vocabulary.py) ─────────────────────────────────
-
-def _fix_dictation(text: str) -> str:
-    """Words Whisper misheard — agent names ("guabi" → "Wavi"), software terms
-    ("JIT" → "git"), the user's ~/.las/vocabulary.txt — put back right
-    (cli/vocabulary.py)."""
-    from cli.vocabulary import build_fixes, fix_text
-    registry = load_json(REGISTRY_FILE, {})
-    return fix_text(text, build_fixes({name: _agent_config(name, registry) for name in registry}))
-
-
-class DictationFix(BaseModel):
-    text: str = Field(max_length=MESSAGE_MAX_CHARS)
-
-
-@app.post("/dictation/fix")
-def dictation_fix(body: DictationFix):
-    """The widget calls this after every final transcription."""
-    fixed = _fix_dictation(body.text) if body.text.strip() else body.text
-    return {"text": fixed, "changed": fixed != body.text}
 
 
 @app.post("/agents/{name}/vortexia/register")

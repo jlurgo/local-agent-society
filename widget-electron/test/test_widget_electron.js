@@ -289,21 +289,20 @@ test('speaker button toggles the existing mute pref (no new pref key)', () => {
   assert.match(body, /persist\(\s*\{\s*mute:\s*!prefs\.mute\s*\}\s*\)/);
 });
 
-test('mic dictation publishes via vortexia (sendToSelf), not a direct live write into the linked terminal', () => {
+test('the mic sends an audio message through the backend, never a direct write into the linked terminal', () => {
   const src = readSrc('renderer', 'widget.js');
-  const body = extractFunctionBody(src, 'async function stopRecordingAndTranscribe()');
-  assert.match(body, /sendDictation\(destination,\s*result\.text[,)]/);
-  assert.match(extractFunctionBody(src, 'function sendDictation(destination, text, audio = null)'), /if \(!destination\) return window\.las\.sendToSelf\(agentName,\s*text[,)]/,
-    'mic result must be sent via sendToSelf — direct terminal injection (writeToTty) is iTerm2/AppleScript-specific and not portable, explicitly rejected for dictation in favor of vortexia');
-  assert.doesNotMatch(body, /window\.las\.writeToTty/,
-    'mic must NOT use writeToTty — that stays reserved for the Clear button\'s "/clear", a different use case (act on a live session now vs. queue for next session start)');
+  const body = extractFunctionBody(src, 'async function stopRecordingAndSend()');
+  assert.match(body, /sendAudio\(destination, audio\)/);
+  assert.match(extractFunctionBody(src, 'async function sendAudio(destination, audio)'), /window\.las\.sendAudio\(to, audio/);
+  assert.doesNotMatch(body, /window\.las\.writeToTty/);
+  const main = readSrc('main.js');
+  assert.match(main, /async function sendAudioMessage[\s\S]{0,600}\/agents\/\$\{encodeURIComponent\(toName\)\}\/audio`/);
 });
 
-test('mic dictation does not double-log: sendToSelf loops back via the agent\'s own vortexia subscription instead of appending locally', () => {
+test('the mic does not double-log: the audio message loops back via the agent\'s own vortexia subscription', () => {
   const src = readSrc('renderer', 'widget.js');
-  const body = extractFunctionBody(src, 'async function stopRecordingAndTranscribe()');
-  assert.doesNotMatch(body, /appendLogEntry\(/,
-    'must not appendLogEntry directly here — sendToSelf publishes to this agent\'s own inbox topic, which this widget is also subscribed to, so the message loops back through onVortexiaMessage and displays itself; appending it here too would double it');
+  const body = extractFunctionBody(src, 'async function stopRecordingAndSend()');
+  assert.doesNotMatch(body, /appendLogEntry\(/);
 });
 
 // ── mic dictation: local Whisper transcription (replaces the broken ────────
@@ -318,43 +317,50 @@ test('mic dictation no longer USES the broken SpeechRecognition/webkitSpeechReco
     'SpeechRecognition has no working backend in Electron and must not be used');
 });
 
-test('main.js exposes a local Whisper transcription IPC handler (audio:transcribe)', () => {
-  const src = readSrc('main.js');
-  assert.match(src, /ipcMain\.handle\('audio:transcribe'/);
-  assert.match(src, /@xenova\/transformers/, 'expected the local Whisper library to be imported');
-  assert.match(src, /automatic-speech-recognition/, 'expected the ASR pipeline task name');
+test('LAS never transcribes: no Whisper, no transcription IPC, the old model cache is removed', () => {
+  const main = stripComments(readSrc('main.js'));
+  assert.doesNotMatch(main, /audio:transcribe|@xenova\/transformers|automatic-speech-recognition|dictation\/fix/);
+  assert.match(main, /removeWhisperCache\(\);/);
+  const pkg = JSON.parse(readSrc('package.json'));
+  assert.equal(pkg.dependencies['@xenova/transformers'], undefined);
+  assert.doesNotMatch(stripComments(readSrc('renderer', 'widget.js')), /transcribeAudio|blobToMono16kPCM|MediaRecorder/);
 });
 
-test('preload.js bridges transcribeAudio and onAudioStatus for the mic\'s local-Whisper pipeline', () => {
+test('preload.js bridges the recording and the audio message, and no transcription', () => {
   const src = readSrc('preload.js');
-  assert.match(src, /transcribeAudio\s*:/);
-  assert.match(src, /onAudioStatus\s*:/);
+  assert.match(src, /sendAudio: \(toName, audio, opts\) => ipcRenderer\.invoke\('audio:send'/);
+  assert.match(src, /audioBegin\s*:/);
+  assert.doesNotMatch(src, /transcribeAudio|onAudioStatus|audioWanted/);
 });
 
-test('mic recording uses MediaRecorder (still real getUserMedia audio capture, only transcription moved local)', () => {
+test('the recording is raw: no echo cancellation, noise suppression or auto gain, the mic\'s own rate, 24-bit WAV', () => {
   const src = readSrc('renderer', 'widget.js');
-  assert.match(src, /getUserMedia\(/);
-  assert.match(src, /new MediaRecorder\(/);
+  const cap = extractFunctionBody(src, 'async function startCapture()');
+  assert.match(cap, /echoCancellation: false, noiseSuppression: false, autoGainControl: false/);
+  assert.match(cap, /watch\.feed\(d\)/, 'the same samples feed the signal watchdog');
+  assert.match(readSrc('main.js'), /h\.writeUInt16LE\(24, 34\)/);
 });
 
-test('mic sends recorded audio to transcribeAudio and routes text through the same sendToSelf pipeline as before', () => {
+test('stop keeps the recording and sends it; a cancel or an empty take sends nothing', () => {
   const src = readSrc('renderer', 'widget.js');
-  const body = extractFunctionBody(src, 'async function stopRecordingAndTranscribe()');
-  assert.match(body, /window\.las\.transcribeAudio\(/);
-  assert.match(body, /result\.ok\s*&&\s*result\.text/);
+  const body = extractFunctionBody(src, 'async function stopRecordingAndSend()');
+  assert.match(body, /const audio = await take\.stop\(!discard\)/);
+  assert.match(body, /if \(discard\) \{[\s\S]*reportMic\('cancelled'\);\s*return;/);
+  assert.match(body, /if \(!audio\) \{[\s\S]*return;/);
+  assert.match(body, /reportMic\('sent', \{ audio: true/);
 });
 
-test('mic button has a distinct busy/transcribing visual state, separate from the recording (active) state', () => {
+test('mic button has a distinct busy/sending visual state, separate from the recording (active) state', () => {
   const src = readSrc('renderer', 'widget.js');
   const body = extractFunctionBody(src, "function setMicState(next) {");
   assert.match(body, /micEl\.classList\.toggle\('active',\s*next === 'listening'\)/);
-  assert.match(body, /micEl\.classList\.toggle\('busy',\s*next === 'transcribing'\)/);
+  assert.match(body, /micEl\.classList\.toggle\('busy',\s*next === 'sending'\)/);
 });
 
 test('mic recording has a max-duration safety net so a forgotten click-to-stop does not record forever', () => {
   const src = readSrc('renderer', 'widget.js');
   assert.match(src, /MAX_RECORDING_MS/);
-  assert.match(src, /maxDurationTimer = setTimeout\(\(\) => \{[\s\S]*?stopRecordingAndTranscribe\(\);[\s\S]*?\}, MAX_RECORDING_MS\);/);
+  assert.match(src, /maxDurationTimer = setTimeout\(\(\) => \{[\s\S]*?stopRecordingAndSend\(\);[\s\S]*?\}, MAX_RECORDING_MS\);/);
 });
 
 test('mic recording schedules countdown beeps (halfway/10s/5s) before the max-duration cutoff, cleared on manual stop', () => {
@@ -364,7 +370,7 @@ test('mic recording schedules countdown beeps (halfway/10s/5s) before the max-du
   assert.match(src, /MAX_RECORDING_MS - 10000/);
   assert.match(src, /MAX_RECORDING_MS - 5000/);
   assert.doesNotMatch(src, /MAX_RECORDING_MS - 2000/);
-  const stopBody = extractFunctionBody(src, 'async function stopRecordingAndTranscribe() {');
+  const stopBody = extractFunctionBody(src, 'async function stopRecordingAndSend() {');
   assert.match(stopBody, /clearCountdownTimers\(\)/);
 });
 
@@ -1129,13 +1135,9 @@ test('bubbles: the actions go to the agent — focus (Space switch), focus + mic
   assert.match(renderer, /onMicRequest\(\(command\) => \{/);
   assert.match(renderer, /else if \(micState === 'idle'\) \{\s*startRecording\(null, 'speech bubble 🎤'\);/, 'a voice answer never interrupts a recording in flight');
   assert.match(renderer, /command === 'cancel'[\s\S]*discardRecording = true/, 'cancel throws the audio away');
-  assert.match(renderer, /if \(discardRecording\) \{[\s\S]*recordedChunks = \[\];[\s\S]*reportMic\('cancelled'\)/, 'a cancelled dictation transcribes and sends nothing');
-  assert.match(renderer, /reportMic\('sent', \{ text: result\.text \}\)/, 'the bubble learns what was sent');
-  assert.match(renderer, /reportMic\('partial', \{ text:/, 'the words as they come');
-  assert.match(renderer, /transcribeAudio\(pcm\.buffer, languageHint, \{ live: true \}\)/);
-  assert.match(renderer, /if \(liveSt && liveSt\.inFlight\) await liveSt\.inFlight/, 'the final pass waits for a live pass: never two Whisper runs at once');
-  assert.match(readSrc('main.js'), /const live = Boolean\(opts && opts\.live\);\s*let text = await transcribeAudio\(win, pcm, languageHint \|\| null, \{ live \}\)/);
-  assert.match(readSrc('bubbles.js'), /state === 'partial'/, 'a live pass holds the bubble like listening does');
+  assert.match(renderer, /const discard = discardRecording;[\s\S]*take\.stop\(!discard\)[\s\S]*reportMic\('cancelled'\)/, 'a cancelled recording is thrown away and sends nothing');
+  assert.match(renderer, /reportMic\('sent', \{ audio: true/, 'the bubble learns an audio was sent');
+  assert.match(readSrc('bubbles.js'), /state === 'listening' \|\| state === 'sending'/, 'sending holds the bubble like listening does');
   assert.match(preload, /micStatus: \(name, state, detail\) => ipcRenderer\.send\('mic:status'/);
   const bubblesSrc = readSrc('bubbles.js');
   const micStatus = extractFunctionBody(bubblesSrc, 'function micStatus(agentName, state, detail) {');
@@ -1662,11 +1664,9 @@ test('the mic target is not a window pref: DEFAULT_PREFS has no micTarget and th
 
 test('a dictation and the self-test are sent with NO target — the backend applies the agent\'s sessions.target', () => {
   const src = readSrc('renderer', 'widget.js');
-  assert.match(extractFunctionBody(src, 'function sendDictation(destination, text, audio = null)'), /window\.las\.sendToSelf\(agentName,\s*text[,)]/, 'the face mic (no destination) names no session');
+  assert.match(extractFunctionBody(src, 'async function sendDictation(destination, text)'), /window\.las\.sendToSelf\(agentName,\s*text[,)]/, 'typed text with no destination names no session');
   assert.match(src, /window\.las\.sendToSelf\(agentName,\s*MIC_SELFTEST_PING\)/);
-  // Its only option is the recording (cli/audio_store.py) — never a session.
-  assert.match(readSrc('preload.js'), /sendToSelf:\s*\(name,\s*text,\s*opts\)\s*=>\s*ipcRenderer\.invoke\('vortexia:send',\s*name,\s*text,\s*opts \|\| null\)/);
-  assert.match(extractFunctionBody(src, 'function sendDictation(destination, text, audio = null)'), /sendToSelf\(agentName, text, audio \? \{ audio \} : null\)/);
+  assert.match(extractFunctionBody(src, 'async function sendAudio(destination, audio)'), /destination && destination\.session \? \{ session: destination\.session \} : null/, 'the face mic names no session');
 });
 
 test('vortexia:send goes through the backend /agents/send (source human, no session choice of its own) and falls back to a direct agent-inbox publish only when the backend is unreachable', () => {
@@ -1928,12 +1928,8 @@ test('update notice: the gear gets a dot and the panel a row only while an updat
 });
 
 
-test('every final dictation goes through the vocabulary fix (backend /dictation/fix); the live preview does not, and a dead backend keeps the text', () => {
-  const main = stripComments(readSrc('main.js'));
-  assert.match(main, /if \(!live && text\) text = await fixDictation\(text\)/);
-  const body = extractFunctionBody(main, 'async function fixDictation(text) {');
-  assert.match(body, /\/dictation\/fix`/);
-  assert.match(body, /return text;\s*\}$/);
+test('no vocabulary fix: there is no transcript to repair', () => {
+  assert.doesNotMatch(stripComments(readSrc('main.js')), /fixDictation|\/dictation\/fix/);
 });
 
 
@@ -2175,7 +2171,8 @@ test('map: the 🎤 badge sits on the tile the mic talks to; dropping it moves s
   const dest = extractFunctionBody(widget, 'async function defaultDestination()');
   assert.match(dest, /await refreshSessions\(\)/, 're-read, so a drop in the map window counts at once');
   assert.match(dest, /sessionsPolicy\.mic_to/);
-  assert.match(extractFunctionBody(widget, 'async function sendDictation(destination, text, audio = null)'), /await defaultDestination\(\)/);
+  assert.match(extractFunctionBody(widget, 'async function sendDictation(destination, text)'), /await defaultDestination\(\)/);
+  assert.match(extractFunctionBody(widget, 'async function sendAudio(destination, audio)'), /await defaultDestination\(\)/);
 });
 
 test('settings: Voice output (reply_output) — Auto names where it goes now, Mac or a phone pin it', () => {
@@ -2206,11 +2203,11 @@ test('🔇 on a speech bubble stops that agent\'s current message, without mutin
 
 test('mic: a recording pings before the mic opens and when it closes, and logs who started it', () => {
   const r = readSrc('renderer/widget.js');
-  const start = extractFunctionBody(r, "async function startRecording(destination = null, source = 'unknown', opts = null) {");
-  assert.ok(start.indexOf('micPing(true)') >= 0 && start.indexOf('micPing(true)') < start.indexOf('getUserMedia'), 'the ping plays before the mic opens (not recorded)');
-  assert.match(start, /if \(micStarting \|\| mediaRecorder\) return/, 'no second mic while the first is starting');
+  const start = extractFunctionBody(r, "async function startRecording(destination = null, source = 'unknown') {");
+  assert.ok(start.indexOf('micPing(true)') >= 0 && start.indexOf('micPing(true)') < start.indexOf('startCapture()'), 'the ping plays before the mic opens (not recorded)');
+  assert.match(start, /if \(micStarting \|\| recording\) return/, 'no second mic while the first is starting');
   assert.match(start, /recording started \(by \$\{source\}/);
-  const stop = extractFunctionBody(r, 'async function stopRecordingAndTranscribe() {');
+  const stop = extractFunctionBody(r, 'async function stopRecordingAndSend() {');
   assert.match(stop, /micPing\(false\)/);
 });
 
@@ -2260,17 +2257,11 @@ test('volume: holding 🔊 (widget and bubble) opens one LAS-wide volume slider;
   assert.match(main, /bubbles\.broadcast\('app-volume', clean\)/);
 });
 
-test('face mic dictates into the ⌨ box: live words shown, final text left for review, Enter sends', () => {
+test('the face mic records and sends the audio; the ⌨ box is only for typing', () => {
   const src = fs.readFileSync(path.join(ROOT, 'renderer', 'widget.js'), 'utf8');
-  assert.match(src, /startRecording\(null, 'mic button click', \{ draft: true \}\)/, 'the face mic records into the box');
-  assert.match(src, /if \(draft\) beginDictationDraft\(destination\)/);
-  assert.match(src, /if \(dictationDraft && state === 'partial'\) showDraftText\(/, 'live partials fill the box');
-  assert.match(src, /result\.text && draft\)[\s\S]{0,300}endDictationDraft\(draft, result\.text\)/, 'final text lands in the box, not sent');
-  assert.match(src, /keyboardSending \|\| dictationDraft\) return;/, 'nothing is sent while still dictating');
-  assert.match(src, /if \(dictationDraft\) \{\s*if \(micState === 'listening'\) stopRecordingAndTranscribe\(\);/, 'Enter while recording stops the mic');
-  assert.match(src, /startRecording\(null, 'speech bubble 🎤'\)/, 'the bubble mic still sends directly');
-  // declared before reportMic can run (no TDZ on the first setMicState)
-  assert.ok(src.indexOf('let dictationDraft') < src.indexOf('function reportMic'));
+  assert.match(src, /startRecording\(null, 'mic button click'\)/);
+  assert.match(src, /startRecording\(null, 'speech bubble 🎤'\)/);
+  assert.doesNotMatch(src, /dictationDraft|beginDictationDraft|keyboardAudio/);
 });
 
 test('volume slider hides by itself once a value is chosen, hover does not pin it', () => {

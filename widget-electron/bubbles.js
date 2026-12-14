@@ -219,14 +219,14 @@ function createBubbles({ sources, log, onAction }) {
   /**
    * A widget's dictation phase, for the bubble(s) of that agent that asked
    * for it (`voice`): shown in place; the bubble holds while listening or
-   * transcribing, closes shortly after 'sent', stays (and resumes its
+   * sending, closes shortly after 'sent', stays (and resumes its
    * timer) after 'failed' or 'cancelled'.
    */
   function micStatus(agentName, state, detail) {
     for (const b of bubbles) {
       if (b.agentName !== agentName || !b.voice || b.closing || b.win.isDestroyed()) continue;
       b.win.webContents.send('bubble:mic', state, detail || null);
-      if (state === 'listening' || state === 'partial' || state === 'transcribing') {
+      if (state === 'listening' || state === 'sending') {
         b.pinned = true;
         armTimer(b);
       } else if (state === 'sent') {

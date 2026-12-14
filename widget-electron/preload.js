@@ -32,7 +32,7 @@ contextBridge.exposeInMainWorld('las', {
   ackSpeak: (id, phase, reason, durationMs) => ipcRenderer.invoke('queue:ack', id, phase, reason, durationMs),
 
   /** Progress pushes during synthesizeSpeech (model download/load vs.
-   * inference), same shape as onAudioStatus below.
+   * inference).
    * @param {(status: {state:string, progress?:number, file?:string}) => void} cb */
   onTtsStatus: (cb) => {
     ipcRenderer.on('tts:status', (_event, status) => cb(status));
@@ -138,10 +138,11 @@ contextBridge.exposeInMainWorld('las', {
    * (.las-agent.json, the children button), applied by the backend. */
   sendToSelf: (name, text, opts) => ipcRenderer.invoke('vortexia:send', name, text, opts || null),
   // The raw recording kept on disk (cli/audio_store.py): begin → chunks → end.
-  audioWanted: () => ipcRenderer.invoke('audio:wanted'),
   audioBegin: (name, rate, channels) => ipcRenderer.invoke('audio:begin', name, rate, channels),
   audioChunk: (id, buffer) => ipcRenderer.send('audio:chunk', id, buffer),
   audioEnd: (id, keep, lang) => ipcRenderer.invoke('audio:end', id, keep, lang),
+  /** A kept recording (audioEnd's result) to `toName` as an audio message — never transcribed (docs/adr/0009). */
+  sendAudio: (toName, audio, opts) => ipcRenderer.invoke('audio:send', toName, audio, opts || null),
 
 
   /** Connected runtime sessions of this agent — its children — with the
@@ -216,20 +217,6 @@ contextBridge.exposeInMainWorld('las', {
   openSessionLog: (logPath) => ipcRenderer.invoke('agent:session-log', logPath),
 
 
-  /** Local Whisper transcription (main.js's "audio transcription" section) —
-   * replaces the broken Electron SpeechRecognition/webkitSpeechRecognition.
-   * `pcmBuffer` must be an ArrayBuffer of mono Float32 PCM samples at 16kHz
-   * (see renderer/widget.js's blobToMono16kPCM). Returns
-   * {ok:true, text} or {ok:false, error}. */
-  transcribeAudio: (pcmBuffer, languageHint, opts) => ipcRenderer.invoke('audio:transcribe', pcmBuffer, languageHint, opts || null),
-
-  /** Progress/state pushes during transcribeAudio (model download/load vs.
-   * actual inference), so the mic button isn't silent during first-run
-   * latency. @param {(status: {state:string, progress?:number, file?:string}) => void} cb */
-  onAudioStatus: (cb) => {
-    ipcRenderer.on('audio:status', (_event, status) => cb(status));
-  },
-
   /** This window started/stopped recording a dictation. Resolves to whether
    * any window is recording now (the app-wide mic gate, main.js). */
   setMicRecording: (name, recording) => ipcRenderer.invoke('mic:recording', name, recording),
@@ -248,7 +235,7 @@ contextBridge.exposeInMainWorld('las', {
   setSpeechSettings: (patch) => ipcRenderer.invoke('speech-settings:set', patch),
   onMicRequest: (cb) => ipcRenderer.on('mic:request', (_event, command) => cb(command || 'start')),
   /** The phases of this widget's dictation, for the bubble that asked for
-   * it: listening / transcribing / sent {text} / failed {error} / cancelled / idle. */
+   * it: listening / sending / sent {audio, seconds} / failed {error} / cancelled / idle. */
   micStatus: (name, state, detail) => ipcRenderer.send('mic:status', name, state, detail),
 
   /** The app-wide mic gate changed: `held` = some window is recording, so

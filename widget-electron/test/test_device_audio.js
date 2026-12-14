@@ -2,8 +2,9 @@
 
 // Device audio (lib/deviceAudio.js, vortexia docs/adr/0001): a paired
 // phone's dictation clips, consumed from the `las-device-audio` system
-// mailbox. The file is the source of truth — deleted only after delivery,
-// never on a rejection — and each clip is processed once per sha256.
+// mailbox, delivered as AUDIO MESSAGES (never transcribed, docs/adr/0009).
+// The file is the source of truth — deleted only after delivery, never on a
+// rejection — and each clip is processed once per sha256.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -34,9 +35,7 @@ function deps(root, over = {}) {
     calls,
     roots: () => [root],
     agentExists: async (name) => name === 'Alpha',
-    decode: async () => new Float32Array(16000),
-    transcribe: async () => 'hola mundo',
-    deliver: async (clip, text) => { calls.delivered.push({ target: clip.target, text }); return { ok: true }; },
+    deliver: async (clip, clips) => { calls.delivered.push({ target: clip.target, files: clips.map((c) => path.basename(c.path)) }); return { ok: true }; },
     reply: async (to, payload) => { calls.replies.push({ to, payload }); },
     log: (level, message) => calls.logs.push(`${level} ${message}`),
     ...over,
@@ -62,15 +61,15 @@ test('parseNotice refuses a clip with no target (there is no general mic) and ke
   assert.equal(D.parseNotice({ type: 'device-audio', from: 'p', path: 'relative.m4a', sha256: 'c'.repeat(64), target: { agent: 'A' } }).ok, false);
 });
 
-test('a clip is transcribed, delivered to its target, acked to the phone and only then deleted', async () => {
+test('a clip is delivered to its target as audio (no transcript), acked to the phone and only then deleted', async () => {
   const root = inbox();
   const { file, sha256, notice } = clipFile(root, 'audio-1', { agent: 'Alpha', session: 'claude-1-aa' });
   const d = deps(root);
   const q = new D.DeviceAudioQueue(d);
   q.enqueue(D.parseNotice(notice).clip);
   await q.idle;
-  assert.deepEqual(d.calls.delivered, [{ target: { agent: 'Alpha', session: 'claude-1-aa' }, text: 'hola mundo' }]);
-  assert.deepEqual(d.calls.replies, [{ to: 'jose-iphone', payload: { type: 'device-audio-result', sha256, ok: true, chars: 10, text: 'hola mundo', target: { agent: 'Alpha', session: 'claude-1-aa' } } }]);
+  assert.deepEqual(d.calls.delivered, [{ target: { agent: 'Alpha', session: 'claude-1-aa' }, files: [path.basename(file)] }]);
+  assert.deepEqual(d.calls.replies, [{ to: 'jose-iphone', payload: { type: 'device-audio-result', sha256, ok: true, delivered: 'audio', target: { agent: 'Alpha', session: 'claude-1-aa' } } }]);
   assert.equal(fs.existsSync(file), false);
   assert.equal(fs.existsSync(file.replace(/\.m4a$/, '.json')), false, 'the sidecar goes with it');
 });
@@ -86,25 +85,20 @@ test('the same sha256 twice is processed once', async () => {
   assert.equal(d.calls.delivered.length, 1);
 });
 
-test('an unknown agent or a non-speech clip is rejected to the phone and KEPT in rejected/', async () => {
-  for (const [target, transcribe, why] of [
-    [{ agent: 'Nobody' }, async () => 'hola', /no agent named Nobody/],
-    [{ agent: 'Alpha' }, async () => '[Música]', /music/],
-  ]) {
-    const root = inbox();
-    const { file, sha256, notice } = clipFile(root, `x-${why}`, target);
-    const d = deps(root, { transcribe });
-    const q = new D.DeviceAudioQueue(d);
-    q.enqueue(D.parseNotice(notice).clip);
-    await q.idle;
-    assert.equal(d.calls.delivered.length, 0);
-    assert.equal(d.calls.replies[0].payload.ok, false);
-    assert.match(d.calls.replies[0].payload.error, why);
-    const rejected = path.join(path.dirname(file), 'rejected');
-    assert.ok(fs.existsSync(path.join(rejected, `${sha256}.m4a`)), 'never deleted');
-    assert.ok(fs.existsSync(path.join(rejected, `${sha256}.reason.txt`)));
-    assert.deepEqual(D.scanInbox(root), [], 'rejected clips are not rescanned');
-  }
+test('an unknown agent is rejected to the phone and the clip KEPT in rejected/', async () => {
+  const root = inbox();
+  const { file, sha256, notice } = clipFile(root, 'x-nobody', { agent: 'Nobody' });
+  const d = deps(root);
+  const q = new D.DeviceAudioQueue(d);
+  q.enqueue(D.parseNotice(notice).clip);
+  await q.idle;
+  assert.equal(d.calls.delivered.length, 0);
+  assert.equal(d.calls.replies[0].payload.ok, false);
+  assert.match(d.calls.replies[0].payload.error, /no agent named Nobody/);
+  const rejected = path.join(path.dirname(file), 'rejected');
+  assert.ok(fs.existsSync(path.join(rejected, `${sha256}.m4a`)), 'never deleted');
+  assert.ok(fs.existsSync(path.join(rejected, `${sha256}.reason.txt`)));
+  assert.deepEqual(D.scanInbox(root), [], 'rejected clips are not rescanned');
 });
 
 test('a path outside the inbox or a sha256 mismatch is never processed', async () => {
@@ -149,16 +143,11 @@ test('scanInbox finds clips left by a previous run, oldest first, and skips ones
   assert.deepEqual(D.scanInbox(path.join(root, 'missing')), []);
 });
 
-test('isNonSpeechText matches Whisper non-speech tags only', () => {
-  for (const t of ['[Música]', '(música)', '♪ ♪', '[BLANK_AUDIO]', '*Music*', '']) assert.equal(D.isNonSpeechText(t), true, t);
-  for (const t of ['Hola, ¿me escuchás? [Música]', 'Sí.']) assert.equal(D.isNonSpeechText(t), false, t);
+test('nothing in the consumer listens to the sound: no decode, no transcribe, no speech filter', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'deviceAudio.js'), 'utf8');
+  assert.doesNotMatch(src, /deps\.decode|deps\.transcribe|isNonSpeechText/);
 });
 
-test('the renderer keeps the same non-speech rule as lib/deviceAudio.js', () => {
-  const widget = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'widget.js'), 'utf8');
-  const body = (src) => src.match(/function isNonSpeechText\(text\) \{[\s\S]*?\n\}/)[0];
-  assert.equal(body(widget), body(fs.readFileSync(path.join(__dirname, '..', 'lib', 'deviceAudio.js'), 'utf8')));
-});
 
 test('main.js watches the inbox (no polling): a notice that never arrives does not strand a clip', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
@@ -171,7 +160,7 @@ test('main.js watches the inbox (no polling): a notice that never arrives does n
   assert.equal(q.enqueue(D.scanInbox(root)[0], { quiet: true }), false, 'the rescan finds it already queued');
 });
 
-test('a failed clip is not retried before retryDelayMs (each try re-transcribes)', async () => {
+test('a failed clip is not retried before retryDelayMs', async () => {
   const root = inbox();
   const { notice } = clipFile(root, 'slow-retry');
   const d = deps(root, { retryDelayMs: 60000, deliver: async () => ({ ok: false, error: 'down' }) });
@@ -199,24 +188,22 @@ function segment(root, recordingId, seg, last, extra = {}) {
   return clipFile(root, `${recordingId}-${seg}`, { agent: 'Alpha' }, { recordingId, segment: seg, last, capturedAt: seg, ...extra });
 }
 
-test('a segmented recording is delivered once, joined in segment order, when the last one is in', async () => {
+test('a segmented recording is delivered once, as one audio message with its parts in order, when the last one is in', async () => {
   const root = inbox();
-  const texts = { 0: 'uno', 1: '[Música]', 2: 'tres' };
-  const files = [];
-  const d = deps(root, { transcribe: async (_pcm, _agent) => texts[d._seg] });
+  const files = {};
+  const d = deps(root);
   const q = new D.DeviceAudioQueue(d);
   for (const [seg, last] of [[2, true], [0, false], [1, false]]) {   // out of order
     const c = segment(root, 'rec-1', seg, last);
-    files.push(c.file);
-    d._seg = seg;
+    files[seg] = c.file;
     q.enqueue(D.parseNotice(c.notice).clip);
     await q.idle;
     if (seg !== 1) assert.equal(d.calls.delivered.length, 0, 'nothing until every segment is in');
   }
-  assert.deepEqual(d.calls.delivered, [{ target: { agent: 'Alpha' }, text: 'uno tres' }], 'a silent segment adds nothing');
+  assert.deepEqual(d.calls.delivered, [{ target: { agent: 'Alpha' }, files: [0, 1, 2].map((i) => path.basename(files[i])) }]);
   assert.equal(d.calls.replies.length, 3, 'a result per segment');
   assert.ok(d.calls.replies.every((r) => r.payload.ok && r.payload.recordingId === 'rec-1'));
-  assert.ok(files.every((f) => !fs.existsSync(f)), 'files go only after delivery');
+  assert.ok(Object.values(files).every((f) => !fs.existsSync(f)), 'files go only after delivery');
 });
 
 test('a recording whose last segment never comes is delivered after recordingTimeoutMs', async () => {
@@ -230,14 +217,14 @@ test('a recording whose last segment never comes is delivered after recordingTim
   assert.ok(fs.existsSync(c.file), 'kept while waiting');
   await new Promise((r) => setTimeout(r, 60));
   await q.idle;
-  assert.deepEqual(d.calls.delivered.map((x) => x.text), ['hola mundo']);
+  assert.equal(d.calls.delivered.length, 1);
   assert.equal(fs.existsSync(c.file), false);
 });
 
 test('a failed delivery retries the whole recording together', async () => {
   const root = inbox();
   let attempts = 0;
-  const d = deps(root, { retryDelayMs: 0, deliver: async (clip, text) => (++attempts === 1 ? { ok: false, error: 'down' } : (d.calls.delivered.push(text), { ok: true })) });
+  const d = deps(root, { retryDelayMs: 0, deliver: async (clip, clips) => (++attempts === 1 ? { ok: false, error: 'down' } : (d.calls.delivered.push(clips.length), { ok: true })) });
   const q = new D.DeviceAudioQueue(d);
   for (const [seg, last] of [[0, false], [1, true]]) {
     q.enqueue(D.parseNotice(segment(root, 'rec-3', seg, last).notice).clip);
@@ -245,7 +232,7 @@ test('a failed delivery retries the whole recording together', async () => {
   }
   await q.idle;
   assert.equal(attempts, 2);
-  assert.deepEqual(d.calls.delivered, ['hola mundo hola mundo']);
+  assert.deepEqual(d.calls.delivered, [2], 'both segments, together');
 });
 
 test('a clip already kept by a local page carries its recording', () => {

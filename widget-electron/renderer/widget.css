@@ -1102,10 +1102,3 @@ html, body {
 .las-choice-option.danger .las-choice-label { color: #b00000; }
 
 
-/* The face mic dictating into the ⌨ box: the live words, read-only until the mic stops. */
-#keyboardInput.dictating {
-  border-color: rgba(200, 30, 30, 0.75);
-  box-shadow: 0 0 0 2px rgba(220, 40, 40, 0.25);
-  color: #3a3a3a;
-  font-style: italic;
-}

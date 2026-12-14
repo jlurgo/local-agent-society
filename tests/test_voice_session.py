@@ -57,6 +57,17 @@ def test_dictating_clear_starts_a_new_conversation_without_running_anything(tmp_
     assert not v.CLEAR_RE.match("limpiá la conversación con el cliente y mandale un mail")
 
 
+def test_an_audio_message_asking_for_a_new_conversation_is_decoded_by_the_agent_then_cleared(tmp_path, monkeypatch):
+    monkeypatch.setattr(v, "VOICE_DIR", tmp_path / "voice")
+    v.set_id("c7", "old-id")
+    run, calls = recorder(Done(v.NEW_CONVERSATION + "\n"))
+    audio = "🎙 Mensaje de audio para vos (2 s). Decodificalo y actuá según lo que dice: /a/1.wav — sus datos: /a/1.json"
+    assert v.run_turn("claude", "c7", audio, name="R", locale="es-MX", cwd=str(tmp_path), run=run) == "Listo, conversación nueva."
+    assert v.current_id("c7") == "" and len(calls) == 1
+    prompt = calls[0][0][calls[0][0].index("--append-system-prompt") + 1]
+    assert "AUDIO MESSAGE" in prompt and v.NEW_CONVERSATION in prompt
+
+
 def test_resume_points_a_new_voice_session_at_an_existing_conversation(tmp_path, monkeypatch):
     monkeypatch.setattr(v, "VOICE_DIR", tmp_path / "voice")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cfg"))

@@ -35,10 +35,13 @@ VOICE_DIR = Path(os.getenv("LAS_VOICE_DIR", str(Path.home() / ".las" / "voice"))
 TURN_TIMEOUT_S = int(os.getenv("LAS_VOICE_TURN_TIMEOUT", "1800"))
 RUNTIMES = ("claude", "codex")
 LAST = "--last"
-# A dictation that only asks for a fresh start (transcribed with or without the
-# slash, a final period, any case) — the voice equivalent of typing /clear.
+# A typed message that only asks for a fresh start (with or without the slash,
+# a final period, any case) — the voice equivalent of typing /clear. An audio
+# message can't be read here (LAS never transcribes): the agent decodes it and,
+# when all it asks is a new conversation, answers NEW_CONVERSATION alone.
 CLEAR_RE = re.compile(r"^\s*(?:/|barra\s+)?(?:clear|reset|new conversation|nueva conversaci[oó]n|"
                       r"(?:borrar|borra|limpiar|limpia) (?:la )?conversaci[oó]n)\s*[.!]?\s*$", re.I)
+NEW_CONVERSATION = "[las-new-conversation]"
 
 
 def voice_instructions(name: str, locale: str) -> str:
@@ -47,6 +50,10 @@ def voice_instructions(name: str, locale: str) -> str:
     return (
         f"You are the voice-only session of the LAS agent {name!r}. There is NO terminal: the human dictates "
         f"through a microphone and HEARS your final message through text-to-speech, nobody reads it. "
+        f"Each message is an AUDIO MESSAGE: a recording's path (a WAV, or .m4a parts) plus its sidecar JSON — "
+        f"LAS never transcribes. Decode it yourself first (e.g. `whisper <file> --model turbo --language <lang from "
+        f"the JSON> --output_format txt --output_dir \"$TMPDIR\"`) and act on what was said. If all it says is to "
+        f"start a new conversation (\"nueva conversación\", \"/clear\"), answer exactly {NEW_CONVERSATION} and nothing else. "
         f"Do the work they ask for with your tools as usual. Then end with a short spoken answer in {lang}: "
         f"plain sentences, no markdown, no lists, no code, no tables, no URLs or file paths unless asked — "
         f"two or three sentences unless they ask for more. If you need a decision, ask ONE short question and "
@@ -190,6 +197,9 @@ def run_turn(runtime: str, conv: str, text: str, *, name: str, locale: str, cwd:
     if proc.returncode != 0 and not answer:
         last = (proc.stderr or "").strip().splitlines()[-1:] or [f"exit {proc.returncode}"]
         return failure_text(locale, last[0][:200])
+    if answer.strip() == NEW_CONVERSATION:
+        clear(conv)
+        return cleared_text(locale)
     return answer.strip()
 
 

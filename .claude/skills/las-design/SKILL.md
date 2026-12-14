@@ -29,6 +29,7 @@ The halftone is a field of dots on a hexagonal grid whose sizes follow the inter
 - **Seeded by the name** (FNV-1a over the characters, then a small PRNG): three sources `{x: .5–1.1, y: .25–1.1, k: 14–40, v: .5–1.2}` in units of the cover's size, so every agent has its own pattern, stable across visits.
 - **Grid:** step `max(12px, W/90)`, rows `step * .866` apart, odd rows offset by half a step.
 - **Dot radius:** `step * .56–.6 * edge * max(0, (a/3 + .75–.85) / (1.75–1.85))`, where `a` is the sum of `sin(distance / max(W, H) * k * 2 - t * v)` over the sources; dots under .5px are skipped.
+- **It runs on behind the cards** where the page is one sheet of ink (the LAS home: the navy runs from the cover down under the agents). There the canvas is fixed to the window and drawn in page coordinates, so it scrolls with the page and only the part in view is drawn; the cards are opaque slabs on it and it shows in the gutters around them. The background never stops at a hard edge under the cover.
 - **Quiet zone:** the dots fade in from the right edge of the text (`edge` ramps over ~20–30% of the width), so the name and deck sit on clean ink. Under ~900px wide there is no quiet zone; the halftone goes behind everything at low alpha (.12–.2) so text stays readable.
 - **Alive but calm:** redraw at most ~30 fps, `t = ms / 1400`, only while the cover is on screen, never under `prefers-reduced-motion` (draw one still frame). Canvas sized to `devicePixelRatio` (max 2) and redrawn on resize and after fonts load.
 
@@ -36,13 +37,13 @@ Never replace it with a stock image or a gradient, and never put it behind runni
 
 ## 3. The dock
 
-Every page has one dock: a single solid object fixed at the bottom right, always on screen, in the page's ink with a border in the contrasting ink. It holds:
+Every page has one dock: a single solid object fixed at the top right, always on screen, in the page's ink with a border in the contrasting ink. It holds:
 
 - **the language** on its left, EN over ES; the active one is filled;
 - **the mic** on its right, a circle: hold to talk, release to send, a short tap is hands-free;
 - **the float fold**, its top-right corner folded down as a big triangle in the border's ink: it floats the page in an always-on-top window, and inside that window it folds back to mean "back to the big window".
 
-It is one figure, not loose buttons. Touch targets are at least 40×40px. Nothing else a reader must click goes in the bottom-right corner (about 160×110px), because the dock covers it. A future settings wheel belongs in the dock too, not elsewhere. The pages build the dock themselves; an agent's card never adds its own mic or language switch.
+It is one figure, not loose buttons. Touch targets are at least 40×40px. Nothing else a reader must click goes in the top-right corner (about 160×110px), because the dock covers it. A future settings wheel belongs in the dock too, not elsewhere. The pages build the dock themselves; an agent's card never adds its own mic or language switch.
 
 ## 4. Both languages
 

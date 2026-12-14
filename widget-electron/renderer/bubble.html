@@ -112,7 +112,7 @@
     body.voice .head .circles { display: none; }
     .dot { width: 10px; height: 10px; border-radius: 50%; background: #d33; flex-shrink: 0; }
     body.listening .dot { animation: pulse 1s ease-in-out infinite; }
-    body.transcribing .dot { background: #e8a500; }
+    body.sending .dot { background: #e8a500; }
     body.sent .dot { background: #2f9e44; }
     body.failed .dot { background: #666; }
     @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.75); } }
@@ -124,7 +124,6 @@
     .live { display: none; margin: -4px 12px 10px; padding: 6px 8px; max-height: 5.6em; overflow: auto; line-height: 1.35;
             border-radius: 8px; background: rgba(255, 255, 255, 0.22); font-size: 13px; user-select: text; white-space: pre-wrap; word-break: break-word; }
     .live:empty { display: none !important; }
-    body.listening .live, body.transcribing .live { display: block; }
     body.dark .live { background: rgba(0, 0, 0, 0.22); }
     body.dark { --bubble-ink: #f4f4f4; }
     body.dark .circle { border-color: rgba(255, 255, 255, 0.6); color: #f4f4f4; background: rgba(0, 0, 0, 0.22); }
@@ -208,15 +207,15 @@
       hush.title = 'Silenced — this message is no longer spoken (it stays in the chat)';
     });
     document.getElementById('text').addEventListener('click', () => act('open'));
-    // Voice: the agent's widget records and transcribes from its own Space;
-    // this bubble is the face of that dictation (bubble:mic from main).
+    // Voice: the agent's widget records and sends the audio from its own
+    // Space; this bubble is the face of that recording (bubble:mic from main).
     const micLabel = document.getElementById('micLabel');
     const micTime = document.getElementById('micTime');
     const liveEl = document.getElementById('live');
     let micStart = 0;
     let micTick = null;
     const setMic = (state) => {
-      document.body.classList.remove('listening', 'transcribing', 'sent', 'failed');
+      document.body.classList.remove('listening', 'sending', 'sent', 'failed');
       if (state) document.body.classList.add(state);
     };
     const fmt = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
@@ -228,15 +227,12 @@
     document.getElementById('micSend').addEventListener('click', () => { micLabel.textContent = 'Sending…'; act('mic-stop'); });
     document.getElementById('micCancel').addEventListener('click', () => act('mic-cancel')); // always closes (bubbles.js)
     window.bubble.onMic((state, detail) => {
-      if (state === 'partial') {
-        liveEl.textContent = (detail && detail.text) || '';
-        liveEl.scrollTop = liveEl.scrollHeight;
-      } else if (state === 'listening') {
+      if (state === 'listening') {
         document.body.classList.add('voice');
         setMic('listening');
         liveEl.textContent = '';
         micStart = Date.now();
-        micLabel.textContent = 'Listening…';
+        micLabel.textContent = 'Recording…';
         clearInterval(micTick);
         micTick = setInterval(() => { micTime.textContent = fmt(Date.now() - micStart); }, 500);
         micTime.textContent = '0:00';
@@ -244,15 +240,15 @@
         // The widget's signal watchdog: still recording, but no usable audio.
         micLabel.textContent = `⚠ ${(detail && detail.error) || 'No audio'}`;
       } else if (state === 'signal-ok') {
-        micLabel.textContent = 'Listening…';
-      } else if (state === 'transcribing') {
-        setMic('transcribing');
+        micLabel.textContent = 'Recording…';
+      } else if (state === 'sending') {
+        setMic('sending');
         clearInterval(micTick);
-        micLabel.textContent = 'Transcribing…';
+        micLabel.textContent = 'Sending the audio…';
       } else if (state === 'sent') {
         setMic('sent');
         clearInterval(micTick);
-        micLabel.textContent = `Sent: ${(detail && detail.text) || ''}`;
+        micLabel.textContent = `Audio sent${detail && detail.seconds ? ` (${detail.seconds} s)` : ''}`;
         micTime.textContent = '';
       } else if (state === 'failed') {
         setMic('failed');

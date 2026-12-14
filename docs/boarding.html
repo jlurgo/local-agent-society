@@ -405,17 +405,17 @@ las agent new MyApp</pre>
 <section id="voice">
   <header>
     <h2>Talk, and hear back what was done</h2>
-    <p class="lede">The whole round trip stays on your Mac: your voice is transcribed locally, the agent works, and its report comes back in its own voice — on the Mac, or on the phone if that is where you dictated from.</p>
+    <p class="lede">The whole round trip stays on your Mac: your voice is kept as a recording and handed to the agent, which listens to it itself, works, and its report comes back in its own voice — on the Mac, or on the phone if that is where you dictated from.</p>
   </header>
   <div class="loop">
-    <svg viewBox="0 0 960 300" style="overflow:visible" role="img" aria-label="Voice round trip: you speak, the widget transcribes, the message reaches the chosen session, the agent works, it speaks its report through the voice queue, and you hear it.">
+    <svg viewBox="0 0 960 300" style="overflow:visible" role="img" aria-label="Voice round trip: you speak, the widget keeps the recording, the audio message reaches the chosen session, the agent works, it speaks its report through the voice queue, and you hear it.">
       <defs>
         <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-2)"/></marker>
       </defs>
       <path id="loop-path" d="M120 90 H840 Q900 90 900 150 Q900 210 840 210 H120 Q60 210 60 150 Q60 90 120 90 Z" fill="none" stroke="var(--rule)" stroke-width="2.5"/>
       <g font-family="var(--body)">
         <g transform="translate(120 90)"><circle r="34" fill="var(--live)"/><text x="0" y="8" text-anchor="middle" font-size="24">🎙</text><text class="node-t" y="-48" text-anchor="middle">You speak</text><text class="node-s" y="56" text-anchor="middle">widget, bubble or phone</text></g>
-        <g transform="translate(360 90)"><circle r="30" fill="var(--sheet)" stroke="var(--las)" stroke-width="2.5"/><text x="0" y="7" text-anchor="middle" font-size="20">✍️</text><text class="node-t" y="-46" text-anchor="middle">Transcribed here</text><text class="node-s" y="54" text-anchor="middle">local Whisper, your vocabulary fixes</text></g>
+        <g transform="translate(360 90)"><circle r="30" fill="var(--sheet)" stroke="var(--las)" stroke-width="2.5"/><text x="0" y="7" text-anchor="middle" font-size="20">✍️</text><text class="node-t" y="-46" text-anchor="middle">Kept as sound</text><text class="node-s" y="54" text-anchor="middle">a WAV + its JSON, never transcribed</text></g>
         <g transform="translate(600 90)"><circle r="30" fill="var(--sheet)" stroke="var(--las)" stroke-width="2.5"/><text x="0" y="7" text-anchor="middle" font-size="20">📬</text><text class="node-t" y="-46" text-anchor="middle">Delivered</text><text class="node-s" y="54" text-anchor="middle">to the session 👥 points at</text></g>
         <g transform="translate(900 150)"><circle r="34" fill="var(--las)"/><text x="0" y="8" text-anchor="middle" font-size="22">⚙️</text><text class="node-t" x="-48" y="6" text-anchor="end">The agent works</text></g>
         <g transform="translate(600 210)"><circle r="30" fill="var(--sheet)" stroke="var(--las)" stroke-width="2.5"/><text x="0" y="7" text-anchor="middle" font-size="20">🗣️</text><text class="node-s" y="50" text-anchor="middle">a one-line report at the end of every turn</text><text class="node-t" y="72" text-anchor="middle">It reports</text></g>
@@ -498,7 +498,7 @@ las agent send --to MyApp --children "pull main and rebuild"  <span class="c"># 
     <div>
       <h2 style="margin-bottom:18px">The same society in your pocket</h2>
       <p class="lede">Pair an iPhone from ⚙ → All widgets → Phones by scanning a QR code and comparing a fingerprint. Every agent of the Mac becomes a panel with its own mic and chat.</p>
-      <p>Dictate on the phone and the Mac transcribes it; the agent's spoken answer follows you and plays on the phone. Pin where voices come out with ⚙ → Voice output (Auto, this Mac, or a phone). Revoke a phone from the same place.</p>
+      <p>Talk on the phone and the agent gets the recording; the agent's spoken answer follows you and plays on the phone. Pin where voices come out with ⚙ → Voice output (Auto, this Mac, or a phone). Revoke a phone from the same place.</p>
     </div>
   </div>
 </section>
@@ -705,7 +705,7 @@ las agent send --to MyApp --children "pull main and rebuild"  <span class="c"># 
   /* ── widget anatomy ───────────────────────────────────────────────────── */
   const PARTS = {
     mic: { g: '🎙', t: 'Microphone', l: [
-      'Click to start a dictation, click again to send it. Transcription runs locally with Whisper.',
+      'Click to start recording, click again to send the audio. The agent listens to it itself: LAS never transcribes.',
       'The text goes to whichever session 👥 points at — a Claude, a Codex, a shell, a voice session.',
       'Words it keeps mishearing can be fixed for good with <code>las vocab add</code>.',
       'Double-click runs a self-test: a real session has to answer “OK”, so silence means nobody is listening.'],

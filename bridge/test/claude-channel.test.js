@@ -196,6 +196,7 @@ test('a session whose channel can never arm is told so in the instructions, with
 test('a dictation carries its recording as channel attributes', async () => {
   const { audioMeta } = await import('../src/sinks/claude-channel.js');
   assert.deepEqual(audioMeta({ audio: { path: '/a/b.wav', lang: 'es', duration_ms: 12345 } }), { audio: '/a/b.wav', audio_lang: 'es', audio_s: '12.3' });
+  assert.deepEqual(audioMeta({ audio: { path: '/a/b.wav', meta: '/a/b.json' } }), { audio: '/a/b.wav', audio_meta: '/a/b.json' });
   assert.deepEqual(audioMeta({}), {});
   assert.deepEqual(audioMeta({ audio: { path: '' } }), {});
 });

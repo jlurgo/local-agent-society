@@ -7,13 +7,14 @@
  * deterministic consumer's logic, free of Electron so it can be tested:
  *
  *   parse the notice → validate (path inside the inbox, sha256 matches) →
- *   decode → transcribe → deliver to target {agent, session?} as a mic
- *   dictation → delete the clip.
+ *   deliver to target {agent, session?} as an AUDIO MESSAGE (the clip kept
+ *   in ~/.las/audio, the agent decodes it — LAS never transcribes,
+ *   docs/adr/0009) → delete the clip from the inbox.
  *
  * The FILE is the source of truth, not the MQTT ack (mqtt.js acks as soon
  * as the handler returns): a clip stays on disk until it was delivered, and
- * at startup the inbox is scanned so a crash mid-transcription loses
- * nothing. A clip is processed once per sha256, one at a time.
+ * at startup the inbox is scanned so a crash loses nothing. A clip is
+ * processed once per sha256, one at a time.
  */
 const crypto = require('crypto');
 const fs = require('fs');
@@ -21,17 +22,6 @@ const path = require('path');
 
 const SYSTEM_MAILBOX = 'las-device-audio';
 const SHA256_RE = /^[0-9a-f]{64}$/;
-
-/** True when the text holds no words: only non-speech tags ([Música],
- * [BLANK_AUDIO], *Music*), notes, punctuation. Mirrors isNonSpeechText in
- * renderer/widget.js (the sandboxed renderer can't require this file). */
-function isNonSpeechText(text) {
-  const words = String(text || '')
-    .replace(/[[(（【][^\])）】]*[\])）】]/g, ' ')
-    .replace(/\*[^*]*\*/g, ' ')
-    .replace(/[♪♫♬*.…,;:!?¡¿\-–—'"«»\s]/g, '');
-  return words.length === 0;
-}
 
 /**
  * A notice's payload → `{ ok: true, clip }` or `{ ok: false, error, from? }`.
@@ -142,11 +132,8 @@ function scanInbox(root, onSkip = () => {}) {
  * One clip at a time, once per sha256. `deps`:
  *   roots()                         → inbox directories a clip may live in
  *   agentExists(name)               → Promise<boolean>
- *   decode(buffer, mime)            → Promise<Float32Array> (mono 16 kHz)
- *   transcribe(pcm, agent)          → Promise<string>
- *   deliver(clip, text)             → Promise<{ok, error?}>
- *   reply(to, payload)              → Promise<void>   (error/ack to the device; an ok one
- *                                     carries the transcript `text`, so the phone can show it at once)
+ *   deliver(clip, clips)            → Promise<{ok, error?}>   (clips: every segment, in order)
+ *   reply(to, payload)              → Promise<void>   (error/ack to the device)
  *   log(level, message)
  */
 class DeviceAudioQueue {
@@ -156,7 +143,7 @@ class DeviceAudioQueue {
     this.seen = new Set();   // sha256 queued or done this run
     this.running = false;
     this.idle = Promise.resolve();
-    this.recordings = new Map();   // recordingId → {segments: Map(segment → {clip, text}), last, timer}
+    this.recordings = new Map();   // recordingId → {segments: Map(segment → {clip}), last, timer}
     this.finished = new Set();     // recordingIds already delivered (a straggler goes alone)
   }
 
@@ -182,9 +169,8 @@ class DeviceAudioQueue {
           await this._process(clip);
         } catch (err) {
           // Not delivered: the clip stays on disk for the next run's scan.
-          // Retried after retryDelayMs (each try re-transcribes, so not in a
-          // tight loop), while the file is still there; 0 = leave it to the
-          // next scan.
+          // Retried after retryDelayMs (not in a tight loop), while the file
+          // is still there; 0 = leave it to the next scan.
           const delay = this.deps.retryDelayMs ?? 60000;
           this.deps.log('error', `device-audio: ${clip.sha256.slice(0, 12)} failed, kept for retry in ${Math.round(delay / 1000)}s: ${err && err.stack ? err.stack : err}`);
           if (delay <= 0) this.seen.delete(clip.sha256);
@@ -217,30 +203,24 @@ class DeviceAudioQueue {
     if (!(await deps.agentExists(clip.target.agent))) return fail(`no agent named ${clip.target.agent}`);
 
     deps.log('info', `device-audio: ${short} from ${clip.label} → ${clip.target.agent}${clip.target.session ? `/${clip.target.session}` : ''} (${clip.durationMs != null ? `${(clip.durationMs / 1000).toFixed(1)}s` : '?s'})`);
-    const pcm = await deps.decode(fs.readFileSync(clip.path), clip.mime);
-    const text = (await deps.transcribe(pcm, clip.target.agent)).trim();
-    if (clip.recording && !this.finished.has(clip.recording.recordingId)) {
-      // A silent stretch inside a long dictation is not an error: it adds nothing.
-      return this._segment(clip, !text || isNonSpeechText(text) ? '' : text);
-    }
-    if (!text || isNonSpeechText(text)) return fail(text ? 'only music/noise, no speech' : 'nothing heard');
-    const res = await deps.deliver(clip, text);
+    if (clip.recording && !this.finished.has(clip.recording.recordingId)) return this._segment(clip);
+    const res = await deps.deliver(clip, [clip]);
     if (!res || !res.ok) throw new Error(`delivery failed: ${res && res.error}`);
-    await deps.reply(clip.from, { type: 'device-audio-result', sha256: clip.sha256, ok: true, chars: text.length, text, target: clip.target });
+    await deps.reply(clip.from, { type: 'device-audio-result', sha256: clip.sha256, ok: true, delivered: 'audio', target: clip.target });
     removeClip(clip, deps);
   }
 }
 
-DeviceAudioQueue.prototype._segment = function _segment(clip, text) {
+DeviceAudioQueue.prototype._segment = function _segment(clip) {
   const { recordingId, segment, last } = clip.recording;
   let rec = this.recordings.get(recordingId);
   if (!rec) {
     rec = { segments: new Map(), last: null, timer: null };
     this.recordings.set(recordingId, rec);
   }
-  rec.segments.set(segment, { clip, text });
+  rec.segments.set(segment, { clip });
   if (last) rec.last = segment;
-  this.deps.log('info', `device-audio: recording ${recordingId} segment ${segment}${last ? ' (last)' : ''} — ${text.length} chars, ${rec.segments.size} so far`);
+  this.deps.log('info', `device-audio: recording ${recordingId} segment ${segment}${last ? ' (last)' : ''} — ${rec.segments.size} so far`);
   clearTimeout(rec.timer);
   const complete = rec.last !== null && [...Array(rec.last + 1).keys()].every((i) => rec.segments.has(i));
   if (complete) return this._finishRecording(recordingId, 'complete');
@@ -255,9 +235,9 @@ DeviceAudioQueue.prototype._segment = function _segment(clip, text) {
   return undefined;
 };
 
-/** One dictation for the whole recording, in segment order; then each
- * segment's file goes and the phone gets a result per segment. Files stay
- * until delivery, so a crash re-transcribes and re-assembles them. */
+/** One audio message for the whole recording, its segments in order; then
+ * each segment's file goes and the phone gets a result per segment. Files
+ * stay until delivery, so a crash re-assembles them. */
 DeviceAudioQueue.prototype._finishRecording = async function _finishRecording(recordingId, why) {
   const rec = this.recordings.get(recordingId);
   if (!rec) return;
@@ -265,21 +245,12 @@ DeviceAudioQueue.prototype._finishRecording = async function _finishRecording(re
   clearTimeout(rec.timer);
   const parts = [...rec.segments.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
   const first = parts[0].clip;
-  const text = parts.map((p) => p.text).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
   const { deps } = this;
   if (why === 'timeout') deps.log('warn', `device-audio: recording ${recordingId} — no last segment, delivering the ${parts.length} received`);
-  if (!text) {
-    for (const { clip } of parts) {
-      await deps.reply(clip.from, { type: 'device-audio-result', sha256: clip.sha256, ok: false, error: 'only music/noise, no speech', target: clip.target });
-      rejectClip(clip, 'only music/noise, no speech', deps);
-    }
-    this.finished.add(recordingId);
-    return;
-  }
-  const res = await deps.deliver(first, text, parts.map((p) => p.clip));
+  const res = await deps.deliver(first, parts.map((p) => p.clip));
   if (!res || !res.ok) {
-    // Kept on disk: the whole recording is retried together later (each
-    // segment re-transcribed), never one segment on its own.
+    // Kept on disk: the whole recording is retried together later, never
+    // one segment on its own.
     const delay = deps.retryDelayMs ?? 60000;
     deps.log('error', `device-audio: delivery of recording ${recordingId} failed (${res && res.error}) — retry in ${Math.round(delay / 1000)}s`);
     const retry = () => {
@@ -291,9 +262,9 @@ DeviceAudioQueue.prototype._finishRecording = async function _finishRecording(re
     return;
   }
   this.finished.add(recordingId);
-  deps.log('info', `device-audio: recording ${recordingId} → ${first.target.agent}: ${parts.length} segment(s), ${text.length} chars`);
-  for (const { clip, text: t } of parts) {
-    await deps.reply(clip.from, { type: 'device-audio-result', sha256: clip.sha256, ok: true, chars: t.length, text: t, recordingId, target: clip.target });
+  deps.log('info', `device-audio: recording ${recordingId} → ${first.target.agent}: ${parts.length} segment(s) as one audio message`);
+  for (const { clip } of parts) {
+    await deps.reply(clip.from, { type: 'device-audio-result', sha256: clip.sha256, ok: true, delivered: 'audio', recordingId, target: clip.target });
     removeClip(clip, deps);
   }
 };
@@ -327,4 +298,4 @@ function removeClip(clip, deps) {
   }
 }
 
-module.exports = { SYSTEM_MAILBOX, isNonSpeechText, parseNotice, isInsideRoots, sha256OfFile, scanInbox, DeviceAudioQueue };
+module.exports = { SYSTEM_MAILBOX, parseNotice, isInsideRoots, sha256OfFile, scanInbox, DeviceAudioQueue };

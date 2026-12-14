@@ -100,11 +100,12 @@ test('wiring: the page loads the model and views before widget.js, and widget.js
 test('wiring: the per-item mic sends where its recording started, not to this agent', () => {
   const widget = read('renderer', 'widget.js');
   assert.match(widget, /const destination = micDestination;/);
-  assert.match(widget, /sendDictation\(destination, result\.text[,)]/);
+  assert.match(widget, /sendAudio\(destination, audio\)/);
   const preload = read('preload.js');
   assert.match(preload, /sendHuman: \(toName, text, opts\) => ipcRenderer\.invoke\('vortexia:send', toName, text, opts/);
   const main = read('main.js');
   assert.match(main, /body\.session = opts\.session/);
+  assert.match(main, /if \(opts\.session\) body\.session = opts\.session;/, 'an audio message keeps the chosen session too');
   for (const ch of ['agent:friends', 'agent:friend-link', 'agent:names', 'agent:close-widget']) {
     assert.ok(main.includes(`ipcMain.handle('${ch}'`), `${ch} handled in main`);
   }

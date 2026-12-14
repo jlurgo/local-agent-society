@@ -26,8 +26,8 @@ Every agent knows the rules. They never talk over each other. They never steal p
 - iTerm2 (agent focus/inject fallbacks use its AppleScript API)
 - Network access on first install: `install.sh` clones the sibling
   [vortexia](https://github.com/haciendo/vortexia) repo next to this one and
-  downloads the Kokoro TTS model (~340MB); the first mic dictation fetches
-  Whisper (~140MB)
+  downloads the Kokoro TTS model (~340MB). LAS never transcribes: the mic sends
+  audio messages and each agent decodes them itself (docs/adr/0009)
 
 > **Status:** this is a developer checkout, not yet a double-click app. Everything
 > (launchd jobs, the `las` CLI, the widget `.app`, data and models) lives inside the
@@ -274,7 +274,7 @@ button top-right, and a row of face buttons at the bottom:
 | 🧹 Clear | Type `/clear` into the linked terminal(s) |
 | ⧉ Open | Open a new terminal window (or the folder) at the agent's path — click runs the default, hold/right-click picks and reorders |
 | 🔊 Speaker | Toggle mute |
-| 🎙 Mic | Toggle dictation (click to start/stop; local Whisper transcription) |
+| 🎙 Mic | Record an audio message (click to start/stop); it is kept in `~/.las/audio` and sent as sound — the agent decodes it (docs/adr/0009) |
 | 👥 Children | Which connected session (Claude, Codex, shell) the mic talks to — click, hold or right-click to pick one, all, or the last used, plus a "copy last-used session" toggle; the choice is the agent's own (`sessions.target` in `.las-agent.json`, same as `las agent target`) |
 
 ## Open button
@@ -348,13 +348,11 @@ after 20 s unless the pointer is over one or a text answer is open.
 
 - **Click the text** → macOS switches to that agent's Space (its widget is
   focused).
-- **🎤 Voice** → the agent's widget starts a dictation where it is, unseen
-  (no Space switch), and the bubble becomes its face: a pulsing dot, the
-  elapsed time and **the words as they come** (a live Whisper pass every
-  couple of seconds over the audio since the last commit point; the text
-  sent at the end is one transcription of the whole recording), **➤** sends,
-  **🗑** discards, then "Transcribing…" and "Sent: …" (or the failure), and
-  the bubble closes itself.
+- **🎤 Voice** → the agent's widget starts recording where it is, unseen
+  (no Space switch), and the bubble becomes its face: a pulsing dot and the
+  elapsed time, **➤** sends, **🗑** discards, then "Sending the audio…" and
+  "Audio sent" (or the failure), and the bubble closes itself. The agent gets
+  an audio message and decodes it (docs/adr/0009).
 - **⌨ Text** → an input in the bubble; Enter sends. The answer takes the
   exact path of a dictation (from the agent, to the agent, source human),
   so the agent's `sessions.target` decides which session gets it.

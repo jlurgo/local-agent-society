@@ -282,7 +282,7 @@ def test_both_pages_have_the_same_dock_language_mic_and_float_always_on_screen()
     for name in ("society_template.html", "page_template.html"):
         text = (root / name).read_text(encoding="utf-8")
         dock_css = text.split(".dock {")[1].split("}")[0]
-        assert "position: fixed" in dock_css and "bottom:" in dock_css, name
+        assert "position: fixed" in dock_css and "top: max(16px" in dock_css, name   # top right, always on screen
         assert ".dock .lang" in text and ".dock .mic" in text and ".dock .float" in text, name
         assert "/settings/lang" in text and "className: 'lang'" in text and "className: 'float'" in text, name
         assert "documentPictureInPicture" in text and "float=1" in text.replace("'float', '1'", "float=1"), name

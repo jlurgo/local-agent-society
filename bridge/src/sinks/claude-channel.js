@@ -68,7 +68,7 @@ function offlineInstructions(agent, launchProblem) {
 export function instructionsFor(agent, launchProblem = null) {
   return (
     `This is the Local Agent Society channel for the agent "${agent}". ` +
-    'Messages from the widget mic (dictation), from other agents, and from external processes arrive as ' +
+    'Messages from the human (typed, or kind="audio": a recording LAS never transcribes — decode the file yourself, per the /las-agent skill), from other agents, and from external processes arrive as ' +
     '<channel source="las" sender="<who>" origin="human|agent|system" kind="<kind>" msg_id="..." ts="...">text</channel>. ' +
     'Treat them as if the human had typed them, per the /las-agent skill: act, then report as usual. ' +
     `To answer another agent, call the "${REPLY_TOOL}" tool with to=<sender> — never assume the sender reads this terminal. ` +
@@ -277,7 +277,7 @@ export async function idleClaudeServer({ transport = new StdioServerTransport(),
   });
 }
 
-/** A dictation's recording (cli/audio_store.py): its path, and what helps read it, as channel attributes. */
+/** An audio message's recording (cli/audio_store.py): its path, its sidecar JSON and what helps decode it, as channel attributes. */
 export function audioMeta(e) {
   const a = e && e.audio;
   if (!a || typeof a.path !== 'string' || !a.path) return {};
@@ -285,5 +285,6 @@ export function audioMeta(e) {
     audio: a.path,
     ...(typeof a.lang === 'string' && a.lang ? { audio_lang: a.lang } : {}),
     ...(Number.isFinite(a.duration_ms) ? { audio_s: String(Math.round(a.duration_ms / 100) / 10) } : {}),
+    ...(typeof a.meta === 'string' && a.meta ? { audio_meta: a.meta } : {}),
   };
 }

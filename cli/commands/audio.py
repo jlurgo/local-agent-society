@@ -1,4 +1,4 @@
-"""`las audio` — the dictation recordings kept on disk (cli/audio_store.py)."""
+"""`las audio` — the audio messages kept on disk (cli/audio_store.py)."""
 from __future__ import annotations
 
 import click
@@ -13,11 +13,11 @@ def _gb(n: int) -> str:
 @click.group("audio", invoke_without_command=True)
 @click.pass_context
 def audio(ctx):
-    """Dictation audio: every mic recording is kept, at the quality chosen here.
+    """Audio messages: every mic recording is kept (WAV, the mic's rate, 24-bit), never transcribed.
 
     \b
       las audio                          where, how many, how much, the policy
-      las audio set --keep-raw 10 --older lossless --budget-gb 20 --quality max
+      las audio set --keep-raw 10 --older lossless --budget-gb 20
       las audio compress                 apply the policy now (older → compressed)
       las audio prune --older-than 90    delete recordings older than N days (asks first)
     """
@@ -27,21 +27,20 @@ def audio(ctx):
     click.echo(f"Folder:   {store.AUDIO_DIR}")
     click.echo(f"Kept:     {use['count']} recording(s), {_gb(use['bytes'])} of {s['budget_gb']:g} GB "
                f"({use['raw_count']} untouched WAV, {_gb(use['raw_bytes'])})")
-    click.echo(f"Policy:   quality={s['quality']}  keep_raw={s['keep_raw']}  older={s['older']}  budget_gb={s['budget_gb']:g}")
+    click.echo(f"Policy:   keep_raw={s['keep_raw']}  older={s['older']}  budget_gb={s['budget_gb']:g}")
     if use["newest"]:
         click.echo(f"Newest:   {use['newest']}")
 
 
 @audio.command("set")
-@click.option("--quality", type=click.Choice(store.CHOICES["quality"]), help="max = raw WAV of every dictation; voice = keep no audio.")
 @click.option("--keep-raw", type=int, help="How many of the newest recordings stay exactly as recorded.")
 @click.option("--older", type=click.Choice(store.CHOICES["older"]), help="What older ones become: lossless (Apple Lossless), compact (AAC 256k), keep (WAV).")
 @click.option("--budget-gb", type=float, help="Warn above this many GB (nothing is deleted on its own).")
-def set_cmd(quality, keep_raw, older, budget_gb):
+def set_cmd(keep_raw, older, budget_gb):
     """Change the policy."""
-    patch = {k: v for k, v in {"quality": quality, "keep_raw": keep_raw, "older": older, "budget_gb": budget_gb}.items() if v is not None}
+    patch = {k: v for k, v in {"keep_raw": keep_raw, "older": older, "budget_gb": budget_gb}.items() if v is not None}
     s = store.save_settings(patch)
-    click.echo(f"Policy:   quality={s['quality']}  keep_raw={s['keep_raw']}  older={s['older']}  budget_gb={s['budget_gb']:g}")
+    click.echo(f"Policy:   keep_raw={s['keep_raw']}  older={s['older']}  budget_gb={s['budget_gb']:g}")
 
 
 @audio.command("compress")
@@ -69,4 +68,5 @@ def prune_cmd(days, yes):
         click.confirm(f"Delete {len(old)} recording(s), {_gb(size)}, older than {days} days?", abort=True)
     for p in old:
         p.unlink()
+        store.sidecar_of(p).unlink(missing_ok=True)
     click.echo(f"Deleted {len(old)} recording(s), {_gb(size)}.")

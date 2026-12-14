@@ -47,7 +47,8 @@ def format_injection(envelope: dict) -> str:
     origin = envelope.get("source") or "agent"
     who = "mic" if origin == "human" else sender
     audio = envelope.get("audio") if isinstance(envelope.get("audio"), dict) else {}
-    tail = f" [audio: {audio['path']}]" if isinstance(audio.get("path"), str) and audio.get("path") else ""
+    path = audio.get("path") if isinstance(audio.get("path"), str) else ""
+    tail = f" [audio: {path}]" if path and path not in str(envelope.get("text") or "") else ""
     return f"[LAS message from {who}] {envelope.get('text', '')}{tail}"
 
 

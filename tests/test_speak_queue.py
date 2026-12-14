@@ -445,16 +445,31 @@ def test_the_agents_page_is_served_with_its_files_and_nothing_else(app_module, c
     assert client.get("/agents/Nobody/page/").status_code == 404
 
 
-def test_voice_from_the_page_is_kept_and_queued_only_from_this_machine(app_module, client, tmp_path, monkeypatch):
+def test_voice_from_the_page_is_kept_and_delivered_as_audio_only_from_this_machine(app_module, client, tmp_path, monkeypatch):
+    import struct
     folder = tmp_path / "robo"; folder.mkdir()
+    (folder / ".las-agent.json").write_text(json.dumps({"name": "Robo", "locale": "es-MX"}))
     monkeypatch.setattr(app_module, "REGISTRY_FILE", tmp_path / "registry.json")
+    monkeypatch.setattr(app_module.audio_store, "AUDIO_DIR", tmp_path / "audio")
+    monkeypatch.setattr(app_module, "_maintain_audio_later", lambda agent: None)
     (tmp_path / "registry.json").write_text(json.dumps({"Robo": {"path": str(folder)}}))
-    calls = []
-    monkeypatch.setattr(app_module.audio_store, "save_upload", lambda name, body, mime, session=None: calls.append((name, len(body), mime)) or {"audio": {"path": "/x.wav"}, "queued": "/q.wav"})
-    ok = client.post("/agents/Robo/voice", content=b"RIFF....", headers={"content-type": "audio/wav", "origin": "http://localhost:8700"})
-    assert ok.status_code == 200 and ok.json()["audio"]["path"] == "/x.wav" and calls == [("Robo", 8, "audio/wav")]
+    data = b"\x00\x00\x00" * 4800
+    body = b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 48000, 144000, 3, 24) + b"data" + struct.pack("<I", len(data)) + data
+    ok = client.post("/agents/Robo/voice?origin=home&lang=es", content=body, headers={"content-type": "audio/wav", "origin": "http://localhost:8700"})
+    assert ok.status_code == 200, ok.text
+    audio = ok.json()["audio"]
+    assert audio["path"].startswith(str(tmp_path / "audio" / "Robo")) and audio["duration_ms"] == 100 and audio["lang"] == "es"
+    side = json.loads(Path(audio["meta"]).read_text())
+    assert side["type"] == "las-audio" and side["origin"] == "home" and side["to"] == "Robo"
+    [(topic, env)] = [(t, e) for t, e in app_module._published if e.get("kind") == "audio"]
+    assert env["source"] == "human" and env["from"] == env["to"] == "Robo" and env["audio"]["path"] == audio["path"]
+    assert env["text"].startswith("🎙 Mensaje de audio") and audio["path"] in env["text"], "no transcript: a pointer to the sound"
     assert client.post("/agents/Robo/voice", content=b"x", headers={"content-type": "audio/wav", "origin": "https://evil.example"}).status_code == 403
     assert client.post("/agents/Robo/voice", content=b"x", headers={"content-type": "text/plain"}).status_code == 415
+    # the widget's own recordings go through /audio, and only from the audio folder
+    assert client.post("/agents/Robo/audio", json={"path": str(tmp_path / "registry.json")}).status_code == 422
+    again = client.post("/agents/Robo/audio", json={"path": audio["path"], "origin": "widget", "duration_ms": 100})
+    assert again.status_code == 200 and again.json()["injected"]
 
 
 def test_short_addresses_lead_to_the_society_and_to_an_agent(app_module, client, tmp_path, monkeypatch):
