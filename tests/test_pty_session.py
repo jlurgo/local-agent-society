@@ -216,3 +216,34 @@ def test_resume_id_reads_claude_and_codex_goodbyes():
     assert pty_session.resume_id("bye") is None
     assert pty_session._resume_verb("las codex") == "resume"
     assert pty_session._resume_verb("las claude --account work") == "--resume"
+
+
+def test_a_long_message_while_the_tui_floods_its_output_never_deadlocks():
+    """uy-mac, 2026-12-14: pasting a long message (blocking write, ~1 KB PTY input buffer) while the TUI was itself
+    blocked writing output nobody read froze both. Now every write is queued and non-blocking."""
+    import sys
+    import threading
+    inject_r, inject_w = os.pipe()
+    stdin_r, stdin_w = os.pipe()
+    out_r, out_w = os.pipe()
+    # A raw-mode TUI that floods 2 MB of output first, then reads the pasted message up to Enter.
+    child = ("import os, sys, tty; tty.setraw(0); os.write(1, b'x' * 2_000_000); buf = b''\n"
+             "while not buf.endswith(b'\\r'): buf += os.read(0, 65536)\n"
+             "os.write(1, b'GOT %d' % len(buf))")
+    text = "y" * 60_000
+    os.write(inject_w, (json.dumps({"from": "Vortexia", "text": text}) + "\n").encode())
+    os.close(inject_w)
+    got = []
+    reader = threading.Thread(target=lambda: [got.append(c) for c in iter(lambda: os.read(out_r, 65536), b"")], daemon=True)
+    reader.start()
+    result = []
+    runner = threading.Thread(target=lambda: result.append(pty_session.run_in_pty([sys.executable, "-c", child], inject_fd=inject_r, stdin_fd=stdin_r, stdout_fd=out_w)), daemon=True)
+    runner.start()
+    runner.join(30)
+    assert not runner.is_alive(), "deadlocked"
+    os.close(out_w)
+    reader.join(5)
+    output = b"".join(got)
+    assert result == [0]
+    assert output.count(b"x") >= 2_000_000 and b"GOT " in output
+    os.close(stdin_w)

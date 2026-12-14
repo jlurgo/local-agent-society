@@ -59,11 +59,64 @@ def _copy_winsize(src_fd: int, dst_fd: int) -> None:
         pass
 
 
-def type_into(master_fd: int, text: str, enter_delay: float = 0.05) -> None:
-    """Paste `text` into the PTY (bracketed, so newlines don't submit early) and press Enter."""
-    os.write(master_fd, BRACKETED_PASTE_START + text.encode("utf-8", "replace") + BRACKETED_PASTE_END)
-    time.sleep(enter_delay)
-    os.write(master_fd, b"\r")
+ENTER_DELAY_S = 0.05
+
+
+def paste_segments(text: str, enter_delay: float = ENTER_DELAY_S) -> list:
+    """One mailbox message as what gets typed: the bracketed paste (newlines don't submit early), then Enter a
+    moment after the paste has gone in. [(bytes, delay after the previous segment is fully written)]."""
+    return [(BRACKETED_PASTE_START + text.encode("utf-8", "replace") + BRACKETED_PASTE_END, 0.0), (b"\r", enter_delay)]
+
+
+class _Outbox:
+    """Bytes waiting to go to one non-blocking fd, written only as fast as it takes them.
+
+    The loop must never block on a write: the PTY's input buffer is ~1 KB on macOS, so pasting a long message with
+    a blocking write while the TUI is itself blocked writing its output (which nobody reads meanwhile) deadlocked
+    both (seen on uy-mac, 2026-12-14: `las codex` frozen in os.write, codex frozen writing to the PTY)."""
+
+    def __init__(self, fd: int):
+        self.fd, self.segments, self.not_before = fd, [], 0.0
+
+    def put(self, data: bytes, delay: float = 0.0) -> None:
+        if data:
+            self.segments.append([data, delay])
+
+    def wants(self, now: float) -> bool:
+        return bool(self.segments) and now >= self.not_before
+
+    def flush(self, now: float) -> None:
+        while self.segments and now >= self.not_before:
+            data, delay = self.segments[0]
+            if delay:   # this segment waits `delay` after the previous one went out
+                self.segments[0][1] = 0.0
+                self.not_before = now + delay
+                return
+            try:
+                n = os.write(self.fd, data)
+            except (BlockingIOError, InterruptedError):
+                return
+            if n < len(data):
+                self.segments[0][0] = data[n:]
+                return
+            self.segments.pop(0)
+
+
+def _nonblocking(fd: int) -> int | None:
+    """Set O_NONBLOCK on `fd`; return the old flags to put back, None if it can't be changed."""
+    try:
+        flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+        fcntl.fcntl(fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+        return flags
+    except OSError:
+        return None
+
+
+def type_into(master_fd: int, text: str, enter_delay: float = ENTER_DELAY_S) -> None:
+    """Paste `text` into the PTY and press Enter, blocking (for callers outside run_in_pty's loop)."""
+    for data, delay in paste_segments(text, enter_delay):
+        time.sleep(delay)
+        os.write(master_fd, data)
 
 
 class DraftTracker:
@@ -230,6 +283,9 @@ def run_in_pty(argv, *, inject_fd=None, stdin_fd=None, stdout_fd=None, on_inject
     status = None
     exited_at = None
     fds = [master_fd, stdin_fd] + ([inject_fd] if inject_fd is not None else [])
+    # Every write goes through an outbox and select's write set: nothing in this single loop ever blocks.
+    to_child, to_term = _Outbox(master_fd), _Outbox(stdout_fd)
+    restore_flags = [(fd, _nonblocking(fd)) for fd in (master_fd, stdout_fd)]
     with TerminalGuard(stdin_fd, pid):
         try:
             while True:
@@ -239,26 +295,43 @@ def run_in_pty(argv, *, inject_fd=None, stdin_fd=None, stdout_fd=None, on_inject
                         status, exited_at = wait_status, time.monotonic()
                 if exited_at is not None and time.monotonic() - exited_at > EXIT_DRAIN_S:
                     break  # the TUI is gone; whatever still holds its PTY is not ours to wait for
+                now = time.monotonic()
+                writers = [o.fd for o in (to_child, to_term) if o.wants(now)]
+                waiting = [o.not_before - now for o in (to_child, to_term) if o.segments and not o.wants(now)]
+                timeout = min([0.05 if exited_at is not None else 0.25] + [max(0.0, w) for w in waiting])
+                # The TUI's output is read only while the terminal keeps up (bounded backlog): its own writes then
+                # wait in the kernel, never ours.
+                readers = [fd for fd in fds if fd != master_fd or len(to_term.segments) < 64]
                 try:
-                    ready, _, _ = select.select(fds, [], [], 0.05 if exited_at is not None else 0.25)
+                    ready, writable, _ = select.select(readers, writers, [], timeout)
                 except InterruptedError:
                     continue
+                now = time.monotonic()
+                if to_term.fd in writable or to_term.wants(now):
+                    to_term.flush(now)
+                if to_child.fd in writable or to_child.wants(now):
+                    to_child.flush(now)
                 if master_fd in ready:
                     try:
                         data = os.read(master_fd, 65536)
+                    except BlockingIOError:
+                        data = None
                     except OSError:
                         data = b""
-                    if not data:
+                    if data == b"":
                         break  # TUI exited
-                    os.write(stdout_fd, data)
-                    tail = (tail + data)[-4096:]
+                    if data:
+                        to_term.put(data)
+                        to_term.flush(now)
+                        tail = (tail + data)[-4096:]
                 if stdin_fd in ready:
                     data = os.read(stdin_fd, 65536)
                     if not data:
                         fds.remove(stdin_fd)  # test pipes close; a real terminal never does
                     else:
                         draft.feed(data, time.monotonic())
-                        os.write(master_fd, data)
+                        to_child.put(data)
+                        to_child.flush(time.monotonic())
                 if inject_fd is not None and inject_fd in ready:
                     chunk = os.read(inject_fd, 65536)
                     if not chunk:
@@ -275,10 +348,26 @@ def run_in_pty(argv, *, inject_fd=None, stdin_fd=None, stdout_fd=None, on_inject
                         except (ValueError, UnicodeDecodeError):
                             continue
                         held.append(on_inject(envelope))
-                while exited_at is None and held and (draft.submitted or not hold_until_submit) \
+                # One message at a time: the next is queued only once the previous paste and its Enter are out.
+                if exited_at is None and held and not to_child.segments and (draft.submitted or not hold_until_submit) \
                         and not draft.busy(time.monotonic(), quiet, max_hold):
-                    type_into(master_fd, held.pop(0))
+                    for data, delay in paste_segments(held.pop(0)):
+                        to_child.put(data, delay)
+                    to_child.flush(time.monotonic())
         finally:
+            # What the terminal still owes is written out (blocking again, briefly) before the session ends.
+            for fd, flags in restore_flags:
+                if flags is not None and fd != master_fd:
+                    try:
+                        fcntl.fcntl(fd, fcntl.F_SETFL, flags)
+                    except OSError:
+                        pass
+            for data, _ in to_term.segments:
+                try:
+                    while data:
+                        data = data[os.write(stdout_fd, data):]
+                except OSError:
+                    break
             if previous_winch is not None:
                 signal.signal(signal.SIGWINCH, previous_winch)
             os.close(master_fd)
