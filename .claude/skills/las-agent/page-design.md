@@ -57,6 +57,8 @@ SVG classes: `box` (quiet shape), `key` (solid in the agent's ink) with `on-key`
 
 ## The words
 
+**Both languages, always.** The human flips every page between English and Spanish with the EN | ES at the top right (`las lang`), and your cards must follow. Write every piece of text twice, side by side, marked `data-l`: `<h2><span data-l="es">Por qué se corta el audio</span><span data-l="en">Why the audio cuts out</span></h2>`, `<p data-l="es">…</p><p data-l="en">…</p>`, and the same for captions, table cells, SVG `<text>` (two `<text>` or `<tspan>` with `data-l`) and `aria-label`s that matter. Only the language LAS shows is displayed, and copy takes only what is shown. Numbers, code, commands and names stay outside `data-l`, once. When you update a card, update both languages.
+
 In the agent's `locale`, with exact technical names kept. The title is the subject, short, and stays true as the card grows. Chart and section titles state the conclusion ("Half the delay is the network"), not the topic ("Latency"). Short sentences, plain verbs. Say what is confirmed and what is suspected. Never invent a figure to fill a chart; say where the numbers come from.
 
 ## Growing a card
