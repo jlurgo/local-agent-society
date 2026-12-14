@@ -43,15 +43,17 @@ html.zoomed { overflow: hidden; }
 [hidden] { display: none !important; }
 
 /* ── level 1: the society ── */
-.mast { position: relative; background: var(--agent); color: var(--on-agent); display: grid; grid-template-rows: auto 1fr auto; min-height: min(86svh, 900px); overflow: clip; isolation: isolate; }
+.mast { position: relative; background: var(--agent); color: var(--on-agent); display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; align-items: end; column-gap: clamp(20px, 4vw, 64px); overflow: clip; isolation: isolate; }
 .mast .art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
-.mast h1 { font-weight: 900; line-height: .8; letter-spacing: -.03em; white-space: nowrap; font-size: 30vw; padding: clamp(24px, 4vw, 52px) var(--gutter) 0; }
-.mast .cover-text { align-self: end; width: min(100%, 680px); padding: 40px var(--gutter) clamp(24px, 3vw, 40px); display: grid; gap: 18px; }
-.mast .full { margin: 0; font: 800 clamp(30px, 3.6vw, 52px)/1.02 var(--display); letter-spacing: -.025em; }
+.mast h1 { font-weight: 900; line-height: .8; letter-spacing: -.03em; white-space: nowrap; font-size: clamp(72px, 13vw, 210px); padding: clamp(20px, 3vw, 40px) 0 clamp(16px, 2vw, 28px) var(--gutter); }
+.mast .cover-text { align-self: end; width: min(100%, 620px); padding: 56px var(--gutter) clamp(16px, 2vw, 28px) 0; display: grid; gap: 8px; }
+.mast .roll { grid-column: 1 / -1; }
+@media (max-width: 720px) { .mast { grid-template-columns: 1fr; } .mast .cover-text { padding-left: var(--gutter); } }
+.mast .full { margin: 0; font: 800 clamp(24px, 2.6vw, 38px)/1.02 var(--display); letter-spacing: -.025em; }
 .mast .sum { margin: 0; font: 500 clamp(18px, 1.6vw, 22px)/1.4 var(--display); opacity: .85; }
 .mast .sum b { font-weight: 750; opacity: 1; }
 .mast .goals { list-style: none; margin: 0; padding: 0; font: 500 18px/1.4 var(--display); }
-.mast .goals li { padding: 11px 0; border-top: 2px solid currentColor; }
+.mast .goals { font-size: 15px; } .mast .goals li { padding: 5px 0; border-top: 2px solid currentColor; }
 .mast .roll { display: flex; height: 12px; }
 /* LAS's language (`las lang`): EN | ES at the cover's top right; absolute, so using it moves nothing */
 .lang-switch { position: absolute; top: clamp(10px, 1.4vw, 18px); right: var(--gutter); z-index: 3; display: flex; gap: 2px; font: 700 12px/1 var(--display); letter-spacing: .06em; }
@@ -62,6 +64,22 @@ html.zoomed { overflow: hidden; }
 .mast .roll i { flex: 1; background: var(--c); }
 .mast .roll i.on { flex: 3; }
 
+/* the panel: the web twin of the widget's panel — every agent of this Mac as a small tile in its color, in a fixed
+   (alphabetical) place; tap one to pick it, then hold the mic to talk to it, or open its page. */
+.panel { padding-top: clamp(18px, 2.4vw, 32px); display: grid; gap: 12px; }
+.panel .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.tile { position: relative; aspect-ratio: 1; background: var(--agent); color: var(--on-agent); border-radius: 10px; padding: 6px; display: grid; place-items: center; text-align: center; font: 800 12.5px/1.12 var(--display); letter-spacing: -.01em; overflow-wrap: break-word; min-width: 0; box-shadow: 0 1px 3px rgb(0 0 0 / .25); }
+.tile.asleep { opacity: .72; }
+.tile .live { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.tile[aria-selected=true] { outline: 3px solid var(--ink); outline-offset: 3px; opacity: 1; }
+.tile:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.panel .pick { min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 10px 14px; background: var(--sheet); color: var(--ink); border-radius: 10px; font: 600 17px/1.25 var(--display); }
+.panel .pick.ink { background: var(--agent); color: var(--on-agent); }
+.panel .pick .who { flex: 1; min-width: 0; }
+.panel .pick .who b { font-size: 22px; font-weight: 850; letter-spacing: -.02em; display: block; }
+.panel .pick .who small { font-size: 15px; font-weight: 500; opacity: .85; }
+.panel .pick .go { font: 700 15px/1 var(--display); padding: 10px 12px; border-radius: 8px; box-shadow: inset 0 0 0 2px currentColor; }
+.panel .pick .mic { width: 52px; height: 52px; }
 .society { position: relative; max-width: 1600px; margin: 0 auto; padding: 0 var(--gutter) 120px; }
 .band { position: relative; padding-top: clamp(26px, 3.5vw, 48px); }
 .band > h2 { font-size: clamp(24px, 2.4vw, 34px); font-weight: 800; letter-spacing: -.02em; line-height: 1.1; padding-bottom: 12px; border-bottom: 3px solid var(--ink); margin-bottom: 18px; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
@@ -213,6 +231,7 @@ svg.talkwire circle { fill: var(--accent); }
     <div class="roll" aria-hidden="true"></div>
   </header>
   <div class="society">
+    <section class="panel" aria-label="Agents"><div class="pick"></div><div class="tiles" role="listbox"></div></section>
     <svg class="cables" aria-hidden="true"></svg>
     <section class="band working" hidden><h2></h2><div class="topics" hidden></div><div class="grid big"></div></section>
     <section class="band awake" hidden><h2></h2><div class="grid mid"></div></section>
@@ -233,7 +252,7 @@ svg.talkwire circle { fill: var(--accent); }
 (() => {
   const root = document.documentElement, es = root.lang.startsWith('es');
   const T = es ? {
-    goals: ['Cada agente con su voz, su color y su lugar', 'Mantené el micrófono de una tarjeta para hablarle', 'Tocá una tarjeta para entrar a la página de ese agente'],
+    goals: ['Cada agente con su voz, su color y su lugar', 'Elegí un agente del panel y mantené su micrófono para hablarle', 'Doble clic en un agente, o en su tarjeta, para entrar a su página'],
     title: 'LAS', working: 'Trabajando ahora', awake: 'Con el widget abierto', asleep: 'Descansando', topics: 'Temas',
     agents: n => n === 1 ? '1 agente' : `${n} agentes`, on: env => env ? ` en ${env}` : ' en esta Mac',
     busy: n => n === 1 ? '1 trabajando' : `${n} trabajando`, open: n => `${n} con el widget abierto`,
@@ -247,8 +266,9 @@ svg.talkwire circle { fill: var(--accent); }
     noMic: 'El navegador no dio el micrófono. Permitilo en el candado de la barra de direcciones.',
     empty: 'Todavía no hay agentes en esta Mac. Creá uno con las agent new.', idle: 'en reposo', away: 'en otra máquina',
     focusNote: t => `Tocá #${t} de nuevo para ver a todos.`,
+    pickHint: 'Elegí un agente para hablarle', pickOpen: 'Abrir su página',
   } : {
-    goals: ['Every agent with its own voice, color and place', 'Hold a card’s mic to talk to it', 'Tap a card to open that agent’s page'],
+    goals: ['Every agent with its own voice, color and place', 'Pick an agent on the panel and hold its mic to talk to it', 'Double-click an agent, or tap its card, to open its page'],
     title: 'LAS', working: 'Working now', awake: 'Widget open', asleep: 'Resting', topics: 'Topics',
     agents: n => n === 1 ? '1 agent' : `${n} agents`, on: env => env ? ` on ${env}` : ' on this Mac',
     busy: n => `${n} working`, open: n => `${n} with the widget open`,
@@ -262,6 +282,7 @@ svg.talkwire circle { fill: var(--accent); }
     noMic: 'The browser gave no microphone. Allow it from the lock in the address bar.',
     empty: 'No agents on this Mac yet. Make one with las agent new.', idle: 'idle', away: 'on another machine',
     focusNote: t => `Tap #${t} again to see everyone.`,
+    pickHint: 'Pick an agent to talk to it', pickOpen: 'Open its page',
   };
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -352,6 +373,33 @@ svg.talkwire circle { fill: var(--accent); }
     want.forEach((c, i) => { if (grid.children[i] !== c) grid.insertBefore(c, grid.children[i] || null); });
   };
 
+  // ── the panel: one tile per agent, pick one, talk to it ──
+  let picked = (() => { try { return localStorage.getItem('las-picked'); } catch { return null; } })();
+  const renderPanel = all => {
+    const tiles = $('.panel .tiles'), pick = $('.panel .pick');
+    if (picked && !byName.has(picked)) picked = null;
+    const sorted = [...all].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    tiles.replaceChildren(...sorted.map(a => {
+      const t = inked(make('button', { type: 'button', className: 'tile' + (!isWorking(a) && a.inactive ? ' asleep' : ''), textContent: a.name.replace(/([a-z])([A-Z])/g, '$1\u200B$2'), title: a.short_description || a.name }), a);
+      t.setAttribute('role', 'option'); t.setAttribute('aria-selected', String(a.name === picked)); t.dataset.name = a.name;
+      if (isWorking(a) || a.speaking) t.append(make('i', { className: 'live' }));
+      return t;
+    }));
+    const a = picked && byName.get(picked);
+    pick.className = 'pick';
+    if (!a) { pick.replaceChildren(make('span', { className: 'who', textContent: T.pickHint })); return; }
+    inked(pick, a);
+    const go = make('button', { type: 'button', className: 'go', textContent: T.pickOpen });
+    go.addEventListener('click', () => show(a.name));
+    pick.replaceChildren(make('span', { className: 'who' }, make('b', { textContent: a.name }), make('small', { textContent: a.short_description || "" })), go, micButton(a) || '');
+  };
+  $('.panel .tiles').addEventListener('click', e => {
+    const t = e.target.closest('.tile'); if (!t) return;
+    picked = t.dataset.name; try { localStorage.setItem('las-picked', picked); } catch {}
+    renderPanel(S.agents);
+  });
+  $('.panel .tiles').addEventListener('dblclick', e => { const t = e.target.closest('.tile'); if (t) show(t.dataset.name); });
+
   // ── level 1 ──
   const society = $('.society'), cables = $('svg.cables');
   const renderSociety = () => {
@@ -366,6 +414,7 @@ svg.talkwire circle { fill: var(--accent); }
       $('h2', b).replaceChildren(title, make('span', { textContent: String(list.length) }));
       fill($('.grid', b), list, ctx);
     };
+    renderPanel(all);
     band('.band.working', working, T.working, { of: true, kids: true });
     band('.band.awake', awake, T.awake, { kids: true });
     band('.band.asleep', asleep, T.asleep, { kids: true });
@@ -705,7 +754,8 @@ svg.talkwire circle { fill: var(--accent); }
       head.style.fontSize = '100px'; head.style.width = 'max-content';
       const pad = parseFloat(getComputedStyle(head).paddingLeft) * 2, text = head.offsetWidth - pad;
       head.style.width = '';
-      head.style.fontSize = Math.min(100 * (cover.clientWidth - pad) / text, innerHeight * .42) + 'px';
+      // A compact masthead: the agents, not the logo, fill the first screen.
+      head.style.fontSize = Math.min(100 * (cover.clientWidth - pad) / text * .38, innerHeight * .2, 200) + 'px';
     };
     const size = () => { const d = Math.min(devicePixelRatio, 2); W = cover.clientWidth; H = cover.clientHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); };
     const draw = t => {
