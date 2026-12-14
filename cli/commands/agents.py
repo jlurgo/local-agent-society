@@ -429,7 +429,14 @@ def _session_line(s: dict) -> str:
 @click.option("--add", "add", multiple=True, shell_complete=complete_agent_names, help="Link this agent (repeatable).")
 @click.option("--remove", "remove", multiple=True, shell_complete=complete_agent_names, help="Unlink this agent (repeatable).")
 def friends(name, add, remove):
-    """An agent's las-friends — the agents it is linked to — show, add or remove.
+    """An agent's las-friends, of both kinds — show them, add or remove peers.
+
+    \b
+    Two kinds of friendship:
+      peer       chosen: listed in `friends` of .las-agent.json (--add / --remove)
+      container  from the folders: the agent whose folder holds this one is its
+                 container, the agents inside its folder are contained in it.
+                 Never declared: move the folder and it follows.
 
     \b
       las agent friends                    # the friends of the agent in the cwd
@@ -450,6 +457,13 @@ def friends(name, add, remove):
         view = api.delete(f"{base}/{quote(friend, safe='')}")
     view = view or api.get(base)
     rows = view.get("friends", [])
+    if view.get("container"):
+        click.echo(f"{'inside ' + view['container']:<24} container (folder)")
+    for kid in view.get("contained") or []:
+        click.echo(f"{kid:<24} contained (folder)")
+    if not rows and (view.get("container") or view.get("contained")):
+        click.echo("no peers yet — add one with `las agent friends --add NAME`")
+        return
     if not rows:
         click.echo(f"{name}: no friends yet — add one with `las agent friends --add NAME`")
         return
@@ -458,7 +472,7 @@ def friends(name, add, remove):
             click.echo(f"{f['name']:<24} on {f['remote']} — via vortex-relay")
             continue
         flags = ("  mutual" if f.get("mutual") else "") + ("" if f.get("registered") else "  [not registered]") + ("  [widget closed]" if f.get("inactive") else "")
-        click.echo(f"{f['name']:<24} {f.get('sessions', 0)} session(s){flags}")
+        click.echo(f"{f['name']:<24} peer, {f.get('sessions', 0)} session(s){flags}")
 
 
 @agent.command("children")

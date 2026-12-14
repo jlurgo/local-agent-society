@@ -69,7 +69,7 @@ def _file(tmp_path, name):
 
 def test_link_writes_the_agents_own_file_in_order_and_unlink_removes_only_one_side(app):
     _main, client, tmp_path = app
-    assert client.get("/agents/Monkey/friends").json() == {"agent": "Monkey", "friends": []}
+    assert client.get("/agents/Monkey/friends").json() == {"agent": "Monkey", "friends": [], "container": None, "contained": []}
     client.put("/agents/Monkey/friends/Vortexia")
     view = client.put("/agents/Monkey/friends/Teli").json()
     assert [f["name"] for f in view["friends"]] == ["Vortexia", "Teli"]
@@ -95,7 +95,7 @@ def test_friend_rows_carry_widget_and_session_state(app):
     client.post("/agents/Vortexia/inactive")
     client.post("/agents/Vortexia/sessions", json={"sid": "claude-1", "runtime": "claude", "pid": 1, "cwd": "/x"})
     row = client.get("/agents/Monkey/friends").json()["friends"][0]
-    assert row == {"name": "Vortexia", "registered": True, "inactive": True, "sessions": 1, "mutual": False, "color": None}
+    assert row == {"name": "Vortexia", "registered": True, "inactive": True, "sessions": 1, "mutual": False, "color": None, "kind": "peer"}
 
 
 def test_link_refuses_self_unknown_agents_and_a_broken_file(app):
@@ -158,7 +158,7 @@ def test_a_friend_on_another_machine_is_linked_and_listed_as_remote(app, monkeyp
     monkeypatch.setenv("VORTEXIA_ENV_NAME", "ba-mac")
     monkeypatch.setenv("VORTEXIA_RELAY_ENV_NAMES", "ba-mac,uy-mac")
     view = client.put("/agents/Monkey/friends/coach@uy-mac").json()
-    assert view["friends"] == [{"name": "coach@uy-mac", "registered": True, "remote": "uy-mac", "inactive": False, "sessions": None, "mutual": None, "color": None}]
+    assert view["friends"] == [{"name": "coach@uy-mac", "registered": True, "remote": "uy-mac", "inactive": False, "sessions": None, "mutual": None, "color": None, "kind": "peer"}]
     assert _file(tmp_path, "Monkey")["friends"] == ["coach@uy-mac"]
     assert client.delete("/agents/Monkey/friends/coach@uy-mac").json()["friends"] == []
 
@@ -236,3 +236,18 @@ def test_the_relay_directory_is_held_in_memory_so_the_panel_never_waits(app):
         main._on_relay_directory(junk)
     assert main._remote_color("coach", "uy-mac") == "#aa5500"
     assert main._remote_color("coach", "ba-mac") is None
+
+
+def test_container_friendship_comes_from_the_folders(app):
+    """The other kind of friendship: no declaration, the folders say who holds whom."""
+    _main, client, tmp_path = app
+    inner = tmp_path / "Monkey" / "Lab"
+    inner.mkdir()
+    (inner / ".las-agent.json").write_text(json.dumps({"name": "Lab"}))
+    client.post("/agents", json={"name": "Lab", "voice": "Paulina", "path": str(inner)})
+    client.put("/agents/Lab/friends/Teli")
+    lab = client.get("/agents/Lab/friends").json()
+    assert lab["container"] == "Monkey" and lab["contained"] == []
+    assert [(f["name"], f["kind"]) for f in lab["friends"]] == [("Teli", "peer")]
+    monkey = client.get("/agents/Monkey/friends").json()
+    assert monkey["container"] is None and monkey["contained"] == ["Lab"] and monkey["friends"] == []

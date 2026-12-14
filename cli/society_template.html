@@ -115,7 +115,10 @@ svg.cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-ev
 .card .tasks li { padding: 8px 0; border-top: 2px solid currentColor; display: flex; gap: 10px; align-items: baseline; }
 .card .tasks .rt { font-size: 15px; font-weight: 450; opacity: .75; flex: none; min-width: 3.6em; }
 .card .tasks .tag { font-weight: 800; }
-.card .kids { display: flex; flex-wrap: wrap; gap: 6px; }
+.card .kids { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.card .kids .holds { font: 600 15px/1 var(--display); opacity: .75; margin-right: 2px; }
+/* A contained agent sits right after its container, hung from it by a rule on its left. */
+.card.inside { box-shadow: inset 10px 0 0 var(--holder); padding-left: 30px; }
 .kid { font: 650 15px/1 var(--display); padding: 7px 9px 8px; background: var(--agent); color: var(--on-agent); box-shadow: 0 0 0 2px var(--frame); display: inline-flex; gap: 6px; align-items: center; }
 .kid.live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .card footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; font: 500 15px/1.2 var(--display); }
@@ -262,7 +265,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     agents: n => n === 1 ? '1 agente' : `${n} agentes`, on: env => env ? ` en ${env}` : ' en esta Mac',
     busy: n => n === 1 ? '1 trabajando' : `${n} trabajando`, open: n => `${n} con el widget abierto`,
     terminals: n => n === 1 ? '1 terminal' : `${n} terminales`, speaking: 'hablando', untitled: 'sesión sin título',
-    of: p => `en ${p}`, noPage: 'sin página', back: 'Volver', society: 'LAS', subs: 'Subordinados', friends: 'Amigos',
+    of: p => `en ${p}`, noPage: 'sin página', back: 'Volver', society: 'LAS', subs: 'Contiene', friends: 'Amigos', holds: 'contiene',
     page: 'Su página', newTab: 'Abrir aparte', noPageBig: 'Todavía no tiene página.',
     noPageHow: 'Pedile que te explique algo en profundidad: lo arma en su página, una tarjeta por tema (las page).',
     hold: n => `Mantené apretado para hablarle a ${n}`, openAgent: n => `Abrir ${n}`, listening: n => `Escuchando para ${n}`,
@@ -278,7 +281,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     agents: n => n === 1 ? '1 agent' : `${n} agents`, on: env => env ? ` on ${env}` : ' on this Mac',
     busy: n => `${n} working`, open: n => `${n} with the widget open`,
     terminals: n => n === 1 ? '1 terminal' : `${n} terminals`, speaking: 'speaking', untitled: 'untitled session',
-    of: p => `in ${p}`, noPage: 'no page', back: 'Back', society: 'LAS', subs: 'Subordinates', friends: 'Friends',
+    of: p => `in ${p}`, noPage: 'no page', back: 'Back', society: 'LAS', subs: 'Contains', friends: 'Friends', holds: 'holds',
     page: 'Its page', newTab: 'Open on its own', noPageBig: 'No page yet.',
     noPageHow: 'Ask it to explain something in depth: it builds it on its page, one card per subject (las page).',
     hold: n => `Hold to talk to ${n}`, openAgent: n => `Open ${n}`, listening: n => `Listening for ${n}`,
@@ -362,6 +365,8 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   const card = (a, ctx) => {
     const el = inked(make('article', { className: 'card ' + tier(a) }), a);
     el.dataset.name = a.name;
+    const holder = ctx.of && byName.get(a.parent);
+    if (holder) { el.classList.add('inside'); el.style.setProperty('--holder', holder.color); }
     const open = make('button', { type: 'button', className: 'open' });
     open.setAttribute('aria-label', T.openAgent(a.name)); open.dataset.open = a.name;
     const kids = ctx.kids ? kidsOf(a.name) : [];
@@ -370,7 +375,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
       ctx.of && a.parent ? make('p', { className: 'of', textContent: T.of(a.parent) }) : null,
       a.short_description ? make('p', { className: 'desc', textContent: a.short_description }) : null,
       isWorking(a) ? taskList(a) : null,
-      kids.length ? make('div', { className: 'kids' }, ...kids.map(kidChip)) : null,
+      kids.length ? make('div', { className: 'kids' }, make('span', { className: 'holds', textContent: T.holds }), ...kids.map(kidChip)) : null,
       make('footer', {}, stateLine(a))].filter(Boolean));
     el.dataset.sig = cardSig(a, ctx);
     return el;
@@ -438,11 +443,18 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     const all = S.agents, roots = all.filter(a => !a.parent || !byName.has(a.parent));
     const working = all.filter(isWorking);
     // Every agent has its own card, subordinates too (marked "en <parent>"); a parent's card also lists them.
-    const awake = all.filter(a => !isWorking(a) && !a.inactive), asleep = all.filter(a => !isWorking(a) && a.inactive);
+    // A contained agent that isn't working goes in its container's band, right after it, so they read together.
+    const shelf = a => { const up = !isWorking(a) && byName.get(a.parent); return up && !isWorking(up) ? shelf(up) : a.inactive; };
+    const awake = all.filter(a => !isWorking(a) && !shelf(a)), asleep = all.filter(a => !isWorking(a) && shelf(a));
     const sum = $('.sum'); sum.replaceChildren(make('b', { textContent: T.agents(all.length) }), T.on(S.env) + '. ',
       working.length ? T.busy(working.length) + (awake.length ? ', ' : '.') : '', awake.length ? T.open(awake.length) + '.' : '');
     const roll = $('.roll'); roll.replaceChildren(...all.map(a => make('i', { className: isWorking(a) ? 'on' : '', style: `--c:${a.color}` })));
+    // Two kinds of friendship: peers (chosen, shown inside an agent) and containment (folders). On the general
+    // view containment is the layout: a container's card is followed by the cards of the agents inside it.
+    const nest = list => [...list].sort((x, y) => chainOf(x.name).map(n => n.toLowerCase()).join('\u0000')
+      .localeCompare(chainOf(y.name).map(n => n.toLowerCase()).join('\u0000')));
     const band = (sel, list, title, ctx) => {
+      list = nest(list);
       const b = $(sel, society); b.hidden = !list.length;
       $('h2', b).replaceChildren(title, make('span', { textContent: String(list.length) }));
       fill($('.grid', b), list, ctx);

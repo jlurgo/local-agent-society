@@ -936,7 +936,11 @@ def _friends_view(name: str) -> dict:
                 "mutual": known and name in friends_of(config),
                 "color": config.get("color") if _is_hex_color(config.get("color")) else None,
             })
-    return {"agent": name, "friends": rows}
+    # The other kind of friendship: containment, read from the folders (cli/hierarchy.py), never declared —
+    # `container` is the agent whose folder holds this one, `contained` the agents directly inside it.
+    from cli.hierarchy import parent_of, children_of
+    return {"agent": name, "friends": [{**r, "kind": "peer"} for r in rows],
+            "container": parent_of(name, registry), "contained": children_of(name, registry)}
 
 
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")

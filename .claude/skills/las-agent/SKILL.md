@@ -378,6 +378,12 @@ nearest config upward wins); a session in a non-repo folder under the parent
 
 ### las-friends — agents linked by choice, not by folder
 
+Friendship has two kinds. **Container**: from the folders, never declared — the agent whose folder holds
+yours is your container, the agents inside your folder are contained in you (move the folder and it follows).
+**Peer**: chosen, below. `las agent friends` shows both; `GET /agents/{name}/friends` returns peers as
+`friends` (each `kind: "peer"`) plus `container` and `contained`. The LAS page lays containment out: a
+container's card is followed by the cards of the agents inside it, each hung from it by a rule in its color.
+
 Besides the folder-derived hierarchy, an agent can link any other agent as a
 **las-friend**: `"friends": ["Vortexia", ...]` in its own `.las-agent.json`,
 in the order added. Directed like a follow — mutual when both list each
