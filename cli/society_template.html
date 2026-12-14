@@ -44,8 +44,8 @@ html.zoomed { overflow: hidden; }
 
 /* ── level 1: the society ── */
 /* The cover, set like a 2026 magazine cover in the app's navy: the masthead across the full width (as an agent page's
-   name), a dateline, then the contents as cover lines — every agent of this Mac, one line of type each with its ink
-   chip — and the picked agent as a full-bleed band in its own color with its mic. Flat ink, no boxes (page-design.md). */
+   name), a dateline, then the cover lines — who is working now, big, each with its ink chip; a tap enters that agent.
+   Everyone else is in the index band at the end of the page. Flat ink, no boxes (page-design.md). */
 .mast { --cover-ink: #fff; position: relative; background: var(--agent); color: var(--on-agent); display: grid; overflow: clip; isolation: isolate; }
 .mast .art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
 .mast h1 { font-weight: 900; line-height: .8; letter-spacing: -.035em; white-space: nowrap; padding: clamp(28px, 3.4vw, 48px) var(--gutter) 0; }
@@ -63,30 +63,22 @@ html.zoomed { overflow: hidden; }
 .lang-switch button[aria-pressed=true] { box-shadow: inset 0 -2px currentColor; cursor: default; }
 .lang-switch button:focus-visible { outline: 2px solid currentColor; }
 
-/* the panel = the cover lines + the pick band; it moves whole into the floating window (Float) and back */
-.panel { display: grid; }
-.panel .tiles { padding: clamp(22px, 2.6vw, 36px) var(--gutter) clamp(26px, 3vw, 44px); width: min(100%, 1060px); }
-/* hierarchy, like a cover: who is working now are the headlines; everyone else is the index, in columns */
-.tiles .heads { display: flex; flex-wrap: wrap; gap: 2px clamp(18px, 2.2vw, 34px); margin-bottom: clamp(14px, 1.6vw, 22px); }
-.tiles .index { columns: 4 11em; column-gap: clamp(16px, 2vw, 30px); padding-top: clamp(12px, 1.4vw, 18px); border-top: 2px solid oklch(1 0 0 / .35); }
-.tile { color: var(--cover-ink); display: flex; align-items: center; gap: .4em; padding: 3px 0 4px; font: 600 18px/1.2 var(--display); letter-spacing: -.01em; opacity: .78; break-inside: avoid; text-align: left; max-width: 100%; }
-.tile::before { content: ""; width: .6em; height: .6em; background: var(--agent); box-shadow: 0 0 0 1.5px oklch(1 0 0 / .5); flex: none; }
-.tile.head { font: 850 clamp(30px, 3.6vw, 54px)/1 var(--display); letter-spacing: -.035em; opacity: 1; padding: 4px 0 8px; }
+/* the cover lines: who is working now, as headlines */
+.panel .heads { display: flex; flex-wrap: wrap; gap: 2px clamp(18px, 2.2vw, 34px); padding: clamp(22px, 2.6vw, 36px) var(--gutter) clamp(30px, 3.4vw, 52px); }
+.panel .heads:empty { padding: 0 0 clamp(24px, 3vw, 40px); }
+.tile { color: var(--cover-ink); display: flex; align-items: center; gap: .4em; padding: 3px 0 4px; font: 600 18px/1.2 var(--display); letter-spacing: -.01em; break-inside: avoid; text-align: left; max-width: 100%; }
+.tile::before { content: ""; width: .6em; height: .6em; background: var(--agent); box-shadow: 0 0 0 1.5px oklch(from var(--cover-ink) l c h / .5); flex: none; }
+.tile.head { font: 850 clamp(30px, 3.6vw, 54px)/1 var(--display); letter-spacing: -.035em; padding: 4px 0 8px; }
 .tile.head::before { width: .42em; height: .42em; }
 .tile.head::after { content: ""; width: .16em; height: .16em; border-radius: 50%; background: var(--mint); align-self: start; margin-top: .12em; }
-.tile.asleep { opacity: .5; }
-.tile:hover { opacity: 1; }
-.tile[aria-selected=true] { opacity: 1; text-decoration: underline 3px var(--mint); text-underline-offset: .2em; }
+.tile:hover { text-decoration: underline 2px; text-underline-offset: .2em; }
 .tile:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
-.panel .pick { display: flex; align-items: center; gap: clamp(14px, 2vw, 28px); padding: clamp(18px, 2.4vw, 32px) var(--gutter); min-height: clamp(96px, 11vw, 150px); border-top: 2px solid oklch(1 0 0 / .35); }
-.panel .pick.ink { background: var(--agent); color: var(--on-agent); border-top-color: transparent; }
-.panel .pick .who { flex: 1; min-width: 0; font: 600 18px/1.3 var(--display); }
-.panel .pick .who b { display: block; font-size: clamp(34px, 5.2vw, 76px); font-weight: 900; line-height: .9; letter-spacing: -.04em; overflow-wrap: anywhere; }
-.panel .pick .who small { display: block; margin-top: 10px; max-width: 46ch; font: 400 17px/1.4 var(--text); opacity: .92; }
-.panel .pick .go { font: 650 16px/1 var(--display); padding: 11px 13px 12px; box-shadow: inset 0 0 0 2px currentColor; white-space: nowrap; }
-.panel .pick .mic { width: 60px; height: 60px; }
-.panel .pick .mic svg { width: 26px; height: 26px; }
-@media (max-width: 640px) { .panel .pick { flex-wrap: wrap; } .panel .pick .who { flex-basis: 100%; } }
+/* the index band: every agent of this Mac, one line each, in columns, on the paper */
+.band.all .index { columns: 4 12em; column-gap: clamp(16px, 2vw, 30px); --cover-ink: var(--ink); }
+.band.all .tile.head { font: 800 18px/1.2 var(--display); padding: 3px 0 4px; }
+.band.all .tile.head::before { width: .6em; height: .6em; }
+.band.all .tile.head::after { background: var(--accent); }
+.band.all .tile.asleep { color: var(--ink-2); }
 /* the floating window (?float=1) is the whole page, the same responsive layout at its size; it only has no Float button */
 .society { position: relative; max-width: 1600px; margin: 0 auto; padding: 0 var(--gutter) 120px; }
 .band { position: relative; padding-top: clamp(26px, 3.5vw, 48px); }
@@ -212,6 +204,10 @@ svg.cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-ev
 .onemic .mic { width: 64px; height: 64px; background: var(--agent); color: var(--on-agent); box-shadow: 0 0 0 3px var(--on-agent), 0 0 0 5px var(--agent); }
 .onemic .mic svg { width: 28px; height: 28px; }
 .onemic .to { font: 750 16px/1 var(--display); background: var(--agent); color: var(--on-agent); padding: 8px 10px 9px; }
+.onemic .float { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; display: grid; place-items: start end; opacity: .7; }
+.onemic .float::before { content: ""; width: 11px; height: 11px; background: var(--agent); clip-path: polygon(0 0, 100% 0, 100% 100%); box-shadow: none; }
+.onemic .float.back::before { clip-path: polygon(0 0, 0 100%, 100% 100%); }
+.onemic .float:hover, .onemic .float:focus-visible { opacity: 1; }
 svg.talkwire { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 39; pointer-events: none; overflow: visible; }
 svg.talkwire path { fill: none; stroke: var(--agent); stroke-width: 4; stroke-linecap: round; }
 svg.talkwire circle { fill: var(--agent); }
@@ -236,7 +232,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     <canvas class="art" aria-hidden="true"></canvas>
     <h1>LAS</h1>
     <p class="dateline"><span class="full">Local Agent Society</span><span class="sum"></span></p>
-    <section class="panel" aria-label="Agents"><div class="tiles" role="listbox"></div><div class="pick"></div></section>
+    <section class="panel"><div class="heads"></div></section>
     <div class="roll" aria-hidden="true"></div>
   </header>
   <div class="society">
@@ -244,6 +240,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     <section class="band working" hidden><h2></h2><div class="topics" hidden></div><div class="grid big"></div></section>
     <section class="band awake" hidden><h2></h2><div class="grid mid"></div></section>
     <section class="band asleep" hidden><h2></h2><div class="grid small"></div></section>
+    <section class="band all" hidden><h2></h2><div class="index"></div></section>
     <p class="empty-society" hidden></p>
   </div>
 </main>
@@ -274,7 +271,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     noMic: 'El navegador no dio el micrófono. Permitilo en el candado de la barra de direcciones.',
     empty: 'Todavía no hay agentes en esta Mac. Creá uno con las agent new.', idle: 'en reposo', away: 'en otra máquina',
     focusNote: t => `Tocá #${t} de nuevo para ver a todos.`,
-    pickHint: 'Tocá un agente para hablarle; doble clic abre su página', pickOpen: 'Abrir su página', float: 'Flotar', unfloat: 'Volver', floatHint: 'El panel en una ventanita siempre encima',
+    everyone: 'Todos los agentes', float: 'Flotar', unfloat: 'Cerrar la ventanita flotante', floatHint: 'Flotar: esta página en una ventanita siempre encima',
   } : {
     goals: ['Every agent with its own voice, color and place', 'Pick an agent on the panel and hold its mic to talk to it', 'Double-click an agent, or tap its card, to open its page'],
     title: 'LAS', working: 'Working now', awake: 'Widget open', asleep: 'Resting', topics: 'Topics',
@@ -290,7 +287,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     noMic: 'The browser gave no microphone. Allow it from the lock in the address bar.',
     empty: 'No agents on this Mac yet. Make one with las agent new.', idle: 'idle', away: 'on another machine',
     focusNote: t => `Tap #${t} again to see everyone.`,
-    pickHint: 'Tap an agent to talk to it; double-click opens its page', pickOpen: 'Open its page', float: 'Float', unfloat: 'Dock', floatHint: 'The panel in a small always-on-top window',
+    everyone: 'Every agent', float: 'Float', unfloat: 'Close the floating window', floatHint: 'Float: this page in a small always-on-top window',
   };
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -334,11 +331,12 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   const taskList = a => make('ul', { className: 'tasks' }, ...a.sessions.map(s =>
     make('li', {}, make('span', { className: 'rt', textContent: s.runtime }), s.title ? titled(s.title) : make('span', { textContent: T.untitled }))));
   // ONE mic on the whole page, always on screen at the top right: it talks to the agent you are inside (the zoom),
-  // else to the one picked on the cover. Holding it draws a cable from it to where the audio goes (drawTalkWire).
+  // else to the page's mic agent (S.mic_agent: settings `mic_agent`, default System). On the general view, holding it
+  // scrolls that agent's card into sight if needed and draws a cable from the mic to it; inside an agent, no cable.
   const oneMic = make('div', { className: 'onemic' });
   const oneBtn = oneMic.appendChild(make('button', { type: 'button', className: 'mic', innerHTML: MIC }));
   const oneTo = oneMic.appendChild(make('span', { className: 'to' }));
-  const micTarget = () => byName.get(current) || byName.get(picked) || S.agents.find(isWorking) || S.agents[0] || null;
+  const micTarget = () => byName.get(current) || byName.get(S.mic_agent) || S.agents.find(isWorking) || S.agents[0] || null;
   const syncMic = () => {
     const a = micTarget();
     oneMic.hidden = !canTalk || !a;
@@ -389,59 +387,50 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     want.forEach((c, i) => { if (grid.children[i] !== c) grid.insertBefore(c, grid.children[i] || null); });
   };
 
-  // ── the panel: one tile per agent, pick one, talk to it ──
-  const panelEl = $('.panel'), panelTiles = $('.tiles', panelEl), panelPick = $('.pick', panelEl);
-  let picked = (() => { try { return localStorage.getItem('las-picked'); } catch { return null; } })();
-  // ── float: the panel in an always-on-top window of its own (Document Picture-in-Picture, Chrome/Edge 116+,
-  // macOS, Windows, Linux). The SAME elements move there — one panel, never a copy — and come back when it closes.
+  // ── the cover lines (who is working now) and the index of every agent (a band at the end); a tap enters the agent ──
+  const headsEl = $('.panel .heads'), indexEl = $('.band.all .index');
+  // ── float: the whole LAS page in an always-on-top window of its own (Document Picture-in-Picture, Chrome/Edge
+  // 116+, macOS, Windows, Linux): an iframe of this same address with ?float=1, the same responsive page. ──
   let pipWin = null;
-  const floatButton = () => {
-    if (floating || !('documentPictureInPicture' in window)) return null;
-    const b = make('button', { type: 'button', className: 'go float', textContent: pipWin ? T.unfloat : T.float, title: T.floatHint });
-    b.addEventListener('click', e => { e.stopPropagation(); pipWin ? pipWin.close() : floatPanel(); });
-    return b;
-  };
-  // The floating window holds the whole LAS page (this same address, ?float=1): the main screen, floating — its
-  // cover lines, the picked agent, a tap into any agent's cards and Volver back, all inside it.
   const floating = new URLSearchParams(location.search).has('float');
-  if (floating) document.documentElement.classList.add('floating');
-  const floatPanel = async () => {
-    const w = await documentPictureInPicture.requestWindow({ width: 420, height: 640 });
-    w.document.title = 'LAS';
-    w.document.body.style.cssText = 'margin:0;overflow:hidden;background:#1f2050';
-    const f = w.document.body.appendChild(w.document.createElement('iframe'));
-    f.allow = 'microphone; clipboard-write';
-    f.style.cssText = 'display:block;width:100vw;height:100vh;border:0';
-    f.src = `${location.origin}${location.pathname}?float=1`;
-    pipWin = w; renderPanel(S.agents);
-    w.addEventListener('pagehide', () => { pipWin = null; renderPanel(S.agents); });
+  // Float: a tiny triangle in the mic's top-right corner, nothing more; inside the floating window it closes it.
+  const floatBtn = oneMic.appendChild(make('button', { type: 'button', className: 'float' }));
+  const syncFloat = () => {
+    floatBtn.hidden = !floating && !('documentPictureInPicture' in window);
+    const back = floating || pipWin;
+    floatBtn.classList.toggle('back', !!back);
+    floatBtn.title = back ? T.unfloat : T.floatHint; floatBtn.setAttribute('aria-label', floatBtn.title);
   };
+  floatBtn.addEventListener('click', async () => {
+    if (floating) { try { top.close(); } catch {} return; }
+    if (pipWin) return pipWin.close();
+    try {
+      const w = await documentPictureInPicture.requestWindow({ width: 420, height: 640 });
+      w.document.title = 'LAS';
+      w.document.body.style.cssText = 'margin:0;overflow:hidden;background:#1f2050';
+      const f = w.document.body.appendChild(w.document.createElement('iframe'));
+      f.allow = 'microphone; clipboard-write';
+      f.style.cssText = 'display:block;width:100vw;height:100vh;border:0';
+      f.src = `${location.origin}${location.pathname}?float=1`;
+      pipWin = w; syncFloat();
+      w.addEventListener('pagehide', () => { pipWin = null; syncFloat(); });
+    } catch {}
+  });
   const renderPanel = all => {
-    const tiles = panelTiles, pick = panelPick;
-    if (picked && !byName.has(picked)) picked = null;
     const sorted = [...all].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    const isHead = a => isWorking(a) || a.speaking;
     const tileOf = a => {
-      const t = inked(make('button', { type: 'button', className: 'tile' + (!isWorking(a) && a.inactive ? ' asleep' : '') + (isWorking(a) || a.speaking ? ' head' : ''), textContent: a.name, title: a.short_description || a.name }), a);
-      t.setAttribute('role', 'option'); t.setAttribute('aria-selected', String(a.name === picked)); t.dataset.name = a.name;
+      const t = inked(make('button', { type: 'button', className: 'tile' + (!isWorking(a) && a.inactive ? ' asleep' : '') + (isHead(a) ? ' head' : ''), textContent: a.name, title: a.short_description || a.name }), a);
+      t.dataset.name = a.name;
       return t;
     };
-    const isHead = a => isWorking(a) || a.speaking;
-    tiles.replaceChildren(make('div', { className: 'heads' }, ...sorted.filter(isHead).map(tileOf)), make('div', { className: 'index' }, ...sorted.filter(a => !isHead(a)).map(tileOf)));
-    const a = picked && byName.get(picked);
-    pick.className = 'pick';
-    syncMic();
-    if (!a) { pick.replaceChildren(make('span', { className: 'who', textContent: T.pickHint }), floatButton() || ''); return; }
-    inked(pick, a);
-    const go = make('button', { type: 'button', className: 'go', textContent: T.pickOpen });
-    go.addEventListener('click', () => show(a.name));
-    pick.replaceChildren(make('span', { className: 'who' }, make('b', { textContent: a.name }), make('small', { textContent: a.short_description || "" })), go, floatButton() || '');
+    headsEl.replaceChildren(...sorted.filter(isHead).map(tileOf));
+    indexEl.replaceChildren(...sorted.map(tileOf));
+    const band = $('.band.all'); band.hidden = !all.length;
+    $('h2', band).replaceChildren(T.everyone, make('span', { textContent: String(all.length) }));
+    syncMic(); syncFloat();
   };
-  panelTiles.addEventListener('click', e => {
-    const t = e.target.closest('.tile'); if (!t) return;
-    picked = t.dataset.name; try { localStorage.setItem('las-picked', picked); } catch {}
-    renderPanel(S.agents);
-  });
-  panelTiles.addEventListener('dblclick', e => { const t = e.target.closest('.tile'); if (t) show(t.dataset.name); });
+  for (const el of [headsEl, indexEl]) el.addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) show(t.dataset.name); });
 
   // ── level 1 ──
   const society = $('.society'), cables = $('svg.cables');
@@ -661,8 +650,8 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   // Where the audio goes, as it is on screen now: the agent's name in its zoom, else its cover line, else its card.
   const destOf = name => {
     const q = CSS.escape(name);
-    if (current) return onScreen($('.hero h1', zoom));
-    return onScreen($(`.tile[data-name="${q}"]`)) || onScreen($(`.card[data-name="${q}"]`, society)) || onScreen(panelPick);
+    if (current) return null;
+    return onScreen($(`.card[data-name="${q}"]`, society)) || onScreen($(`.tile.head[data-name="${q}"]`));
   };
   const drawTalkWire = () => {
     if (!rec) return;
@@ -694,6 +683,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   const start = async (agent, button) => {
     if (rec) return;
     rec = { agent, button, chunks: [], t0: performance.now() };
+    if (!current) { const c = $(`.card[data-name="${CSS.escape(agent.name)}"]`, society); if (c && !onScreen(c)) c.scrollIntoView({ behavior: still() ? 'auto' : 'smooth', block: 'center' }); }
     button.classList.add('rec');
     say(agent, T.listening(agent.name), 'rec');
     requestAnimationFrame(drawTalkWire);

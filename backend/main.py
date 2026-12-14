@@ -1903,7 +1903,11 @@ def _society_state_body() -> dict:
             "has_page": bool(folder) and (Path(folder) / "communication.html").is_file(),
             "speaking": name in speaking,
         })
+    from cli.society import read_settings
+    # The LAS page's one mic, on the general view: `mic_agent` in ~/.las/settings.json, else System (this Mac's own agent).
+    mic_agent = read_settings().get("mic_agent") or "System"
     return {"env": os.environ.get("VORTEXIA_ENV_NAME") or None,
+            "mic_agent": mic_agent,
             "locale": las_locale([a["locale"] for a in agents]),
             "agents": agents, "topics": topics_of(titles)}
 
