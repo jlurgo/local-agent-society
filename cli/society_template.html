@@ -80,6 +80,12 @@ html.zoomed { overflow: hidden; }
 .panel .pick .who small { font-size: 15px; font-weight: 500; opacity: .85; }
 .panel .pick .go { font: 700 15px/1 var(--display); padding: 10px 12px; border-radius: 8px; box-shadow: inset 0 0 0 2px currentColor; }
 .panel .pick .mic { width: 52px; height: 52px; }
+body.pip { margin: 0; background: var(--paper); overflow: auto; }
+body.pip .panel { padding: 10px; }
+body.pip .panel .tiles { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+body.pip .tile { font-size: 11px; }
+body.pip .panel .pick .who small, body.pip .panel .pick .go:not(.float) { display: none; }
+body.pip .panel .pick { position: sticky; top: 0; z-index: 2; }
 .society { position: relative; max-width: 1600px; margin: 0 auto; padding: 0 var(--gutter) 120px; }
 .band { position: relative; padding-top: clamp(26px, 3.5vw, 48px); }
 .band > h2 { font-size: clamp(24px, 2.4vw, 34px); font-weight: 800; letter-spacing: -.02em; line-height: 1.1; padding-bottom: 12px; border-bottom: 3px solid var(--ink); margin-bottom: 18px; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
@@ -266,7 +272,7 @@ svg.talkwire circle { fill: var(--accent); }
     noMic: 'El navegador no dio el micrófono. Permitilo en el candado de la barra de direcciones.',
     empty: 'Todavía no hay agentes en esta Mac. Creá uno con las agent new.', idle: 'en reposo', away: 'en otra máquina',
     focusNote: t => `Tocá #${t} de nuevo para ver a todos.`,
-    pickHint: 'Elegí un agente para hablarle', pickOpen: 'Abrir su página',
+    pickHint: 'Elegí un agente para hablarle', pickOpen: 'Abrir su página', float: 'Flotar', unfloat: 'Volver', floatHint: 'El panel en una ventanita siempre encima',
   } : {
     goals: ['Every agent with its own voice, color and place', 'Pick an agent on the panel and hold its mic to talk to it', 'Double-click an agent, or tap its card, to open its page'],
     title: 'LAS', working: 'Working now', awake: 'Widget open', asleep: 'Resting', topics: 'Topics',
@@ -282,7 +288,7 @@ svg.talkwire circle { fill: var(--accent); }
     noMic: 'The browser gave no microphone. Allow it from the lock in the address bar.',
     empty: 'No agents on this Mac yet. Make one with las agent new.', idle: 'idle', away: 'on another machine',
     focusNote: t => `Tap #${t} again to see everyone.`,
-    pickHint: 'Pick an agent to talk to it', pickOpen: 'Open its page',
+    pickHint: 'Pick an agent to talk to it', pickOpen: 'Open its page', float: 'Float', unfloat: 'Dock', floatHint: 'The panel in a small always-on-top window',
   };
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -374,9 +380,38 @@ svg.talkwire circle { fill: var(--accent); }
   };
 
   // ── the panel: one tile per agent, pick one, talk to it ──
+  const panelEl = $('.panel'), panelTiles = $('.tiles', panelEl), panelPick = $('.pick', panelEl);
   let picked = (() => { try { return localStorage.getItem('las-picked'); } catch { return null; } })();
+  // ── float: the panel in an always-on-top window of its own (Document Picture-in-Picture, Chrome/Edge 116+,
+  // macOS, Windows, Linux). The SAME elements move there — one panel, never a copy — and come back when it closes.
+  let pipWin = null;
+  const floatButton = () => {
+    if (!('documentPictureInPicture' in window)) return null;
+    const b = make('button', { type: 'button', className: 'go float', textContent: pipWin ? T.unfloat : T.float, title: T.floatHint });
+    b.addEventListener('click', e => { e.stopPropagation(); pipWin ? pipWin.close() : floatPanel(); });
+    return b;
+  };
+  const floatPanel = async () => {
+    const home = make('div', { className: 'panel-home' }); panelEl.before(home);
+    const w = await documentPictureInPicture.requestWindow({ width: 380, height: 520 });
+    for (const sheet of document.styleSheets) {
+      try { w.document.head.append(make('style', { textContent: [...sheet.cssRules].map(r => r.cssText).join('\n') })); }
+      catch { if (sheet.href) w.document.head.append(make('link', { rel: 'stylesheet', href: sheet.href })); }
+    }
+    w.document.documentElement.lang = document.documentElement.lang;
+    w.document.title = 'LAS';
+    w.document.body.className = 'pip';
+    w.document.body.append(panelEl, talking);
+    pipWin = w; bindMic(w.document, w);
+    renderPanel(S.agents);
+    w.addEventListener('pagehide', () => {
+      if (rec) stop(false);
+      home.replaceWith(panelEl); document.body.append(talking);
+      pipWin = null; renderPanel(S.agents);
+    });
+  };
   const renderPanel = all => {
-    const tiles = $('.panel .tiles'), pick = $('.panel .pick');
+    const tiles = panelTiles, pick = panelPick;
     if (picked && !byName.has(picked)) picked = null;
     const sorted = [...all].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
     tiles.replaceChildren(...sorted.map(a => {
@@ -387,18 +422,18 @@ svg.talkwire circle { fill: var(--accent); }
     }));
     const a = picked && byName.get(picked);
     pick.className = 'pick';
-    if (!a) { pick.replaceChildren(make('span', { className: 'who', textContent: T.pickHint })); return; }
+    if (!a) { pick.replaceChildren(make('span', { className: 'who', textContent: T.pickHint }), floatButton() || ''); return; }
     inked(pick, a);
     const go = make('button', { type: 'button', className: 'go', textContent: T.pickOpen });
     go.addEventListener('click', () => show(a.name));
-    pick.replaceChildren(make('span', { className: 'who' }, make('b', { textContent: a.name }), make('small', { textContent: a.short_description || "" })), go, micButton(a) || '');
+    pick.replaceChildren(make('span', { className: 'who' }, make('b', { textContent: a.name }), make('small', { textContent: a.short_description || "" })), go, floatButton() || '', micButton(a) || '');
   };
-  $('.panel .tiles').addEventListener('click', e => {
+  panelTiles.addEventListener('click', e => {
     const t = e.target.closest('.tile'); if (!t) return;
     picked = t.dataset.name; try { localStorage.setItem('las-picked', picked); } catch {}
     renderPanel(S.agents);
   });
-  $('.panel .tiles').addEventListener('dblclick', e => { const t = e.target.closest('.tile'); if (t) show(t.dataset.name); });
+  panelTiles.addEventListener('dblclick', e => { const t = e.target.closest('.tile'); if (t) show(t.dataset.name); });
 
   // ── level 1 ──
   const society = $('.society'), cables = $('svg.cables');
@@ -706,22 +741,26 @@ svg.talkwire circle { fill: var(--accent); }
     }
     setTimeout(() => { if (!rec) talkWire.style.display = 'none'; }, 1200);
   };
-  document.addEventListener('pointerdown', e => {
-    const m = e.target.closest('.mic'); if (!m) return;
-    e.preventDefault(); e.stopPropagation(); m.setPointerCapture?.(e.pointerId);
-    if (handsFree) return;
-    const a = byName.get(m.dataset.agent); if (!a) return;
-    downAt = performance.now(); start(a, m);
-  });
-  document.addEventListener('pointerup', e => {
-    if (!rec || !e.target.closest('.mic')) return;
-    if (handsFree) { stop(); return; }
-    if (performance.now() - downAt < 300) { handsFree = true; say(rec.agent, T.handsFree(rec.agent.name), 'rec'); return; }
-    stop();
-  });
-  document.addEventListener('pointercancel', e => { if (rec && e.target.closest('.mic')) stop(false); });
-  document.addEventListener('click', e => { if (e.target.closest('.mic')) { e.preventDefault(); e.stopPropagation(); } }, true);
-  addEventListener('keydown', e => { if (e.key === 'Escape' && rec) stop(false); });
+  // Bound once per document: this page's, and the floating panel's (Document Picture-in-Picture) when it opens.
+  const bindMic = (doc, win) => {
+    doc.addEventListener('pointerdown', e => {
+      const m = e.target.closest('.mic'); if (!m) return;
+      e.preventDefault(); e.stopPropagation(); m.setPointerCapture?.(e.pointerId);
+      if (handsFree) return;
+      const a = byName.get(m.dataset.agent); if (!a) return;
+      downAt = performance.now(); start(a, m);
+    });
+    doc.addEventListener('pointerup', e => {
+      if (!rec || !e.target.closest('.mic')) return;
+      if (handsFree) { stop(); return; }
+      if (performance.now() - downAt < 300) { handsFree = true; say(rec.agent, T.handsFree(rec.agent.name), 'rec'); return; }
+      stop();
+    });
+    doc.addEventListener('pointercancel', e => { if (rec && e.target.closest('.mic')) stop(false); });
+    doc.addEventListener('click', e => { if (e.target.closest('.mic')) { e.preventDefault(); e.stopPropagation(); } }, true);
+    win.addEventListener('keydown', e => { if (e.key === 'Escape' && rec) stop(false); });
+  };
+  bindMic(document, window);
 
   // ── LAS's language: EN | ES on the cover; writes `las lang` (POST /settings/lang) and reloads ──
   if (/^https?:$/.test(location.protocol)) {
@@ -778,7 +817,7 @@ svg.talkwire circle { fill: var(--accent); }
 
   // ── state: one call, polled; a 304 (or the same body) changes nothing on screen ──
   const load = async () => {
-    if (document.hidden || rec) return;
+    if ((document.hidden && !pipWin) || rec) return;
     try {
       const res = await fetch(`${base}/society/state`, { cache: 'no-store', headers: etag ? { 'If-None-Match': etag } : {} });
       if (res.status === 304 || !res.ok) return;
