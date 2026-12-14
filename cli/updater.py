@@ -300,6 +300,14 @@ WIN_STOP = "from cli import winservice as w; w.stop_widget(); w.stop()"
 WIN_START = "from cli import winservice as w; w.start(); w.start_widget()"
 
 
+STT_TOOLS = ("whisper-cli", "whisper", "mlx_whisper", "whisper-cpp")
+
+
+def stt_tools() -> list[str]:
+    """The speech-to-text commands on PATH an agent can decode audio messages with."""
+    return [t for t in STT_TOOLS if shutil.which(t)]
+
+
 def phase_install(old: str, log_path: Path) -> int:
     log = log_path.open("a")
     windows = sys.platform == "win32"
@@ -336,6 +344,12 @@ def phase_install(old: str, log_path: Path) -> int:
         vortexia_ok = Step("Checking vortexia runs under launchd", log).run(["bash", "scripts/ensure-vortexia.sh"])
         if not vortexia_ok:
             print(f"      {yellow('⚠️  vortexia is not under launchd — messages between agents may stop. Run: bash scripts/ensure-vortexia.sh')}")
+
+    # LAS never transcribes (docs/adr/0009): agents decode audio messages with a
+    # speech-to-text of this machine. LAS installs none (no AI in LAS) — it says so.
+    stt = stt_tools()
+    if not stt:
+        print(f"      {yellow('⚠️  no speech-to-text here: agents cannot decode audio messages. Install one: brew install whisper-cpp (light) or brew install openai-whisper')}")
 
     # Bring every agent's .las-agent.json to the canonical shape (fills what
     # is missing, never overwrites). Needs the backend, which start.sh brought up.
