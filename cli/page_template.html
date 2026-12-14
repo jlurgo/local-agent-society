@@ -216,6 +216,13 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   const root = document.documentElement, ui = document.querySelector('meta[name=las-ui-lang]')?.content || root.lang;
   const es = ui.startsWith('es'), archive = root.dataset.kind !== 'page', single = root.dataset.kind === 'card';
   root.dataset.ui = es ? 'es' : 'en';   // shows each card's text in this language (data-l), see the style above
+  // Attributes can't be hidden like elements: a card writes them twice, data-title-es / data-title-en (tooltips,
+  // also SVG <title>-less points) and data-aria-es / data-aria-en, and the one in LAS's language is set here.
+  for (const el of document.querySelectorAll('[data-title-es], [data-title-en], [data-aria-es], [data-aria-en]')) {
+    const pick = k => el.getAttribute(`data-${k}-${es ? 'es' : 'en'}`) ?? el.getAttribute(`data-${k}-${es ? 'en' : 'es'}`);
+    if (pick('title') != null) el.setAttribute('title', pick('title'));
+    if (pick('aria') != null) el.setAttribute('aria-label', pick('aria'));
+  }
   const $ = (s, el = document) => el.querySelector(s);
   const make = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
   const day = iso => new Intl.DateTimeFormat(ui, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
