@@ -269,11 +269,15 @@ def test_a_served_agent_page_carries_las_lang_now(app, tmp_path):
         assert 'name="las-ui-lang" content="en-US"' in text and '<html lang="es-MX">' in text, path
 
 
-def test_both_pages_have_the_language_switch():
+def test_both_pages_have_the_same_dock_language_mic_and_float_always_on_screen():
     root = Path(__file__).parent.parent / "cli"
     for name in ("society_template.html", "page_template.html"):
         text = (root / name).read_text(encoding="utf-8")
-        assert "lang-switch" in text and "/settings/lang" in text and any(f"position: {p}" in text.split(".lang-switch {")[1].split("}")[0] for p in ("absolute", "fixed")), name
+        dock_css = text.split(".dock {")[1].split("}")[0]
+        assert "position: fixed" in dock_css and "bottom:" in dock_css, name
+        assert ".dock .lang" in text and ".dock .mic" in text and ".dock .float" in text, name
+        assert "/settings/lang" in text and "className: 'lang'" in text and "className: 'float'" in text, name
+        assert "documentPictureInPicture" in text and "float=1" in text.replace("'float', '1'", "float=1"), name
 
 
 def test_las_pins_are_stored_newest_first_and_unpin_removes(tmp_path):

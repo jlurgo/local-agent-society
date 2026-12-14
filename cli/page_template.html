@@ -169,25 +169,35 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 .veil { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; gap: 18px; text-align: center; background: oklch(from var(--agent) l c h / .94); color: var(--on-agent); font: 700 clamp(22px, 3vw, 34px)/1.2 var(--display); }
 .veil button { justify-self: center; background: var(--on-agent); color: var(--agent); font: 700 17px/1 var(--display); }
 
-/* ── the page's mic: hold to talk, release to send (only when served by the backend) ── */
-.talk { position: fixed; right: 20px; bottom: 20px; z-index: 10; display: flex; align-items: center; gap: 12px; flex-direction: row-reverse; pointer-events: none; }
-.talk :is(button, a).mic { pointer-events: auto; text-decoration: none; width: 64px; height: 64px; border-radius: 50%; padding: 0; display: grid; place-items: center; background: var(--agent); color: var(--on-agent);
-  box-shadow: 0 0 0 3px var(--sheet), 0 6px 18px oklch(from var(--agent) .2 .05 h / .35); touch-action: none; -webkit-user-select: none; user-select: none; position: relative; }
-.talk :is(button, a).mic svg { width: 28px; height: 28px; fill: currentColor; }
-.talk button.mic::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--accent); opacity: 0; transform: scale(calc(1 + var(--level, 0) * .5)); transition: transform .08s linear; }
-.talk[data-state=rec] button.mic { background: var(--bad); color: #fff; }
-.talk[data-state=rec] button.mic::after { opacity: .9; border-color: var(--bad); }
-.talk[data-state=send] button.mic { opacity: .6; }
-.talk .say { pointer-events: auto; background: var(--sheet); color: var(--ink); font: 600 15px/1.3 var(--display); padding: 10px 14px; box-shadow: 0 0 0 1px var(--line); max-width: min(320px, calc(100vw - 120px)); }
-.talk .say:empty { display: none; }
-.talk ~ .news, body:has(.talk) .news { bottom: 100px; }
-@media (max-width: 520px) { .talk { right: 12px; bottom: 12px; } .talk button.mic { width: 56px; height: 56px; } }
-/* LAS's language (`las lang`): EN | ES at the cover's top right; absolute, so using it moves nothing */
-.lang-switch { position: absolute; top: clamp(10px, 1.4vw, 18px); right: var(--gutter); z-index: 3; display: flex; gap: 2px; font: 700 12px/1 var(--display); letter-spacing: .06em; }
-.lang-switch button { all: unset; cursor: pointer; padding: 6px 8px; border-radius: 4px; color: inherit; opacity: .55; }
-.lang-switch button:is(:hover, :focus-visible), .lang-switch button[aria-pressed=true] { opacity: 1; }
-.lang-switch button[aria-pressed=true] { box-shadow: inset 0 -2px currentColor; cursor: default; }
-.lang-switch button:focus-visible { outline: 2px solid currentColor; }
+/* ── the dock: the page's controls as one solid object, always on screen at the bottom right — a slab in the agent's
+   ink with the language on its left (EN over ES), the mic on its right (hold to talk, release to send; only when served
+   by the backend) and its top-right corner folded down: the float triangle. The LAS home page has the same dock. ── */
+.dock { --dock-bg: var(--agent); --dock-ink: var(--on-agent); position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 10;
+  display: grid; grid-template-columns: 42px 90px; height: 80px; box-sizing: border-box; background: var(--dock-bg); color: var(--dock-ink); border: 2px solid var(--dock-ink); box-shadow: 0 0 0 2px var(--dock-bg); }
+.dock:not(:has(.mic)) { grid-template-columns: 42px 40px; }
+.dock button { all: unset; box-sizing: border-box; cursor: pointer; }
+.dock .lang { grid-column: 1; display: grid; grid-template-rows: 1fr 1fr; border-right: 2px solid var(--dock-ink); }
+.dock .lang button { display: grid; place-items: center; font: 800 14px/1 var(--display); letter-spacing: .04em; }
+.dock .lang button + button { border-top: 2px solid var(--dock-ink); }
+.dock .lang button[aria-pressed=true] { background: var(--dock-ink); color: var(--dock-bg); cursor: default; }
+.dock .lang button[aria-pressed=false]:hover { background: color-mix(in oklab, var(--dock-ink) 22%, var(--dock-bg)); }
+.dock button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.dock .mic { grid-column: 2; grid-row: 1; place-self: center; text-decoration: none; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--dock-ink); color: var(--dock-bg);
+  box-shadow: 0 0 0 3px var(--dock-bg), 0 0 0 5px var(--dock-ink); touch-action: none; -webkit-user-select: none; user-select: none; position: relative; }
+.dock .mic svg { width: 26px; height: 26px; fill: currentColor; }
+.dock button.mic::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 3px solid var(--bad); opacity: 0; transform: scale(calc(1 + var(--level, 0) * .5)); transition: transform .08s linear; }
+.dock[data-state=rec] button.mic { background: var(--bad); color: #fff; }
+.dock[data-state=rec] button.mic::after { opacity: .9; }
+.dock[data-state=send] button.mic { opacity: .6; }
+/* the fold: the corner itself, in the border's ink; pressed (the float is open, or this is the float) it folds back */
+.dock .float { position: absolute; top: -2px; right: -2px; width: 38px; height: 38px; }
+.dock .float::before { content: ""; position: absolute; inset: 0; background: var(--dock-ink); clip-path: polygon(0 0, 100% 0, 100% 100%); transition: clip-path .15s; }
+.dock .float:is(:hover, :focus-visible)::before { clip-path: polygon(-12% 0, 100% 0, 100% 112%); }
+.dock .float.back { top: 0; right: 0; width: 34px; height: 34px; background: var(--dock-bg); }
+.dock .float.back::before { clip-path: polygon(0 0, 100% 100%, 0 100%); }
+.dock .say { position: absolute; right: -2px; bottom: calc(100% + 12px); background: var(--sheet); color: var(--ink); font: 600 15px/1.3 var(--display); padding: 10px 14px; box-shadow: 0 0 0 1px var(--line); width: max-content; max-width: min(320px, calc(100vw - 40px)); }
+.dock .say:empty { display: none; }
+body:has(.dock) .news { bottom: 116px; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; } }
 </style>
 <!-- /las:head -->
@@ -365,9 +375,12 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } });
   }
   const pageAgentName = /^https?:$/.test(location.protocol) ? ($('meta[name=las-agent]')?.content || '') : '';
-  // LAS's language: EN | ES on the cover of a served page (it writes the backend's `las lang`), then reload.
+  // The dock (bottom right, always on screen): one object holding LAS's language, the mic and the float fold.
+  let dockEl = null;
+  const dock = () => dockEl ||= document.body.appendChild(make('div', { className: 'talk dock' }));
+  // LAS's language: EN | ES in the dock of a served page (it writes the backend's `las lang`), then reload.
   if (!single && /^https?:$/.test(location.protocol)) {
-    const sw = make('div', { className: 'lang-switch', role: 'group', ariaLabel: es ? 'Idioma de LAS' : 'LAS language' });
+    const sw = make('div', { className: 'lang', role: 'group', ariaLabel: es ? 'Idioma de LAS' : 'LAS language' });
     for (const [code, label, name] of [['en', 'EN', 'English'], ['es', 'ES', 'Español']]) {
       const b = sw.appendChild(make('button', { type: 'button', textContent: label, title: name, lang: code }));
       b.setAttribute('aria-pressed', String((code === 'es') === es));
@@ -380,7 +393,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
         try { (window.top !== window && top.location.origin === location.origin ? top : window).location.reload(); } catch { location.reload(); }
       });
     }
-    $('.cover')?.append(sw);
+    dock().append(sw);
   }
   // Pins: the backend keeps them (/agents/<name>/pins), so the Mac's tab and the phone show the same cards on top.
   const pinBase = (location.pathname.startsWith('/device/') ? '/device' : '') + `/agents/${encodeURIComponent(pageAgentName)}/pins`;
@@ -476,7 +489,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   // Opened as a file, the browser gives no mic: the same button takes you to the served page, which has one.
   const named = $('meta[name=las-agent]')?.content;
   if (location.protocol === 'file:' && named && !archive) {
-    const talk = document.body.appendChild(make('div', { className: 'talk' }));
+    const talk = dock();
     const go = talk.appendChild(make('a', { className: 'mic', href: `http://las.localhost:8700/agents/${encodeURIComponent(named)}/page/${location.hash}`,
       title: es ? 'Abrir con micrófono (este archivo no puede usarlo)' : 'Open with the microphone (this file cannot use it)' }));
     go.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59a6 6 0 0 0 5-5.91Z"/></svg>';
@@ -484,7 +497,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     talk.appendChild(make('p', { className: 'say', textContent: es ? 'Tocá para abrir con micrófono' : 'Tap to open with the mic' }));
   }
   if (served && pageAgent && !archive && navigator.mediaDevices?.getUserMedia) {
-    const talk = document.body.appendChild(make('div', { className: 'talk' }));
+    const talk = dock();
     const mic = talk.appendChild(make('button', { className: 'mic', type: 'button', title: es ? `Mantené apretado para hablarle a ${pageAgent}` : `Hold to talk to ${pageAgent}` }));
     mic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59a6 6 0 0 0 5-5.91Z"/></svg>';
     mic.setAttribute('aria-label', mic.title);
@@ -557,6 +570,37 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     });
     mic.addEventListener('pointercancel', () => stop(false));
     addEventListener('keydown', e => { if (e.key === 'Escape' && rec) { stop(false); tell(es ? 'Cancelado.' : 'Cancelled.', 2000); } });
+  }
+
+  // The dock's fold (its top-right corner): this page in a small always-on-top window of its own (Document
+  // Picture-in-Picture: Chrome/Edge 116+, macOS, Windows, Linux) — an iframe of this same address with ?float=1, the
+  // same responsive page. Pressed while that window is open (a press closes it); inside it, it folds back: back to
+  // the big window.
+  const floating = new URLSearchParams(location.search).has('float');
+  if (!single && /^https?:$/.test(location.protocol) && (floating || 'documentPictureInPicture' in window)) {
+    const fold = dock().appendChild(make('button', { type: 'button', className: 'float' }));
+    let pip = null;
+    const sync = () => {
+      fold.classList.toggle('back', !!(floating || pip));
+      fold.title = floating || pip ? (es ? 'Volver a la ventana grande' : 'Back to the big window') : (es ? 'Flotar: esta página en una ventanita siempre encima' : 'Float: this page in a small always-on-top window');
+      fold.setAttribute('aria-label', fold.title);
+    };
+    sync();
+    fold.addEventListener('click', async () => {
+      if (floating) { try { top.close(); } catch {} return; }
+      if (pip) return pip.close();
+      try {
+        const w = await documentPictureInPicture.requestWindow({ width: 440, height: 680 });
+        w.document.title = document.title;
+        w.document.body.style.cssText = 'margin:0;overflow:hidden';
+        const f = w.document.body.appendChild(w.document.createElement('iframe'));
+        f.allow = 'microphone; clipboard-write';
+        f.style.cssText = 'display:block;width:100vw;height:100vh;border:0';
+        const u = new URL(location.href); u.searchParams.set('float', '1'); f.src = u.href;
+        pip = w; sync();
+        w.addEventListener('pagehide', () => { pip = null; sync(); });
+      } catch {}
+    });
   }
 
   // One live tab per page: a newer copy (opened by `las page` where the browser can't be asked for its tabs)

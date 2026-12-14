@@ -61,12 +61,6 @@ html.zoomed { overflow: hidden; }
   .mast h1 { padding-bottom: clamp(30px, 4vw, 60px); }
   .mast .cover-text { width: auto; padding-left: 0; }
 }
-/* LAS's language (`las lang`): EN | ES at the cover's top right; absolute, so using it moves nothing */
-.lang-switch { position: fixed; top: 10px; right: max(16px, var(--gutter)); z-index: 45; background: var(--agent); color: var(--on-agent); padding: 2px; border-radius: 6px; display: flex; gap: 2px; font: 700 12px/1 var(--display); letter-spacing: .06em; }
-.lang-switch button { padding: 6px 8px; border-radius: 4px; opacity: .55; }
-.lang-switch button:is(:hover, :focus-visible), .lang-switch button[aria-pressed=true] { opacity: 1; }
-.lang-switch button[aria-pressed=true] { box-shadow: inset 0 -2px currentColor; cursor: default; }
-.lang-switch button:focus-visible { outline: 2px solid currentColor; }
 
 .tile { color: var(--cover-ink); display: flex; align-items: center; gap: .4em; padding: 3px 0 4px; font: 600 18px/1.2 var(--display); letter-spacing: -.01em; break-inside: avoid; text-align: left; max-width: 100%; }
 .tile::before { content: ""; width: .6em; height: .6em; background: var(--agent); box-shadow: 0 0 0 1.5px oklch(from var(--cover-ink) l c h / .5); flex: none; }
@@ -191,24 +185,36 @@ html.zoomed { overflow: hidden; }
 .plate { position: fixed; left: 0; top: 0; z-index: 30; background: var(--agent); transform-origin: 0 0; pointer-events: none; }
 
 /* ── talking: one recorder; a cable runs from it to the card it talks to ── */
-.talking { position: fixed; right: max(16px, env(safe-area-inset-right)); top: 136px; z-index: 40; background: var(--agent); color: var(--on-agent); font: 650 17px/1.3 var(--display);
+.talking { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: 116px; z-index: 40; background: var(--agent); color: var(--on-agent); font: 650 17px/1.3 var(--display);
   padding: 13px 18px 14px; max-width: min(380px, calc(100vw - 32px)); box-shadow: 0 0 0 3px var(--paper); display: flex; gap: 10px; align-items: center; }
 .talking::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 3px var(--on-agent); flex: none; }
 .talking[data-state=idle]::before { display: none; }
 .talking[data-state=send]::before { background: currentColor; animation: talk .9s ease-in-out infinite; }
-/* the one mic: fixed at the top right, in the ink of the agent it talks to, its name beside it */
-.onemic { position: fixed; top: 58px; right: max(16px, var(--gutter)); z-index: 41; display: flex; flex-direction: row-reverse; align-items: center; gap: 10px; }
-.onemic .mic { width: 64px; height: 64px; background: var(--agent); color: var(--on-agent); box-shadow: 0 0 0 3px var(--on-agent), 0 0 0 5px var(--agent); }
+/* ── the dock: the page's controls as one solid object, always on screen at the bottom right — a slab with the
+   language on its left (EN over ES), the mic on its right, and its top-right corner folded down: the float triangle.
+   The agent page has the same dock (page_template.html). Flat ink, the border in the contrasting color. ── */
+.dock { --dock-bg: #1f2050; --dock-ink: #fff; position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 41;
+  display: grid; grid-template-columns: 42px 90px; height: 80px; box-sizing: border-box; background: var(--dock-bg); color: var(--dock-ink); border: 2px solid var(--dock-ink); box-shadow: 0 0 0 2px var(--dock-bg); }
+.dock .lang { grid-column: 1; display: grid; grid-template-rows: 1fr 1fr; border-right: 2px solid var(--dock-ink); }
+.dock .lang button { font: 800 14px/1 var(--display); letter-spacing: .04em; }
+.dock .lang button + button { border-top: 2px solid var(--dock-ink); }
+.dock .lang button[aria-pressed=true] { background: var(--dock-ink); color: var(--dock-bg); cursor: default; }
+.dock .lang button[aria-pressed=false]:hover { background: color-mix(in oklab, var(--dock-ink) 22%, var(--dock-bg)); }
+.dock button:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+.dock .mic { grid-column: 2; grid-row: 1; place-self: center; width: 56px; height: 56px; background: var(--agent); color: var(--on-agent); box-shadow: 0 0 0 3px var(--on-agent), 0 0 0 5px var(--agent); }
 /* At rest the mic is neutral, in the page's own colors, with no name: it takes an agent's ink only while you hold it. */
-.onemic:not(.live) { --agent: #fff; --on-agent: #1f2050; }
-.onemic:not(.live) .to { display: none; }
-.onemic.live .mic { cursor: grabbing; }
-.onemic .mic svg { width: 28px; height: 28px; }
-.onemic .to { font: 750 16px/1 var(--display); background: var(--agent); color: var(--on-agent); padding: 8px 10px 9px; }
-.onemic .float { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; display: grid; place-items: start end; opacity: .7; }
-.onemic .float::before { content: ""; width: 11px; height: 11px; background: var(--agent); clip-path: polygon(0 0, 100% 0, 100% 100%); box-shadow: none; }
-.onemic .float.back::before { clip-path: polygon(0 0, 0 100%, 100% 100%); }
-.onemic .float:hover, .onemic .float:focus-visible { opacity: 1; }
+.dock:not(.live) { --agent: #fff; --on-agent: #1f2050; }
+.dock:not(.live) .to { display: none; }
+.dock.live .mic { cursor: grabbing; }
+.dock .mic svg { width: 26px; height: 26px; }
+/* the fold: the corner itself, in the border's ink; pressed (the float is open, or this is the float) it folds back */
+.dock .float { position: absolute; top: -2px; right: -2px; width: 38px; height: 38px; }
+.dock .float::before { content: ""; position: absolute; inset: 0; background: var(--dock-ink); clip-path: polygon(0 0, 100% 0, 100% 100%); transition: clip-path .15s; }
+.dock .float:is(:hover, :focus-visible)::before { clip-path: polygon(-12% 0, 100% 0, 100% 112%); }
+.dock .float.back::before { clip-path: polygon(0 0, 100% 100%, 0 100%); background: var(--dock-ink); }
+.dock .float.back { top: 0; right: 0; width: 34px; height: 34px; background: var(--dock-bg); }
+.dock:has(.mic[hidden]) { grid-template-columns: 42px 40px; }
+.dock .to { position: absolute; right: -2px; bottom: calc(100% + 12px); white-space: nowrap; font: 750 16px/1 var(--display); background: var(--agent); color: var(--on-agent); padding: 8px 10px 9px; }
 svg.talkwire { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 39; pointer-events: none; overflow: visible; }
 svg.talkwire path { fill: none; stroke: var(--agent); stroke-width: 4; stroke-linecap: round; }
 svg.talkwire circle { fill: var(--agent); }
@@ -275,7 +281,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     noMic: 'El navegador no dio el micrófono. Permitilo en el candado de la barra de direcciones.',
     empty: 'Todavía no hay agentes en esta Mac. Creá uno con las agent new.', idle: 'en reposo', away: 'en otra máquina',
     focusNote: t => `Tocá #${t} de nuevo para ver a todos.`,
-    everyone: 'Todos los agentes', float: 'Flotar', unfloat: 'Cerrar la ventanita flotante', floatHint: 'Flotar: esta página en una ventanita siempre encima',
+    everyone: 'Todos los agentes', float: 'Flotar', unfloat: 'Volver a la ventana grande', floatHint: 'Flotar: esta página en una ventanita siempre encima',
   } : {
     deck: 'Every agent on this Mac in one place: who is working, on what, and one mic to talk to any of them.',
     pins: 'Pinned',
@@ -292,7 +298,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     noMic: 'The browser gave no microphone. Allow it from the lock in the address bar.',
     empty: 'No agents on this Mac yet. Make one with las agent new.', idle: 'idle', away: 'on another machine',
     focusNote: t => `Tap #${t} again to see everyone.`,
-    everyone: 'Every agent', float: 'Float', unfloat: 'Close the floating window', floatHint: 'Float: this page in a small always-on-top window',
+    everyone: 'Every agent', float: 'Float', unfloat: 'Back to the big window', floatHint: 'Float: this page in a small always-on-top window',
   };
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -338,13 +344,13 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   // ONE mic on the whole page, always on screen at the top right: it talks to the agent you are inside (the zoom),
   // else to the page's mic agent (S.mic_agent: settings `mic_agent`, default System). On the general view, holding it
   // scrolls that agent's card into sight if needed and draws a cable from the mic to it; inside an agent, no cable.
-  const oneMic = make('div', { className: 'onemic' });
+  const oneMic = make('div', { className: 'onemic dock' });
   const oneBtn = oneMic.appendChild(make('button', { type: 'button', className: 'mic', innerHTML: MIC }));
   const oneTo = oneMic.appendChild(make('span', { className: 'to' }));
   const micTarget = () => byName.get(current) || byName.get(S.mic_agent) || S.agents.find(isWorking) || S.agents[0] || null;
   const syncMic = () => {
     const a = micTarget();
-    oneMic.hidden = !canTalk || !a;
+    oneBtn.hidden = !canTalk || !a;
     if (!a) return;
     if (!rec) oneMic.classList.remove('live');
     oneBtn.dataset.agent = a.name;
@@ -401,13 +407,13 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   // 116+, macOS, Windows, Linux): an iframe of this same address with ?float=1, the same responsive page. ──
   let pipWin = null;
   const floating = new URLSearchParams(location.search).has('float');
-  // Float: a tiny triangle in the mic's top-right corner, nothing more; inside the floating window it closes it.
+  // The dock's fold (its top-right corner): float this page in a small always-on-top window; pressed while that
+  // window is open (a press closes it); inside the floating window it folds back: back to the big window.
   const floatBtn = oneMic.appendChild(make('button', { type: 'button', className: 'float' }));
   const syncFloat = () => {
     floatBtn.hidden = !floating && !('documentPictureInPicture' in window);
-    const back = floating || pipWin;
-    floatBtn.classList.toggle('back', !!back);
-    floatBtn.title = back ? T.unfloat : T.floatHint; floatBtn.setAttribute('aria-label', floatBtn.title);
+    floatBtn.classList.toggle('back', !!(floating || pipWin));
+    floatBtn.title = floating || pipWin ? T.unfloat : T.floatHint; floatBtn.setAttribute('aria-label', floatBtn.title);
   };
   floatBtn.addEventListener('click', async () => {
     if (floating) { try { top.close(); } catch {} return; }
@@ -417,7 +423,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
       w.document.title = 'LAS';
       w.document.body.style.cssText = 'margin:0;overflow:hidden;background:#1f2050';
       const f = w.document.body.appendChild(w.document.createElement('iframe'));
-      f.allow = 'microphone; clipboard-write';
+      f.allow = 'microphone; clipboard-write; fullscreen';
       f.style.cssText = 'display:block;width:100vw;height:100vh;border:0';
       f.src = `${location.origin}${location.pathname}?float=1`;
       pipWin = w; syncFloat();
@@ -758,7 +764,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
 
   // ── LAS's language: EN | ES on the cover; writes `las lang` (POST /settings/lang) and reloads ──
   if (/^https?:$/.test(location.protocol)) {
-    const sw = make('div', { className: 'lang-switch', role: 'group', ariaLabel: es ? 'Idioma de LAS' : 'LAS language' });
+    const sw = make('div', { className: 'lang', role: 'group', ariaLabel: es ? 'Idioma de LAS' : 'LAS language' });
     for (const [code, label, name] of [['en', 'EN', 'English'], ['es', 'ES', 'Español']]) {
       const b = sw.appendChild(make('button', { type: 'button', textContent: label, title: name, lang: code }));
       b.setAttribute('aria-pressed', String((code === 'es') === es));
@@ -770,7 +776,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
         } catch {}
       });
     }
-    document.body.append(sw);   // fixed at the top right, over the cover and an agent's view alike
+    oneMic.append(sw);   // in the dock, always on screen, over the cover and an agent's view alike
   }
 
   $('.mast .deck').textContent = T.deck;
