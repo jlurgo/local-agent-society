@@ -64,26 +64,28 @@ html.zoomed { overflow: hidden; }
 .mast .roll i { flex: 1; background: var(--c); }
 .mast .roll i.on { flex: 3; }
 
-/* the panel: the web twin of the widget's panel — every agent of this Mac as a small tile in its color, in a fixed
-   (alphabetical) place; tap one to pick it, then hold the mic to talk to it, or open its page. */
-.panel { padding-top: clamp(18px, 2.4vw, 32px); display: grid; gap: 12px; }
-.panel .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
-.tile { position: relative; aspect-ratio: 1; background: var(--agent); color: var(--on-agent); border-radius: 10px; padding: 6px; display: grid; place-items: center; text-align: center; font: 800 12.5px/1.12 var(--display); letter-spacing: -.01em; overflow-wrap: break-word; min-width: 0; box-shadow: 0 1px 3px rgb(0 0 0 / .25); }
-.tile.asleep { opacity: .72; }
-.tile .live { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.tile[aria-selected=true] { outline: 3px solid var(--ink); outline-offset: 3px; opacity: 1; }
-.tile:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-.panel .pick { min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 10px 14px; background: var(--sheet); color: var(--ink); border-radius: 10px; font: 600 17px/1.25 var(--display); }
-.panel .pick.ink { background: var(--agent); color: var(--on-agent); }
+/* the panel: the web twin of the widget's panel, in the page's own print look (page-design.md: flat ink, no rounded
+   boxes or soft shadows, big type). Every agent of this Mac as a block of its color, as wide as its name, in a fixed
+   alphabetical place; tap one to pick it, then hold its mic to talk to it, or open its page. */
+.panel { padding-top: clamp(26px, 3.5vw, 48px); display: grid; gap: 14px; }
+.panel .tiles { display: flex; flex-wrap: wrap; gap: 8px; }
+.tile { position: relative; background: var(--agent); color: var(--on-agent); padding: 12px 16px 13px; font: 750 18px/1 var(--display); letter-spacing: -.01em; display: inline-flex; align-items: center; gap: 8px; }
+.tile.live::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.tile.asleep { background: var(--sheet); color: var(--ink); box-shadow: inset 6px 0 0 var(--agent); padding-left: 20px; }
+.tile[aria-selected=true] { box-shadow: 0 0 0 3px var(--paper), 0 0 0 6px var(--ink); }
+.tile.asleep[aria-selected=true] { box-shadow: inset 6px 0 0 var(--agent), 0 0 0 3px var(--paper), 0 0 0 6px var(--ink); }
+.tile:focus-visible { outline: 3px solid var(--accent); outline-offset: 5px; }
+.panel .pick { min-height: 84px; display: flex; align-items: center; gap: 16px; padding: 16px 20px; background: var(--sheet); color: var(--ink); border-bottom: 3px solid var(--ink); font: 600 18px/1.25 var(--display); }
+.panel .pick.ink { background: var(--agent); color: var(--on-agent); border-bottom-color: transparent; }
 .panel .pick .who { flex: 1; min-width: 0; }
-.panel .pick .who b { font-size: 22px; font-weight: 850; letter-spacing: -.02em; display: block; }
-.panel .pick .who small { font-size: 15px; font-weight: 500; opacity: .85; }
-.panel .pick .go { font: 700 15px/1 var(--display); padding: 10px 12px; border-radius: 8px; box-shadow: inset 0 0 0 2px currentColor; }
+.panel .pick .who b { font-size: clamp(26px, 3vw, 36px); font-weight: 850; line-height: 1; letter-spacing: -.03em; display: block; }
+.panel .pick .who small { display: block; margin-top: 6px; font: 400 16px/1.35 var(--text); }
+.panel .pick .go { font: 650 16px/1 var(--display); padding: 10px 12px 11px; box-shadow: inset 0 0 0 2px currentColor; }
 .panel .pick .mic { width: 52px; height: 52px; }
 body.pip { margin: 0; background: var(--paper); overflow: auto; }
-body.pip .panel { padding: 10px; }
-body.pip .panel .tiles { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
-body.pip .tile { font-size: 11px; }
+body.pip .panel { padding: 0 0 12px; gap: 10px; }
+body.pip .panel .tiles { padding: 0 10px; gap: 6px; }
+body.pip .tile { font-size: 16px; padding: 9px 12px 10px; }
 body.pip .panel .pick .who small, body.pip .panel .pick .go:not(.float) { display: none; }
 body.pip .panel .pick { position: sticky; top: 0; z-index: 2; }
 .society { position: relative; max-width: 1600px; margin: 0 auto; padding: 0 var(--gutter) 120px; }
@@ -415,9 +417,8 @@ svg.talkwire circle { fill: var(--accent); }
     if (picked && !byName.has(picked)) picked = null;
     const sorted = [...all].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
     tiles.replaceChildren(...sorted.map(a => {
-      const t = inked(make('button', { type: 'button', className: 'tile' + (!isWorking(a) && a.inactive ? ' asleep' : ''), textContent: a.name.replace(/([a-z])([A-Z])/g, '$1\u200B$2'), title: a.short_description || a.name }), a);
+      const t = inked(make('button', { type: 'button', className: 'tile' + (!isWorking(a) && a.inactive ? ' asleep' : '') + (isWorking(a) || a.speaking ? ' live' : ''), textContent: a.name, title: a.short_description || a.name }), a);
       t.setAttribute('role', 'option'); t.setAttribute('aria-selected', String(a.name === picked)); t.dataset.name = a.name;
-      if (isWorking(a) || a.speaking) t.append(make('i', { className: 'live' }));
       return t;
     }));
     const a = picked && byName.get(picked);
