@@ -1238,6 +1238,12 @@ function mosaicKeyFor(win, spaceId = spaces.getSpaceForWindow(win)) {
 /** Should this widget be grown right now, and why (for the audit). */
 function desiredTileState(win, st) {
   if (!st.allowed) return { want: false, why: 'expandWhenHidden off', space: null, mode: 'pref' };
+  // Growing exists only for Mission Control's Space thumbnails — macOS only.
+  // Elsewhere (Windows, Linux) the visibility fallback grew a widget that was
+  // merely covered and Windows' occlusion never reported it visible again, so
+  // it stayed a full-screen banner instead of coming back to its place
+  // (seen on ba-win). Never grow there; a grown one shrinks back.
+  if (process.platform !== 'darwin') return { want: false, why: `no Spaces on ${process.platform} — never grows`, space: null, mode: 'platform' };
   const space = spaces.getSpaceForWindow(win);
   const current = space != null ? spaces.getCurrentSpaceForWindow(win) : null;
   if (space != null && current != null) {

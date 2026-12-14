@@ -869,7 +869,7 @@ test('mosaicTiles is deterministic per seed and uses whole pixels that meet exac
 // with stand-ins for Electron (windows, screen, ipcMain), lib/spaces.js and
 // the log, so the decisions below are the shipped code's, not a re-statement.
 
-function loadReconciler() {
+function loadReconciler({ platform = 'darwin' } = {}) {
   const src = readSrc('main.js');
   const start = src.indexOf('function mosaicTiles(count, workArea, seed = 0) {');
   const end = src.indexOf('// ── face buttons: "Open"');
@@ -893,11 +893,11 @@ function loadReconciler() {
   const fakeFs = { writeFileSync: () => {} };
   const make = new Function(
     'windows', 'spaces', 'screen', 'log', 'ipcMain', 'BrowserWindow', 'fs', 'path', 'SESSION_LOG_PATH',
-    'occlusionExpandedWindows', 'collapsedBounds', 'expandedWindows', 'setTimeout',
+    'occlusionExpandedWindows', 'collapsedBounds', 'expandedWindows', 'setTimeout', 'process',
     `${section}\nreturn { reconcileTiles, tileStateOf, mosaicTiles, applyTileSettings, tileSettings, TILE_EXPAND_SETTLE_MS, TILE_COLLAPSE_SETTLE_MS, TILE_FLAP_MAX, TILE_SETTINGS_LIMITS };`
   );
   const api = make(env.windows, spaces, screen, log, ipcMain, {}, fakeFs, path, '/tmp/widget.log',
-    env.occlusionExpandedWindows, env.collapsedBounds, env.expandedWindows, () => 0);
+    env.occlusionExpandedWindows, env.collapsedBounds, env.expandedWindows, () => 0, { platform });
   env.add = (name, space, { stubborn = false } = {}) => {
     let bounds = { x: 10, y: 10, width: 200, height: 120 };
     const win = {
@@ -996,6 +996,23 @@ test('reconciler: without Space info, an occlusion fight latches compact instead
   grows = r.env.logs.filter(([, m]) => /: grow/.test(m)).length;
   assert.ok(grows <= r.TILE_FLAP_MAX, `grew ${grows} times in a fight — must latch after ${r.TILE_FLAP_MAX}`);
   assert.ok(r.env.logs.some(([lvl, m]) => lvl === 'warn' && /staying compact/.test(m)), 'the latch is logged');
+});
+
+test('reconciler: on Windows a covered widget never grows, and a grown one comes back to its place', () => {
+  const r = loadReconciler({ platform: 'win32' });
+  const win = r.env.add('System', null);                  // no Spaces on Windows
+  const st = r.tileStateOf(win);
+  st.reportedHidden = true;                               // covered by another app's window
+  let t = runFor(r, 0, 60 * 1000);
+  assert.equal(r.env.occlusionExpandedWindows.has(win), false, 'covered on Windows must stay compact');
+  assert.deepEqual(win.getBounds(), { x: 10, y: 10, width: 200, height: 120 });
+  // A widget left grown (by an older build) shrinks back even if Windows still says "hidden".
+  r.env.collapsedBounds.set(win, win.getBounds());
+  r.env.occlusionExpandedWindows.add(win);
+  win.setBounds({ x: 0, y: 0, width: 1000, height: 800 });
+  runFor(r, t, r.TILE_COLLAPSE_SETTLE_MS + 1000);
+  assert.equal(r.env.occlusionExpandedWindows.has(win), false);
+  assert.deepEqual(win.getBounds(), { x: 10, y: 10, width: 200, height: 120 }, 'back to its compact place');
 });
 
 test('reconciler: the shrink delay is a live setting — raising it holds the banner longer', () => {
