@@ -103,8 +103,35 @@ def las_claude_command() -> str:
 
 
 def inside_claude_session() -> bool:
-    """Claude Code sets CLAUDECODE in the shells it spawns (its `!` prompt, Bash tool)."""
-    return bool(os.environ.get("CLAUDECODE"))
+    """Claude Code sets CLAUDECODE in the shells it spawns (its `!` prompt, Bash tool). The variable alone is not
+    proof: an app started from inside a Claude session (a terminal app launched by an agent) hands it to every
+    window it opens afterwards, so a brand-new terminal looked "inside Claude" and `las claude` refused to start
+    (seen 2026-12-14: Ghostty carried CLAUDECODE=1). So it also needs a `claude` process among this one's
+    ancestors; where the process tree can't be read (Windows, no `ps`), the variable decides as before."""
+    if not os.environ.get("CLAUDECODE"):
+        return False
+    ancestors = _ancestor_names()
+    return True if ancestors is None else any("claude" in n for n in ancestors)
+
+
+def _ancestor_names(limit: int = 40) -> list[str] | None:
+    """Lower-cased command names of this process's ancestors, nearest first; None if unknown."""
+    if sys.platform == "win32":
+        return None
+    names, pid = [], os.getppid()
+    try:
+        for _ in range(limit):
+            if pid <= 1:
+                break
+            out = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(pid)], capture_output=True, text=True, timeout=2).stdout.strip()
+            if not out:
+                break
+            ppid, _, comm = out.partition(" ")
+            names.append(os.path.basename(comm.strip()).lower())
+            pid = int(ppid)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return names
 
 
 DEFAULT_CLAUDE_RUNTIME = "claude"

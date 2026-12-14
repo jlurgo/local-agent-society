@@ -356,6 +356,7 @@ def test_las_claude_help_lists_only_our_scoped_subcommands():
 def test_las_claude_inside_a_claude_session_guides_instead_of_nesting(monkeypatch, tmp_path):
     calls, *_ = _chain_spies(monkeypatch, tmp_path)
     monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr(bridge_mod, "_ancestor_names", lambda: ["zsh", "claude"])
     result = CliRunner().invoke(cli, ["claude", "--resume"])
     assert result.exit_code == 0
     assert "already inside a Claude session" in result.output
