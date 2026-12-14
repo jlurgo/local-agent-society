@@ -201,7 +201,9 @@ html.zoomed { overflow: hidden; }
 .dock .lang button[aria-pressed=true] { background: var(--dock-ink); color: var(--dock-bg); cursor: default; }
 .dock .lang button[aria-pressed=false]:hover { background: color-mix(in oklab, var(--dock-ink) 22%, var(--dock-bg)); }
 .dock button:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
-.dock .mic { grid-column: 2; grid-row: 1; place-self: center; width: 56px; height: 56px; background: var(--agent); color: var(--on-agent); box-shadow: 0 0 0 3px var(--on-agent), 0 0 0 5px var(--agent); }
+.dock .mic { grid-column: 2; grid-row: 1; place-self: center; width: 56px; height: 56px; background: var(--agent); color: var(--on-agent); box-shadow: 0 0 0 3px var(--on-agent), 0 0 0 5px var(--agent);
+  transition: background-color .7s ease, color .7s ease, box-shadow .7s ease; }   /* white → the agent's ink, gradually; dragged onto another agent, into its ink */
+@media (prefers-reduced-motion: reduce) { .dock .mic { transition: none; } }
 /* At rest the mic is neutral, in the page's own colors, with no name: it takes an agent's ink only while you hold it. */
 .dock:not(.live) { --agent: #fff; --on-agent: #1f2050; }
 .dock:not(.live) .to { display: none; }
@@ -352,7 +354,8 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     const a = micTarget();
     oneBtn.hidden = !canTalk || !a;
     if (!a) return;
-    if (!rec) oneMic.classList.remove('live');
+    // released: the mic goes back to white, its ink taken off (an inline --agent would beat .dock:not(.live))
+    if (!rec) { oneMic.classList.remove('live'); oneMic.style.removeProperty('--agent'); oneMic.style.removeProperty('--on-agent'); }
     oneBtn.dataset.agent = a.name;
     oneBtn.title = T.hold(a.name); oneBtn.setAttribute('aria-label', T.hold(a.name));
     oneTo.textContent = a.name;

@@ -110,4 +110,14 @@ def test_skill_teaches_the_page_and_ships_its_design_guide_to_claude_and_codex()
     assert "## 11. Your page" in SKILL and "the page is not a log" in SKILL and "page-design.md" in SKILL
     assert (root / ".claude/skills/las-agent/page-design.md").exists()
     for installer in ("install.sh", "install.ps1"):
-        assert ".agents" in (root / installer).read_text(encoding="utf-8")
+        text = (root / installer).read_text(encoding="utf-8")
+        assert ".agents" in text and "las-design" in text, installer
+
+
+def test_the_design_skill_covers_the_look_the_dock_both_languages_and_all_terrain_responsive():
+    root = Path(__file__).parent.parent / ".claude/skills/las-design"
+    skill = (root / "SKILL.md").read_text(encoding="utf-8")
+    assert skill.startswith("---\nname: las-design\n")
+    for topic in ("## 1. The look", "halftone", "## 3. The dock", "## 4. Both languages", "All-terrain responsive", "aspect ratio", "zoom", "2700"):
+        assert topic in skill, topic
+    assert (root / "cards.md").exists() and "data-l" in (root / "cards.md").read_text(encoding="utf-8")

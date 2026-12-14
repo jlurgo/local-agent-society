@@ -48,7 +48,7 @@ img, video, svg, canvas, iframe { display: block; max-width: 100%; }
 .cover :focus-visible { outline-color: currentColor; }
 .cover .art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
 .masthead { font-weight: 900; font-stretch: 100%; line-height: .8; letter-spacing: -.03em; white-space: nowrap; font-size: 15vw; padding: clamp(24px, 4vw, 52px) var(--gutter) 0; text-wrap: nowrap; }
-.cover-text { align-self: end; width: min(100%, 660px); padding: 40px var(--gutter) clamp(28px, 4vw, 56px); display: grid; gap: 20px; }
+.cover-text { align-self: end; width: min(100%, 660px); padding: clamp(40px, 7svh, 96px) var(--gutter) clamp(28px, 4vw, 56px); display: grid; gap: 20px; }
 .cover-text .deck { font: 700 clamp(26px, 3vw, 42px)/1.1 var(--display); letter-spacing: -.02em; text-wrap: balance; }
 .goals { list-style: none; margin: 6px 0 0; padding: 0; font: 500 18px/1.4 var(--display); }
 .goals li { padding: 11px 0; border-top: 2px solid currentColor; }
@@ -57,8 +57,9 @@ img, video, svg, canvas, iframe { display: block; max-width: 100%; }
 [data-kind=archive] .masthead, [data-kind=card] .masthead { font-size: clamp(40px, 8vw, 110px); }
 
 /* ── contents ── */
-.contents { max-width: 1400px; margin: 0 auto; padding: clamp(28px, 5vw, 64px) var(--gutter); font-family: var(--display); }
-.contents ol { list-style: none; margin: 0; padding: 0; }
+.contents { padding: clamp(28px, 5vw, 64px) var(--gutter); font-family: var(--display); }
+.contents ol { list-style: none; margin: 0; padding: 0; columns: 34em; column-gap: clamp(28px, 4vw, 64px); }
+.contents li { break-inside: avoid; }
 .contents li a { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; padding: 12px 0; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; font-size: clamp(19px, 2vw, 25px); font-weight: 650; line-height: 1.2; letter-spacing: -.01em; }
 .contents li a:hover { color: var(--accent); border-color: var(--accent); }
 .contents time { font-size: 15px; font-weight: 450; letter-spacing: 0; color: var(--ink-2); white-space: nowrap; }
@@ -67,7 +68,7 @@ img, video, svg, canvas, iframe { display: block; max-width: 100%; }
 
 /* ── cards: full spreads, newest first ── */
 .cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(28px, 5vw, 72px); padding-bottom: 96px; }
-.card { width: min(1400px, 100%); margin: 0 auto; background: var(--sheet); }
+.card { background: var(--sheet); }   /* the whole width, always: more room means bigger visuals and more columns, never a centered strip */
 .card > header { background: var(--agent); color: var(--on-agent); padding: clamp(22px, 3vw, 44px) var(--gutter) clamp(24px, 3vw, 44px); display: grid; gap: 14px; }
 .card > header h2 { font-size: clamp(36px, 6vw, 92px); font-weight: 850; line-height: .95; letter-spacing: -.035em; max-width: 17ch; }
 .card > header .lead { font-size: clamp(20px, 1.9vw, 27px); line-height: 1.4; max-width: 48ch; }
@@ -163,6 +164,8 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 .card { container-type: inline-size; }
 @container (max-width: 900px) { .body > :is(.half, .third, .two-thirds) { grid-column: 1 / -1; } .body > .quarter { grid-column: span 6; } }
 @container (max-width: 520px) { .body > .quarter { grid-column: 1 / -1; } .card > header h2 { font-size: 38px; } .card > header .lead { font-size: 19px; } .body h3 { font-size: 24px; } }
+/* wide and short (a landscape phone, a big monitor zoomed out): the cover leaves the first cards in sight */
+@media (min-aspect-ratio: 16/10) { .cover { min-height: 72svh; } }
 @media (max-width: 800px) { body { font-size: 18px; } .cover { min-height: 72svh; } }
 @media (max-width: 520px) { body { font-size: 17px; } .cover { min-height: 60svh; } .cover-text .deck { font-size: 24px; } .goals { font-size: 16px; } .contents li a { font-size: 18px; } }
 
@@ -262,7 +265,9 @@ body:has(.dock) .news { bottom: 116px; }
     head.style.fontSize = '100px'; head.style.width = 'max-content';
     const s = getComputedStyle(head), pad = parseFloat(s.paddingLeft) * 2, text = head.offsetWidth - pad;
     head.style.width = '';
-    head.style.fontSize = Math.min(100 * (cover.clientWidth - pad) / text, innerHeight * .5) + 'px';
+    // as wide as the cover, but never taller than ~a third of the screen: a short, wide window (a monitor zoomed out,
+    // a phone on its side) keeps the deck and the first cards in sight
+    head.style.fontSize = Math.min(100 * (cover.clientWidth - pad) / text, innerHeight * (innerWidth > innerHeight * 1.4 ? .3 : .5)) + 'px';
   };
 
   // Cover art: a halftone of sound waves, printed in the agent's ink. The name seeds it, so every agent has its own.

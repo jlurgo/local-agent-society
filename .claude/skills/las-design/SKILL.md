@@ -1,0 +1,83 @@
+---
+name: las-design
+description: The LAS design language — read it before designing, building or restyling anything a person looks at in Local Agent Society: an agent's page and its cards (communication.html), the LAS home page, the phone app, a floating window, any screen an agent publishes. Covers the print look (one ink per agent, flat, big type), the halftone cover ("la mancha"), the dock (language, mic, float), both languages, and all-terrain responsive design — every width, aspect ratio and browser zoom, from a phone to a corner of a big monitor zoomed out.
+---
+
+# LAS design
+
+LAS screens look like a magazine printed in one ink. Every agent owns a color (its widget color, `--agent`), and everything it shows is printed in that ink on paper: solid slabs of color, big confident type, a halftone of sound waves on the cover. The LAS home page is the same magazine in the app's own ink (navy `#1f2050`, mint `#8fe3c9`), with every agent's card as a slab of its color. The phone app is the same pages, not a redesign.
+
+The bar is a professional art director's, not a dashboard's. If a screen looks like a generic admin panel, it is wrong even if it works.
+
+Read `cards.md` in this folder before writing a card on an agent's page: it is the craft of a card (deciding what to show, the kit, the words).
+
+## 1. The look
+
+- **One ink.** Color only through the page's variables, so it follows the agent's color and dark mode: `--agent` / `--on-agent` (solid areas and the text on them), `--accent` (the ink as text or line on paper), `--sheet`, `--paper`, `--tint`, `--line`, `--ink`, `--ink-2`; `--c1`…`--c4` for data series; `--ok --warn --bad` only for state, always with a word beside them. Never a hard-coded color in an agent's card. In canvas, read the computed color of an element (`getComputedStyle(el).color`).
+- **Flat print.** Solid fills, rules (2–3px lines), type. No rounded boxes with soft shadows, no gradients or glass as decoration, no emoji as icons, no uppercase micro-labels above titles, no one highlighted word in a title.
+- **Scale is hierarchy.** One loud element per screen or card; everything else quiet. Big type (display titles in `clamp()`, nothing under 15px), big visuals, few of them. Never a grid of small equal boxes.
+- **Two typefaces**, already set: `--display` (Archivo) for titles, labels, numbers and data; `--text` (Literata) for reading. `font-variant-numeric: tabular-nums` where numbers line up. `text-wrap: balance` on titles, `pretty` on paragraphs.
+- **Motion explains or answers.** Animate what moves in reality or what the reader just touched. No entrance effects on scroll. Loops run only while visible (`IntersectionObserver`), can be paused, and respect `prefers-reduced-motion`.
+- **Contrast is non-negotiable:** WCAG AA at least (4.5:1 text, 3:1 large text and controls). Text on `--agent` is `--on-agent`, already chosen for contrast; never put `--ink` on `--agent`.
+
+## 2. The cover and its halftone ("la mancha")
+
+Every page opens with a cover: the name set huge and flush left (900 weight, line-height .8, negative tracking), under it the deck (what this is, one or two lines, 700 weight) and a few rules-separated lines; the right side belongs to the halftone.
+
+The halftone is a field of dots on a hexagonal grid whose sizes follow the interference of three circular waves — sound made visible. It is drawn on a `<canvas class="art">` behind the cover, in the cover's ink (`--on-agent` on the agent's color; mint on the LAS navy). The recipe, as in `cli/page_template.html` and `cli/society_template.html`:
+
+- **Seeded by the name** (FNV-1a over the characters, then a small PRNG): three sources `{x: .5–1.1, y: .25–1.1, k: 14–40, v: .5–1.2}` in units of the cover's size, so every agent has its own pattern, stable across visits.
+- **Grid:** step `max(12px, W/90)`, rows `step * .866` apart, odd rows offset by half a step.
+- **Dot radius:** `step * .56–.6 * edge * max(0, (a/3 + .75–.85) / (1.75–1.85))`, where `a` is the sum of `sin(distance / max(W, H) * k * 2 - t * v)` over the sources; dots under .5px are skipped.
+- **Quiet zone:** the dots fade in from the right edge of the text (`edge` ramps over ~20–30% of the width), so the name and deck sit on clean ink. Under ~900px wide there is no quiet zone; the halftone goes behind everything at low alpha (.12–.2) so text stays readable.
+- **Alive but calm:** redraw at most ~30 fps, `t = ms / 1400`, only while the cover is on screen, never under `prefers-reduced-motion` (draw one still frame). Canvas sized to `devicePixelRatio` (max 2) and redrawn on resize and after fonts load.
+
+Never replace it with a stock image or a gradient, and never put it behind running text at full strength.
+
+## 3. The dock
+
+Every page has one dock: a single solid object fixed at the bottom right, always on screen, in the page's ink with a border in the contrasting ink. It holds:
+
+- **the language** on its left, EN over ES; the active one is filled;
+- **the mic** on its right, a circle: hold to talk, release to send, a short tap is hands-free;
+- **the float fold**, its top-right corner folded down as a big triangle in the border's ink: it floats the page in an always-on-top window, and inside that window it folds back to mean "back to the big window".
+
+It is one figure, not loose buttons. Touch targets are at least 40×40px. Nothing else a reader must click goes in the bottom-right corner (about 160×110px), because the dock covers it. A future settings wheel belongs in the dock too, not elsewhere. The pages build the dock themselves; an agent's card never adds its own mic or language switch.
+
+## 4. Both languages
+
+The person flips every page between English and Spanish with the dock (or `las lang en|es`), and voices follow. Everything an agent writes exists twice, side by side, marked `data-l="es"` / `data-l="en"`; only LAS's language shows. Attributes are written as `data-title-es/-en` and `data-aria-es/-en`. Script-drawn text reads `meta[name=las-ui-lang]`. Numbers, code, commands and names are written once, outside `data-l`. Both versions are written by someone fluent, not machine-literal: same meaning, natural phrasing, same length when possible so the layout holds in both. Check both.
+
+## 5. All-terrain responsive ("4×4")
+
+A LAS screen must be the best it can be in **every** viewport, not merely not broken. People use these pages on a phone in portrait and landscape, on a laptop, on a big monitor, in a 420×640 floating window, and in a corner of a big monitor zoomed out to 33% — where the page sees a viewport of 2700×1150 CSS pixels or more. Browser zoom changes the CSS viewport, so zooming out is just a very wide (and often short) screen; zooming in is a narrow one.
+
+Design for the space you are given:
+
+- **Width, height and aspect ratio together.** Lay out by the space, not by device names. A wide and short viewport (`min-aspect-ratio: 16/9`, or wide with little height) wants horizontal arrangements: the cover becomes a strip (text beside the name), side-by-side columns, more grid columns. A tall narrow one wants one column and a cover that does not eat the first screen. Make sure some content shows above the fold in every case.
+- **No fixed caps on the page.** Never a `max-width` column centered in an empty sheet. Content spans the sheet; grids add columns as it widens (`repeat(auto-fill, minmax(min(100%, 330px), 1fr))`); only running text is limited (`max-width: 66ch`). On a huge viewport, give the extra room to more columns and bigger visuals, never to empty margins.
+- **Fluid sizing.** Type and spacing with `clamp(min, preferred, max)`; for display type use both axes when height matters (`clamp(96px, min(21vw, 30vh), 330px)`) so a short window doesn't get a giant name. Gutters scale (`clamp(16px, 4vw, 64px)`).
+- **Container queries for components.** A card adapts to its own width (`container-type: inline-size` and `@container`), so the same card works in a 4-column grid, full width, the phone, and a floating window.
+- **Real viewport units.** `svh`/`dvh` for heights on phones (the URL bar), `env(safe-area-inset-*)` for notches and home indicators — the dock respects them.
+- **Input, not device.** `@media (hover: none)` shows what hover would reveal; `(pointer: coarse)` gets 44px targets. Never depend on hover alone.
+- **Images and SVG scale.** `max-width: 100%`, SVG with a `viewBox` designed ~1200 units wide and text ≥20 units, `aspect-ratio` on media so nothing jumps while loading.
+- **Nothing scrolls sideways** except a table inside its own scroller.
+
+## 6. The phone app
+
+The phone app shows the same pages the Mac serves (`/device/society/`, `/device/agents/<name>/page/`), so everything above applies unchanged: same cover, same halftone, same cards, same dock without its mic (the app has its own). A person with several computers sees each machine as one section of the same magazine (each machine's name as a band title, its agents under it) or picks a machine from a list; the aesthetic never drops to a plain list of rows.
+
+## 7. Look before you hand it over
+
+Screenshot and look, every time, at least at:
+
+| viewport | why |
+|---|---|
+| 390×844 | phone portrait |
+| 844×390 | phone landscape: short and wide |
+| 420×640 | the floating window |
+| 1300×800 | laptop |
+| 1920×1080 | monitor |
+| 2700×1150 | big monitor zoomed out, the extreme |
+
+In English and in Spanish, light and dark. Check the console. Then ask: does every size use its space well, or does any leave a narrow strip, a giant empty margin, or a cover that hides everything? Does anything overlap the dock, get cut, or turn unreadable? Is the one important thing obvious at a glance? If you can't see it in this session, say so instead of claiming it looks right.

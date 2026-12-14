@@ -231,8 +231,10 @@ foreach ($s in "local-agent-voice", "local-agent-pronunciation", "local-agent-wi
 }
 # Codex reads user skills from ~\.agents\skills.
 foreach ($root in $skills, (Join-Path $env:USERPROFILE ".agents\skills")) {
-    New-Item -ItemType Directory -Force (Join-Path $root "las-agent") | Out-Null
-    Copy-Item -Force (Join-Path $Repo ".claude\skills\las-agent\*.md") (Join-Path $root "las-agent")
+    foreach ($skill in "las-agent", "las-design") {   # las-design: the design language every page and card follows
+        New-Item -ItemType Directory -Force (Join-Path $root $skill) | Out-Null
+        Copy-Item -Force (Join-Path $Repo ".claude\skills\$skill\*.md") (Join-Path $root $skill)
+    }
 }
 
 # ── 6. This machine's identity in the society (first time only) ──────────────
