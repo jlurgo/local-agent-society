@@ -156,6 +156,12 @@ def _cards(text: str) -> list[dict]:
         block = m[0]
         attr = {k: (re.search(rf'data-{k}="([^"]*)"', block) or [None, ""])[1] for k in ("created", "updated")}
         title = re.search(r"<h2[^>]*>(.*?)</h2>", block, re.S)
+        # A bilingual title (data-l="es" / "en", page-design.md): LAS's language, else the first.
+        if title and 'data-l="' in title[1]:
+            lang = "es" if society.ui_locale(None).startswith("es") else "en"
+            parts = dict(re.findall(r'<[^>]*data-l="(es|en)"[^>]*>(.*?)</', title[1], re.S))
+            if parts:
+                title = (None, parts.get(lang) or next(iter(parts.values())))
         start = text.count("\n", 0, m.start()) + 1
         out.append({"id": m["id"], "block": block, **attr, "start": start, "end": start + block.count("\n") - 1,
                     "title": html.unescape(re.sub(r"<[^>]+>", "", title[1])).strip() if title else m["id"]})

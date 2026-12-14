@@ -224,7 +224,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   const nav = $('.contents');
   if (single) nav.remove();
   else if (cards.length) nav.append(make('ol', {}, ...cards.map(c => make('li', {}, make('a', { href: '#' + c.id },
-    make('span', { textContent: $('h2', c).textContent }), make('time', { dateTime: c.dataset.updated, textContent: day(c.dataset.updated) }))))));
+    make('span', { textContent: $('h2', c).innerText }), make('time', { dateTime: c.dataset.updated, textContent: day(c.dataset.updated) }))))));
   else nav.append(make('p', { className: 'empty', textContent: archive ? (es ? 'No hay tarjetas archivadas.' : 'No archived cards.')
     : (es ? 'Pedime que te explique algo en profundidad y lo armo acá, en una tarjeta.' : 'Ask me to explain something in depth and I will build it here, on a card.') }));
   const archived = +$('meta[name=las-archived]').content;
@@ -402,7 +402,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   }
   if (!archive && pageAgentName) fetch(pinBase, { cache: 'no-store' }).then(r => r.ok ? r.json() : { pins: [] }).then(d => { pins = d.pins || []; applyPins(); }).catch(() => {});
   for (const c of cards) {
-    const title = $('h2', c)?.textContent.trim() || c.id, ref = `[${agentName} — ${title}]\n`;
+    const title = $('h2', c)?.innerText.trim() || c.id, ref = `[${agentName} — ${title}]\n`;
     const h = $(':scope > header', c), body = $(':scope > .body', c);
     if (h && !c.hasAttribute('data-nocopy')) h.append(button(es ? 'Copiar la tarjeta entera' : 'Copy the whole card', () => {
       const lead = $('.lead', h);
