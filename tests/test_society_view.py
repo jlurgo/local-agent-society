@@ -321,3 +321,9 @@ def test_home_cards_are_a_little_see_through_with_a_contrast_floor():
     home = (Path(__file__).parent.parent / "cli" / "society_template.html").read_text(encoding="utf-8")
     assert "color-mix(in srgb, var(--agent) var(--solid, 92%), transparent)" in home
     assert "setProperty('--solid', solidOf(a) + '%')" in home and ">= 4.5" in home
+
+
+def test_a_page_opened_as_a_file_shows_the_mic_hint_only_on_the_mic():
+    page = (Path(__file__).parent.parent / "cli" / "page_template.html").read_text(encoding="utf-8")
+    assert "className: 'say hint'" in page
+    assert ".dock:not(:has(.mic:is(:hover, :focus-visible))) .say.hint { display: none; }" in page

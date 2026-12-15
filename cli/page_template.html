@@ -207,6 +207,9 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 .dock .float.back::before { clip-path: polygon(0 0, 100% 100%, 0 100%); }
 .dock .say { position: absolute; right: -2px; top: calc(100% + 12px); background: var(--sheet); color: var(--ink); font: 600 15px/1.3 var(--display); padding: 10px 14px; box-shadow: 0 0 0 1px var(--line); width: max-content; max-width: min(320px, calc(100vw - 40px)); }
 .dock .say:empty { display: none; }
+/* opened as a file: the hint only while on the mic, never parked over the name (the dock is at the top) */
+.dock .say.hint { pointer-events: none; }
+.dock:not(:has(.mic:is(:hover, :focus-visible))) .say.hint { display: none; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; } }
 </style>
 <!-- /las:head -->
@@ -506,7 +509,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
       title: es ? 'Abrir con micrófono (este archivo no puede usarlo)' : 'Open with the microphone (this file cannot use it)' }));
     go.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59a6 6 0 0 0 5-5.91Z"/></svg>';
     go.setAttribute('aria-label', go.title);
-    talk.appendChild(make('p', { className: 'say', textContent: es ? 'Tocá para abrir con micrófono' : 'Tap to open with the mic' }));
+    talk.appendChild(make('p', { className: 'say hint', textContent: es ? 'Tocá para abrir con micrófono' : 'Tap to open with the mic' }));
   }
   if (served && pageAgent && !archive && navigator.mediaDevices?.getUserMedia) {
     const talk = dock();
