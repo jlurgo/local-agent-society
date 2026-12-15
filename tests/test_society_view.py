@@ -315,3 +315,9 @@ def test_each_agent_is_a_link_and_one_tab_per_view_not_per_page():
     for text in (home, page):                                                    # same agent = same view, on both pages
         assert "new BroadcastChannel('las-tabs')" in text and "data.view !== view" in text
     assert "'agent:' + name.toLowerCase()" in home and "'agent:' + named.toLowerCase()" in page
+
+
+def test_home_cards_are_a_little_see_through_with_a_contrast_floor():
+    home = (Path(__file__).parent.parent / "cli" / "society_template.html").read_text(encoding="utf-8")
+    assert "color-mix(in srgb, var(--agent) var(--solid, 92%), transparent)" in home
+    assert "setProperty('--solid', solidOf(a) + '%')" in home and ">= 4.5" in home
