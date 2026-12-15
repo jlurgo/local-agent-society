@@ -319,6 +319,8 @@ screen; the widget's own name/log stay visible above it:
   widget balloons to a big, click-through, full-screen name banner instead
   of just disappearing; shrinks back once its Space is on screen again (see
   **Shrink delay** below).
+  A mini widget does the same: it marks its desktop with the banner and comes
+  back as the mini widget, in its place.
   When several widgets share the same macOS Space, they tile that Space's
   screen as a mosaic (halves for 2, one of five layouts for 3, a 2-column
   grid for 4+) instead of overlapping — grouped per `(display, Space)`, not

@@ -580,8 +580,8 @@ function createWidgetWindow(name, { forgetPosition = false } = {}) {
   };
   win.on('move', persistBounds);
   win.on('resize', persistBounds);
-  // The icon's popup follows the icon around.
-  win.on('move', () => { const p = popups.get(name); if (p && !p.isDestroyed()) followAnchor(p); });
+  // The icon's popup follows the icon around (not the banner it grows into off-Space).
+  win.on('move', () => { if (occlusionExpandedWindows.has(win)) return; const p = popups.get(name); if (p && !p.isDestroyed()) followAnchor(p); });
 
   // Persist which Space this widget is on right now. There's no Electron/
   // AppKit event for "the user dragged this window to another Space" — so

@@ -206,7 +206,9 @@ test('size toggle: double-click on the top strip switches sticky ↔ icon; a res
   const widget = read('renderer', 'widget.js');
   assert.match(widget, /titleStripEl\.addEventListener\('dblclick', \(\) => window\.las\.toggleIconMode\(\)\)/);
   assert.match(widget, /if \(e\.clientY - r\.top < r\.height \/ 2\) window\.las\.toggleIconMode\(\);\n  else window\.las\.togglePopup\(\);/, 'icon: top half = full size, lower half = buttons');
-  assert.match(widget, /!!prefs\.expandWhenHidden && !prefs\.iconMode/, 'an icon never balloons into a mosaic tile');
+  assert.match(widget, /reportVisibility\(document\.visibilityState === 'hidden', !!prefs\.expandWhenHidden\);/, 'an icon marks its desktop too, if the setting is on');
+  assert.match(widget, /!!\(prefs && prefs\.iconMode\) && !widgetEl\.classList\.contains\('occlusion-expanded'\)/, 'grown, the banner replaces the icon face');
+  assert.match(widget, /onPrefsChanged\(\(next\) => \{[\s\S]{0,160}reportVisibility\(\)/, 'the setting changed in the popup reaches the icon');
   const html = read('renderer', 'index.html');
   assert.match(html, /id="iconFace"/);
   assert.match(html, /id="titleStrip"/);

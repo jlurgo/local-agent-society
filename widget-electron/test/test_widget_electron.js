@@ -1021,6 +1021,22 @@ test('reconciler: on Windows a covered widget never grows, and a grown one comes
   assert.deepEqual(win.getBounds(), { x: 10, y: 10, width: 200, height: 120 }, 'back to its compact place');
 });
 
+test('reconciler: an icon grows into its desktop\'s banner and comes back an icon, only with the setting on', () => {
+  const r = loadReconciler();
+  const win = r.env.add('Arca', 2n);                     // off the Space being shown
+  win.isIcon = true; win.iconSize = 64;
+  win.setBounds({ x: 500, y: 400, width: 64, height: 64 });
+  r.tileStateOf(win).allowed = false;
+  let t = runFor(r, 1_000_000, 10_000);
+  assert.equal(win.getBounds().width, 64, 'setting off: it stays an icon');
+  r.tileStateOf(win).allowed = true;
+  t = runFor(r, t, 10_000);
+  assert.ok(win.getBounds().width > 500, 'setting on: the whole desktop');
+  r.env.spaceOf.set(win, 1n);                            // the human is back on its Space
+  runFor(r, t, 5_000);
+  assert.deepEqual(win.getBounds(), { x: 500, y: 400, width: 64, height: 64 }, 'same icon, same place');
+});
+
 test('reconciler: the shrink delay is a live setting — raising it holds the banner longer', () => {
   const r = loadReconciler();
   const win = r.env.add('Tortuga', 1n);

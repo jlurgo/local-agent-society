@@ -361,7 +361,8 @@ makeWindowMover(titleStripEl);
 titleStripEl.addEventListener('dblclick', () => window.las.toggleIconMode());
 
 function applyIconMode() {
-  const on = !isPopup && !!(prefs && prefs.iconMode);
+  // Grown off-Space, an icon shows the same banner as a sticky (the desktop's sign): the icon face steps aside.
+  const on = !isPopup && !!(prefs && prefs.iconMode) && !widgetEl.classList.contains('occlusion-expanded');
   widgetEl.classList.toggle('icon-mode', on);
   iconFaceEl.innerHTML = '';
   if (!on) return;
@@ -657,6 +658,7 @@ gearEl.addEventListener('click', () => setSettingsOpen(!settingsOpen));
 window.las.onPrefsChanged((next) => {
   prefs = next;
   applyPrefsToDom();
+  reportVisibility();   // "Expand when hidden" changed in the icon's popup: the icon is the one that grows
   if (prefs.mute) stopCurrentSpeech();
 });
 // Another widget's ⚙ on this agent's tile: show the settings.
@@ -779,14 +781,15 @@ const RESTORE_DELAY_MS = 0; // main's reconciler has its own collapse settle; re
 // the fallback signal when the Space can't be read, and applies the face.
 function reportVisibility() {
   if (isPopup) return;
-  // An icon never balloons into a mosaic tile: it is already the smallest face.
-  window.las.reportVisibility(document.visibilityState === 'hidden', !!prefs.expandWhenHidden && !prefs.iconMode);
+  // Sticky or icon alike: the one thing that decides is the agent's "Expand when hidden" setting.
+  window.las.reportVisibility(document.visibilityState === 'hidden', !!prefs.expandWhenHidden);
 }
 
 window.las.onOcclusionState((expanded) => {
   if (expanded === occlusionExpanded) return;
   occlusionExpanded = expanded;
   widgetEl.classList.toggle('occlusion-expanded', expanded);
+  applyIconMode();
   fitNameToBox();
 });
 
