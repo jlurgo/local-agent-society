@@ -80,7 +80,15 @@ if (-not $PSScriptRoot) {
     $dev = Join-Path $env:USERPROFILE "Development"
     $clone = Join-Path $dev "local-agent-society"
     New-Item -ItemType Directory -Force $dev | Out-Null
-    if (Test-Path (Join-Path $clone ".git")) { git -C $clone pull -q --no-rebase --no-edit }
+    if (Test-Path (Join-Path $clone ".git")) {
+        # npm rewrites package-lock.json on install, and a changed one refuses the pull. Nobody edits them here.
+        git -C $clone checkout -q -- bridge/package-lock.json widget-electron/package-lock.json
+        git -C $clone pull -q --no-rebase --no-edit
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host (T "ERROR: could not update $clone (see the git error above). Nothing was changed." "ERROR: no se pudo actualizar $clone (ver el error de git arriba). No se cambi{o} nada.") -ForegroundColor Red
+            return
+        }
+    }
     else { git clone -q https://github.com/josetabuyo/local-agent-society.git $clone }
     if (-not (Test-Path (Join-Path $clone "install.ps1"))) {
         Write-Host (T "ERROR: could not download Local Agent Society into $clone (see the git error above)." "ERROR: no se pudo descargar Local Agent Society en $clone (ver el error de git arriba).") -ForegroundColor Red
@@ -107,6 +115,16 @@ function Refresh-Path {
     foreach ($d in @("$env:LOCALAPPDATA\Programs\Git\cmd", "$env:ProgramFiles\Git\cmd", "${env:ProgramFiles(x86)}\Git\cmd")) {
         if ((Test-Path (Join-Path $d "git.exe")) -and ($env:Path -notlike "*$d*")) { $env:Path = "$env:Path;$d" }
     }
+}
+# Git kept for good: found only by its folder, it works in this run and nowhere else (`git` in a new terminal,
+# `las update`, the backend's update check all fail). Put that folder on the user's Path (Joel, 2026-12-15).
+function Save-GitPath {
+    $machine = [Environment]::GetEnvironmentVariable("Path", "Machine"); $user = [Environment]::GetEnvironmentVariable("Path", "User")
+    foreach ($d in "$machine;$user".Split(";")) {
+        if ($d.Trim() -and [IO.File]::Exists($d.Trim().TrimEnd("\") + "\git.exe")) { return }
+    }
+    $g = Get-Command git -ErrorAction SilentlyContinue
+    if ($g) { [Environment]::SetEnvironmentVariable("Path", ((@($user, (Split-Path $g.Source -Parent)) | Where-Object { $_ }) -join ";"), "User") }
 }
 function Install-From($url, $file, $arguments) {
     $dest = Join-Path $env:TEMP $file
@@ -147,6 +165,11 @@ if (-not (Node-Ok)) {
     }
 }
 if (-not (Have git)) { Write-Host (T "ERROR: Git is not installed. Install it from https://git-scm.com/download/win, open a new PowerShell and run the same line again." "ERROR: Git no est{a} instalado. Instalalo desde https://git-scm.com/download/win, abr{i} un PowerShell nuevo y corr{e} la misma l{i}nea otra vez."); exit 1 }
+Save-GitPath
+if (-not (Node-Ok)) { Write-Host (T "ERROR: Node.js 22 could not be installed. Install it from https://nodejs.org (LTS), open a new PowerShell and run the same line again." "ERROR: no se pudo instalar Node.js 22. Instalalo desde https://nodejs.org (LTS), abr{i} un PowerShell nuevo y corr{e} la misma l{i}nea otra vez."); exit 1 }
+# Installing over a running LAS: Windows locks the files of what runs (the widget's build, the venv). `las update` stops it itself.
+$lasExe = Join-Path $LasBin "las.exe"
+if (-not $Update -and (Test-Path $lasExe)) { & $lasExe stop 2>&1 | Out-Null }
 Write-Host "         git $(git --version) | python $(py -3.12 --version) | node $(node --version)"
 
 # ── 1. vortexia (sibling repo, the message broker) ────────────────────────────
@@ -200,9 +223,14 @@ if ($widgetTree -and $built -eq $widgetTree -and (Test-Path $widgetExe)) {
     Push-Location $widget
     npm install --no-audit --no-fund -q 2>&1 | Out-Null; Check "npm install (widget)"
     # A running widget locks dist\win-unpacked: the caller stops it first.
+    $buildStart = Get-Date
     npm run build:win 2>&1 | Out-Null
     Pop-Location
-    if ($widgetTree -and (Test-Path $widgetExe)) { Set-Content -Path $widgetStamp -Value $widgetTree -Encoding ascii }
+    # Stamped only when the build really wrote a new app: a failed one leaves the old files in place.
+    $asar = Join-Path $widget "dist\win-unpacked\resources\app.asar"
+    $fresh = (Test-Path $asar) -and (Get-Item $asar).LastWriteTime -ge $buildStart.AddSeconds(-2)
+    if (-not $fresh) { Write-Host (T "         WARNING: the widget was not rebuilt (is it still open?) - close it and run this again" "         AVISO: el widget no se recompil{o} ({?}sigue abierto?) - cerralo y corr{e} esto otra vez") }
+    if ($widgetTree -and $fresh -and (Test-Path $widgetExe)) { Set-Content -Path $widgetStamp -Value $widgetTree -Encoding ascii }
 }
 if (Test-Path (Join-Path $widget "dist\win-unpacked\Local Agent Society.exe")) { Write-Host (T "         widget built" "         widget compilado") }
 else { Write-Host (T "         WARNING: the widget build produced no .exe - see widget-electron\dist" "         AVISO: la compilaci{o}n del widget no produjo un .exe - ver widget-electron\dist") }

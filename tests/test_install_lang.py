@@ -52,3 +52,12 @@ def test_install_ps1_takes_lang_and_keeps_its_strings_ascii():
     assert '[array]::IndexOf($args, "-Lang")' in text and "(Get-Culture).Name" in text and "$env:LAS_LANG" in text
     assert "Requisitos previos" in text and "Instalando Git" in text and "society.set_lang" in text
     assert "function T(" in text and '"{n}" = [char]0xF1' in text
+
+
+def test_windows_installer_keeps_git_on_the_path_and_never_builds_over_a_running_or_stale_las():
+    ps1 = (Path(__file__).parent.parent / "install.ps1").read_text(encoding="utf-8")
+    assert ps1.count("Save-GitPath") == 2                                   # defined and called (Joel, 2026-12-15)
+    assert "checkout -q -- bridge/package-lock.json widget-electron/package-lock.json" in ps1
+    assert "could not update $clone" in ps1                                 # a refused pull stops the install
+    assert ps1.index("& $lasExe stop") < ps1.index('Step "1/8"')            # Windows locks the files of what runs
+    assert "if ($widgetTree -and $fresh" in ps1

@@ -11,26 +11,27 @@ and the relay. Its findings are folded in below.
 
 ## Install on a new Windows PC (Joel's case)
 
-The PC needs Windows 10/11, an internet connection, and Claude Code with a
-logged-in account (`irm https://claude.ai/install.ps1 | iex`, then `claude` once
-to log in). In PowerShell (no Administrator needed):
+The PC needs Windows 10/11, an internet connection and a Claude account. One
+line, in a normal PowerShell window (not Administrator), for a first install and
+to repair or update one:
 
 ```powershell
-mkdir $HOME\Development -Force; cd $HOME\Development
-git clone https://github.com/josetabuyo/local-agent-society.git   # needs Git: winget install Git.Git
-cd local-agent-society
-powershell -ExecutionPolicy Bypass -File install.ps1 -EnvName joel-win
+irm https://raw.githubusercontent.com/josetabuyo/local-agent-society/main/install.ps1 | iex
 ```
 
-`install.ps1` installs whatever is missing (Python 3.12, Node 22), builds
-everything, downloads the voice model, and prints this machine's **public key**.
-To pair with ba-mac, each side adds the other once:
+It installs whatever is missing (Git, Python 3.12, Node 22, Claude Code), clones
+the repo into `$HOME\Development`, builds everything, downloads the voice model,
+asks for this machine's name and shows its pairing code. **Never send a user the
+steps by hand** (`winget install`, `git clone`, …): a Git that is installed but
+not on the PATH stops them at the first `git`, while the line finds it and puts
+it on the PATH (Joel, 2026-12-10 to 12-15). Send commands one per message: pasted
+together, the next line answers the installer's questions.
+
+To pair with another machine, each side pastes the other's code once:
 
 ```powershell
-# on the Windows PC (ba-mac's key comes from José)
-node $HOME\Development\vortexia\src\index.js friends add ba-mac <ba-mac-pubkey>
-# on ba-mac
-node ~/Development/vortexia/src/index.js friends add joel-win <joel-win-pubkey>
+las pair                  # shows this machine's code (vxfriend:...) and copies it
+las pair <friend's code>
 ```
 
 Then, in a new terminal: `cd` to the agent's folder, `las agent new Name --locale es-MX`,

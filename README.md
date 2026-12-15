@@ -19,7 +19,7 @@ Every agent knows the rules. They never talk over each other. They never steal p
 
 ## Requirements
 
-- macOS (arm64; Intel builds untested)
+- macOS (arm64; Intel builds untested), or Windows 10/11 (its installer brings everything below)
 - Python 3.10+ (Homebrew), with `pipx` recommended for the `las` CLI
 - Node.js 18+ (Electron widget and the vortexia broker)
 - [Claude Code CLI](https://claude.ai/code)
@@ -41,6 +41,12 @@ Every agent knows the rules. They never talk over each other. They never steal p
 git clone https://github.com/josetabuyo/local-agent-society
 cd local-agent-society
 ./install.sh            # or: ./install.sh --lang es|en
+```
+
+On Windows, one line in a normal PowerShell window (details: `docs/WINDOWS.md`):
+
+```powershell
+irm https://raw.githubusercontent.com/josetabuyo/local-agent-society/main/install.ps1 | iex
 ```
 
 `--lang` picks the language LAS speaks — the installer itself, the LAS page and the chrome of every agent page and card (on Windows, `install.ps1 -Lang es|en`). Without it, the installer talks in the Mac's own language (Spanish if it is `es*`, else English) but saves nothing: LAS stays on `auto` (follow the agents' voices) or on an earlier choice. Switch any time with `las lang es|en|auto` or the EN | ES at the top right of any LAS page.
