@@ -395,6 +395,8 @@ def send(message, to, scope, from_agent, to_children, deep, to_friends, session,
     else:
         status = "vortexia unreachable — not delivered (is `vortexia start` running?)"
     click.echo(f"{target}: {status}")
+    if result.get("notice"):  # that machine lists no such agent: probably a typo
+        click.echo(f"  ⚠️  {result['notice']}", err=True)
     others = result.get("sessions") or []
     if injected and to and not session and not all_sessions and len(others) > 1:
         # The recipient's own choice decided; say there was one to make.

@@ -29,7 +29,7 @@ MAX_PER_AGENT = 500
 _COMPACT_AT = MAX_PER_AGENT * 3
 _SKIP_KINDS = {
     "probe", "mic-selftest", "mic-selftest-pong", "title-request", "cc",
-    "scope-query", "scope-reply", "vortex-relay-direct-error",
+    "scope-query", "scope-reply", "vortex-relay-direct-error", "vortex-relay-direct-notice",
 }
 _SKIP_PREFIXES = ("[las-channel-probe]", "[las-mic-selftest]", "[las-session-title]")
 # Endpoints that are not agents: the device-audio system mailbox, the queue.

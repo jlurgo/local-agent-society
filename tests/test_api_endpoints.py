@@ -543,19 +543,36 @@ def test_pending_link_none_when_never_pinned(client):
 
 def test_relayed_send_fails_when_the_gateway_rejects_the_name(client, app_module, monkeypatch):
     monkeypatch.setenv("VORTEXIA_ENV_NAME", "ba-mac")
-    monkeypatch.setattr(app_module, "_relay_direct_send", lambda env, e: (True, f'no agent named "{e["to"]}" is known across vortex-relay'))
+    monkeypatch.setattr(app_module, "_relay_direct_send", lambda env, e: (True, f'no agent named "{e["to"]}" is known across vortex-relay', None))
     resp = client.post("/agents/send", json={"to": "Ghost@uy-mac", "message": "hi", "from_agent": "Bob"})
     assert resp.status_code == 404
     assert "Ghost@uy-mac" in resp.json()["detail"] and "no agent named" in resp.json()["detail"]
 
-    monkeypatch.setattr(app_module, "_relay_direct_send", lambda env, e: (True, None))
+    monkeypatch.setattr(app_module, "_relay_direct_send", lambda env, e: (True, None, None))
     resp = client.post("/agents/send", json={"to": "Ghost@uy-mac", "message": "hi", "from_agent": "Bob"})
     assert resp.json() == {"ok": True, "injected": True, "mode": "direct", "relayed": True}
+
+
+def test_a_relayed_send_to_an_unlisted_name_is_sent_and_says_so(client, app_module, monkeypatch):
+    # The gateway keeps the message and names who does exist: a warning, never a 404 (the sender would send it twice).
+    monkeypatch.setenv("VORTEXIA_ENV_NAME", "ba-mac")
+    answer = {"kind": "vortex-relay-direct-notice", "to": "Sistem@uy-mac", "text": "closest name first: System"}
+
+    def watching(topic, envelope, inbox, match, **kw):
+        assert match(answer) and not match({**answer, "to": "Other@uy-mac"})
+        return answer
+    monkeypatch.setattr(app_module.vx, "publish_watching", watching)
+    resp = client.post("/agents/send", json={"to": "Sistem@uy-mac", "message": "hi", "from_agent": "Bob"})
+    assert resp.status_code == 200
+    assert resp.json()["injected"] is True and "System" in resp.json()["notice"]
+
+    answer["kind"] = "vortex-relay-direct-error"
+    assert client.post("/agents/send", json={"to": "Sistem@uy-mac", "message": "hi", "from_agent": "Bob"}).status_code == 404
 
 
 def test_a_long_message_is_accepted(client, app_module, monkeypatch):
     # A 11.5K handoff bounced with 422 string_too_long when the cap was 10000 (2026-10-26).
     monkeypatch.setenv("VORTEXIA_ENV_NAME", "ba-mac")
-    monkeypatch.setattr(app_module, "_relay_direct_send", lambda env, e: (True, None))
+    monkeypatch.setattr(app_module, "_relay_direct_send", lambda env, e: (True, None, None))
     resp = client.post("/agents/send", json={"to": "Ghost@uy-mac", "message": "x" * 50_000, "from_agent": "Bob"})
     assert resp.status_code == 200
