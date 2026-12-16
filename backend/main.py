@@ -230,6 +230,7 @@ SPEAK_MAX_WAIT_S        = 180.0  # absolute ceiling for the playback phase
 SPEAK_PLAY_SLACK_S      = 8.0    # playing → done: real duration + this
 SPEAK_SECONDS_PER_CHAR  = 1 / 12 # ~12 spoken chars per second, when the widget sends no duration
 SPEAK_RETRY_S           = 2.0    # vortexia unreachable → the clip goes back in the queue, try again after this
+SPEAK_RECONNECT_S       = 30.0   # after vortexia comes back, a clip nobody picked up is retried: widgets are still reconnecting
 SPEAK_GAP_S             = 0.3    # breath between two consecutive clips
 
 _speak_acks_lock = threading.Lock()
@@ -280,6 +281,18 @@ def _pop_speak_request():
         if msg is not None:
             save_json(QUEUE_FILE, queue)
     return msg
+
+
+_vortexia_back_at: float | None = None   # time.monotonic() of the last sign that vortexia was down
+
+
+def _note_vortexia_outage() -> None:
+    global _vortexia_back_at
+    _vortexia_back_at = time.monotonic()
+
+
+def _widgets_may_be_reconnecting() -> bool:
+    return _vortexia_back_at is not None and time.monotonic() - _vortexia_back_at < SPEAK_RECONNECT_S
 
 
 def _put_back_speech(clips: list[dict]) -> None:
@@ -364,10 +377,14 @@ def _drain_one() -> bool:
         if not _vortexia_publish(SPEAK_TOPIC, envelope):
             # vortexia is down (an update restarts it): the clip waits. Dropping it
             # emptied a queue of five in a second (uy-mac, 2026-12-16).
+            _note_vortexia_outage()
             _put_back_speech([msg])
             time.sleep(SPEAK_RETRY_S)
             return False
         if not _wait_unless_held(pending["started"], SPEAK_PICKUP_GRACE_S) and _retire_unless_granted(speak_id):
+            if _widgets_may_be_reconnecting():
+                _put_back_speech([msg])
+                return False
             logger.warning(f"[tts] no widget picked up {tag} within {SPEAK_PICKUP_GRACE_S}s — moving on")
             return True
         if not _wait_unless_held(pending["playing"], SPEAK_SYNTH_MAX_S) and _retire_unless_granted(speak_id):
@@ -2641,6 +2658,7 @@ def _watch_env_signals() -> None:
         import paho.mqtt.client as mqtt
         client = mqtt.Client(client_id=f"las-nearby-{uuid.uuid4().hex[:8]}", clean_session=True, protocol=mqtt.MQTTv311)
         client.on_connect = lambda c, *_a: c.subscribe(nb.RECV_TOPIC, qos=0)
+        client.on_disconnect = lambda *_a: _note_vortexia_outage()   # a restart too short for a publish to fail
         client.on_message = lambda _c, _u, msg: _on_env_signal(msg.payload)
         client.reconnect_delay_set(min_delay=1, max_delay=30)
         client.connect_async("localhost", _vortexia_mqtt_port(), keepalive=30)

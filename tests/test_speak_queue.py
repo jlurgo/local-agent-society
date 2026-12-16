@@ -565,3 +565,16 @@ def test_clips_the_digest_could_not_ask_about_go_back_to_the_queue(app_module, t
     app_module.save_json(app_module.REGISTRY_FILE, {"A": {"path": "/nowhere"}})
     app_module._digest_backlogs_once()
     assert c.get("/queue").json() == before
+
+
+def test_a_clip_nobody_picked_up_right_after_an_outage_is_retried(app_module, monkeypatch):
+    # ba-mac, 2026-12-16: vortexia came back and the clip went out before any widget had reconnected
+    monkeypatch.setattr(app_module, "SPEAK_PICKUP_GRACE_S", 0.01)
+    c = TestClient(app_module.app)
+    c.post("/queue/speak", json={"text": "uno", "name": "A"})
+    app_module._note_vortexia_outage()
+    assert app_module._drain_one() is False
+    assert [m["text"] for m in c.get("/queue").json()] == ["uno"]
+    monkeypatch.setattr(app_module, "SPEAK_RECONNECT_S", 0)
+    assert app_module._drain_one() is True
+    assert c.get("/queue").json() == [], "long after the outage, no widget means nobody to speak to"
