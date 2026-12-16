@@ -32,3 +32,23 @@ def test_a_truncated_widget_name_is_still_the_widget():
     assert not mw.counts("(Local Agent Soci)")
     assert not mw.counts("/Applications/Local Agent Society.app/Contents/Frameworks/Local Agent Society Helper (Renderer)")
     assert mw.counts("claude")
+
+
+def test_a_voice_mode_left_on_stops_silencing_everyone(monkeypatch):
+    # uy-mac, 2026-12-16: two Codex voice modes left on silenced both Macs for 80 minutes
+    now = [0.0]
+    on = [(1, "/x/codex-voice-host"), (2, "/x/zoom.us")]
+    monkeypatch.setattr(mw, "capturing", lambda: list(on))
+    monkeypatch.setattr(mw, "_open_since", {})
+    apps = lambda: mw.talking_apps(clock=lambda: now[0])
+    assert apps() == ["codex-voice-host", "zoom.us"]
+    now[0] = mw.OPEN_MIC_MAX_S - 1
+    assert apps() == ["codex-voice-host", "zoom.us"]
+    now[0] = mw.OPEN_MIC_MAX_S + 1
+    assert apps() == ["zoom.us"], "a long call still keeps the voices quiet"
+    on.append((3, "/x/codex-voice-host"))
+    assert "codex-voice-host" in apps(), "one just opened counts, whatever an older one does"
+    del on[0], on[-1]
+    apps()
+    on.append((1, "/x/codex-voice-host"))
+    assert "codex-voice-host" in apps(), "closed and opened again: it counts again"

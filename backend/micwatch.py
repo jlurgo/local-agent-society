@@ -23,6 +23,7 @@ import os
 import struct
 import subprocess
 import sys
+import time
 
 # Basenames (lowercase) never counted as "the user is talking".
 IGNORED = {
@@ -148,6 +149,24 @@ def capturing() -> list[tuple[int, str]]:
     return []
 
 
-def talking_apps(extra_ignored: set[str] | None = None) -> list[str]:
+# A voice mode that keeps the mic open for as long as it is on, talking or not.
+# Left on in a terminal it looked like a dictation with no end: two of them on
+# uy-mac silenced both Macs for 80 minutes, with nothing to say why
+# (2026-12-16). Past OPEN_MIC_MAX_S in one stretch it stops counting, until that
+# process closes the mic and opens it again. A call is never cut short: its apps
+# are not here.
+OPEN_MIC_APPS = {"codex-voice-host"}
+OPEN_MIC_MAX_S = 600.0
+_open_since: dict[tuple[int, str], float] = {}
+
+
+def talking_apps(extra_ignored: set[str] | None = None, clock=time.monotonic) -> list[str]:
     """Names of the apps whose mic use means "the user is talking"."""
-    return sorted({_basename(name) for _pid, name in capturing() if counts(name, extra_ignored)})
+    now = clock()
+    on = {(pid, _basename(name)) for pid, name in capturing() if counts(name, extra_ignored)}
+    for gone in set(_open_since) - on:
+        del _open_since[gone]
+    for key in on:
+        _open_since.setdefault(key, now)
+    return sorted({app for pid, app in on
+                   if app not in OPEN_MIC_APPS or now - _open_since[(pid, app)] < OPEN_MIC_MAX_S})
