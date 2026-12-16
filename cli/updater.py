@@ -271,11 +271,38 @@ def off_main_warning() -> str | None:
             f"Fix: cd {REPO} && git switch main && git pull --no-rebase origin main && las update")
 
 
+def discard_npm_lock_noise(repo: Path, folders: tuple[str, ...] = (".",)) -> list[str]:
+    """`npm install` rewrites package-lock.json and the changed file refuses the next pull.
+    Put it back where only npm touched it: a changed package.json next to it is someone's
+    work, and then neither is touched. Returns the files restored."""
+    restored = []
+    for folder in folders:
+        lock, manifest = (f"{folder}/{f}".removeprefix("./") for f in ("package-lock.json", "package.json"))
+        changed = subprocess.run(["git", "status", "--porcelain", "--", lock, manifest], cwd=repo, capture_output=True, text=True).stdout
+        if [line[3:] for line in changed.splitlines()] != [lock] or changed[:2] != " M":
+            continue
+        if subprocess.run(["git", "checkout", "-q", "--", lock], cwd=repo, capture_output=True).returncode == 0:
+            restored.append(lock)
+    return restored
+
+
+def vortexia_behind(repo: Path | None = None) -> int:
+    """How many commits the vortexia copy still lacks after the install (0 = current, or no way to tell).
+    Its pull failing used to be one line in the log under a "Hooray" (uy-mac, 2026-12-16)."""
+    repo = repo or REPO.parent / "vortexia"
+    if not (repo / ".git").exists():
+        return 0
+    subprocess.run(["git", "fetch", "--quiet"], cwd=repo, capture_output=True)
+    out = subprocess.run(["git", "rev-list", "--count", "HEAD..@{upstream}"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    return int(out) if out.isdigit() else 0
+
+
 def phase_pull(log_path: Path, log) -> int:
     print()
     print(f"  {bold('Updating Local Agent Society')} {dim(f'v{version()} · {head()[:7]}')}")
     print()
     old = head()
+    discard_npm_lock_noise(REPO, ("bridge", "widget-electron"))
     # --no-rebase: a machine with local commits (a fix not pushed yet) merges
     # instead of stopping on "divergent branches"; a real conflict still stops.
     if not Step("Pulling the latest version", log).run(["git", "pull", "--no-rebase", "--no-edit"]):
@@ -322,6 +349,10 @@ def phase_install(old: str, log_path: Path) -> int:
         if not Step(title, log).run(cmd):
             log.close()
             return _fail(log_path)
+
+    behind = vortexia_behind()
+    vortexia_warning = (f"vortexia (the messaging engine) was NOT updated: {behind} commit(s) behind. "
+                        f"See why: cd {REPO.parent / 'vortexia'} && git pull") if behind else None
 
     # Agent configs: .las-agent.json is the only name read (docs/adr/0001
     # addendum) — migrate any pre-rename .agent.json left on this machine.
@@ -379,13 +410,16 @@ def phase_install(old: str, log_path: Path) -> int:
     print()
     print(logo())
     print()
-    if commits:
+    if vortexia_warning:
+        print(f"  {bold(yellow('Not finished.'))} Local Agent Society is at {bold(f'v{version()}')} {dim(f'({new[:7]})')}, but:")
+        print(yellow(f"  ⚠️  {vortexia_warning}"))
+    elif commits:
         print(f"  {bold(green('Hooray!'))} Local Agent Society has been updated to {bold(f'v{version()}')} {dim(f'({new[:7]})')}.")
     else:
         print(f"  {bold(green('All good.'))} Local Agent Society is at {bold(f'v{version()}')} {dim(f'({new[:7]})')}.")
     print(f"  {dim('See the news again:')} las changelog   {dim('Full log:')} {dim(str(log_path))}")
     print()
-    return 0
+    return 1 if vortexia_warning else 0
 
 
 def main(argv: list[str]) -> int:

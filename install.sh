@@ -282,7 +282,10 @@ elif [ -d "$VORTEXIA_DIR/.git" ]; then
     # Already present — pull it too, same as update.sh pulling this repo.
     # Skipping this is exactly how two machines ended up running different
     # vortexia versions with an incompatible wire format for hours today.
-    (cd "$VORTEXIA_DIR" && git pull -q) || echo "         ⚠️  $(t "git pull failed in $VORTEXIA_DIR — leaving existing checkout as-is" \
+    # npm rewrites package-lock.json on install, and a changed one refuses the pull
+    # (uy-mac, 2026-12-16). Put back only npm's change: an edited package.json is someone's work.
+    (cd "$VORTEXIA_DIR" && git diff --quiet HEAD -- package.json && git checkout -q -- package-lock.json) 2>/dev/null || true
+    (cd "$VORTEXIA_DIR" && git pull -q --no-rebase --no-edit) || echo "         ⚠️  $(t "git pull failed in $VORTEXIA_DIR — leaving existing checkout as-is" \
                                                        "git pull falló en $VORTEXIA_DIR — se deja la copia como está")"
 fi
 if [ -d "$VORTEXIA_DIR" ]; then

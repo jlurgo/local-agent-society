@@ -68,3 +68,51 @@ def test_a_copy_off_main_is_told_why_its_pull_brings_nothing(monkeypatch):
     assert "on branch feature/x, 40 commit(s) behind origin/main" in msg and "git switch main" in msg
     fake("main", "3")
     assert "on main, 3 commit(s) behind" in updater.off_main_warning()
+
+
+def _repo_pair(tmp_path):
+    """An upstream with package files and a clone of it."""
+    import subprocess
+
+    def git(cwd, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True, capture_output=True)
+
+    up, copy = tmp_path / "up", tmp_path / "copy"
+    up.mkdir()
+    git(up, "init", "-q", "-b", "main")
+    (up / "package.json").write_text("{}\n")
+    (up / "package-lock.json").write_text('{"node": ">=18"}\n')
+    git(up, "add", ".")
+    git(up, "commit", "-qm", "one")
+    git(tmp_path, "clone", "-q", str(up), str(copy))
+    (up / "package-lock.json").write_text('{"node": ">=20"}\n')
+    git(up, "commit", "-qam", "two")
+    return copy, git
+
+
+def test_a_lock_rewritten_by_npm_does_not_refuse_the_pull(tmp_path):
+    copy, git = _repo_pair(tmp_path)
+    (copy / "package-lock.json").write_text('{"node": ">=20", "npm": 1}\n')
+    assert updater.discard_npm_lock_noise(copy) == ["package-lock.json"]
+    git(copy, "pull", "-q")
+    assert updater.vortexia_behind(copy) == 0
+
+
+def test_a_lock_changed_with_its_package_json_is_someones_work(tmp_path):
+    copy, _ = _repo_pair(tmp_path)
+    (copy / "package.json").write_text('{"dependencies": {}}\n')
+    (copy / "package-lock.json").write_text("mine\n")
+    assert updater.discard_npm_lock_noise(copy) == []
+    assert (copy / "package-lock.json").read_text() == "mine\n"
+
+
+def test_a_vortexia_left_behind_is_counted(tmp_path):
+    copy, _ = _repo_pair(tmp_path)
+    assert updater.vortexia_behind(copy) == 1
+    assert updater.vortexia_behind(tmp_path / "nothing") == 0
+
+
+def test_install_sh_restores_vortexias_lock_before_pulling():
+    from pathlib import Path
+    sh = (Path(updater.__file__).resolve().parents[1] / "install.sh").read_text()
+    assert sh.index("checkout -q -- package-lock.json") < sh.index("git pull -q --no-rebase --no-edit")
