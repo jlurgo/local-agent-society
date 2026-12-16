@@ -661,6 +661,13 @@ KOKORO_VOICES_PATH = KOKORO_DIR / "voices-v1.0.bin"
 
 _kokoro = None
 _kokoro_lock = threading.Lock()
+# A voice must not take the Mac over. onnxruntime's default is one thread per
+# performance core, each spinning while it waits: 284% CPU for a 10 s clip on an
+# M1 Pro (3.8 s to make). Two threads that sleep instead: 132%, 5.8 s — still
+# faster than it plays (measured 2026-12-16, reported by System@uy-mac). One clip
+# at a time, so previews and several widgets can't add up to more than that.
+KOKORO_THREADS = 2
+_synthesis_lock = threading.Lock()
 
 
 def get_kokoro():
@@ -672,7 +679,12 @@ def get_kokoro():
             if _kokoro is None:
                 from kokoro_onnx import Kokoro
                 logger.info(f"tts: loading kokoro model from {KOKORO_MODEL_PATH}")
-                _kokoro = Kokoro(str(KOKORO_MODEL_PATH), str(KOKORO_VOICES_PATH))
+                import onnxruntime
+                options = onnxruntime.SessionOptions()
+                options.intra_op_num_threads = KOKORO_THREADS
+                options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+                session = onnxruntime.InferenceSession(str(KOKORO_MODEL_PATH), options, providers=["CPUExecutionProvider"])
+                _kokoro = Kokoro.from_session(session, str(KOKORO_VOICES_PATH))
                 logger.info("tts: kokoro model loaded")
     return _kokoro
 
@@ -707,7 +719,9 @@ def tts_synthesize(req: TTSRequest):
         kokoro = get_kokoro()
         # Kokoro asserts 0.5 <= speed <= 2.0; a bad value speaks at normal rate.
         speed = req.speed if 0.5 <= req.speed <= 2.0 else 1.0
-        samples, sample_rate = kokoro.create(req.text, voice=kokoro_voice_style(kokoro, req.voice), speed=speed, lang=req.lang)
+        style = kokoro_voice_style(kokoro, req.voice)
+        with _synthesis_lock:
+            samples, sample_rate = kokoro.create(req.text, voice=style, speed=speed, lang=req.lang)
     except Exception as e:
         logger.error(f"tts: synthesis failed (voice={req.voice!r} lang={req.lang!r}): {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -2686,6 +2700,7 @@ if _sys.platform in ("darwin", "win32"):
 
 SPEECH_SETTINGS_FILE = DATA_DIR / "speech_settings.json"
 DIGEST_POLL_S = 2.0
+_digested_ts: dict[str, float] = {}   # agent -> when the newest clip the digest took was queued (under _queue_lock)
 
 
 def _speech_settings() -> dict:
@@ -2710,6 +2725,8 @@ def _take_due_backlogs() -> dict[str, list[str]]:
             if stamped:
                 save_json(QUEUE_FILE, queue)
             return {}
+        for name, idx in due.items():
+            _digested_ts[name] = max(queue[i]["ts"] for i in idx)
         taken = {i for idx in due.values() for i in idx}
         save_json(QUEUE_FILE, [item for i, item in enumerate(queue) if i not in taken])
     return {name: [queue[i].get("text", "") for i in idx] for name, idx in due.items()}
@@ -2763,13 +2780,16 @@ def queue_pending(name: str, after: int = 0):
     """`name`'s speech not yet in its chat — still queued, or popped and on its
     way to a widget — enqueued after `after` (ms). The turn hook asks this
     before speaking a closing report for an agent: a `las speak` waiting
-    behind a mic hold or a slow synthesis is a report already given."""
+    behind a mic hold or a slow synthesis is a report already given. So is one
+    the digest took off the queue: its summary is on its way, and a report on
+    top of it made two again, so another digest, in a loop (uy-mac, 2026-12-16)."""
     since = after / 1000
     with _queue_lock:
         queued = [m for m in load_json(QUEUE_FILE, []) if m.get("name") == name]
+        digested = [{"name": name, "ts": _digested_ts[name]}] if name in _digested_ts else []
     with _speak_acks_lock:
         in_flight = [{"name": p["name"], "ts": p.get("queued_ts")} for p in _speak_acks.values() if p.get("name") == name]
-    items = [m for m in queued + in_flight if not isinstance(m.get("ts"), (int, float)) or m["ts"] >= since]
+    items = [m for m in queued + digested + in_flight if not isinstance(m.get("ts"), (int, float)) or m["ts"] >= since]
     return {"agent": name, "count": len(items)}
 
 

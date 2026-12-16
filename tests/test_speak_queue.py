@@ -497,3 +497,44 @@ def test_page_cards_can_be_pinned_for_every_screen(app_module, client, tmp_path,
     assert client.post("/agents/dev-LAS/pins", json={"card": "a"}, headers={"Origin": "https://evil.example"}).status_code == 403
     client.post("/agents/dev-LAS/pins", json={"card": "front-door", "pinned": False})
     assert client.get("/agents/dev-LAS/pins").json() == {"pins": []}
+
+
+def test_speech_taken_by_the_digest_still_counts_for_the_turn_that_queued_it(app_module):
+    # uy-mac, 2026-12-16: the digest took the agent's `las speak` before its turn
+    # ended, the hook saw no speech and queued a report; that report plus the
+    # summary made two clips, so another digest — four times in a row.
+    c = TestClient(app_module.app)
+    start = int(time.time() * 1000) - 1
+    c.post("/queue/speak", json={"text": "uno", "name": "A"})
+    c.post("/queue/speak", json={"text": "dos", "name": "A"})
+    assert app_module._take_due_backlogs() == {"A": ["uno", "dos"]}
+    assert c.get("/queue").json() == []
+    assert c.get(f"/queue/pending/A?after={start}").json()["count"] == 1
+    assert c.get("/queue/pending/B").json()["count"] == 0
+    later = int(time.time() * 1000) + 1000
+    assert c.get(f"/queue/pending/A?after={later}").json()["count"] == 0, "the next turn still owes its own report"
+
+
+def test_clips_are_synthesized_one_at_a_time(app_module, tmp_path, monkeypatch):
+    import types
+    monkeypatch.setitem(sys.modules, "soundfile", types.SimpleNamespace(write=lambda *a, **k: None))
+    for attr in ("KOKORO_MODEL_PATH", "KOKORO_VOICES_PATH"):
+        path = tmp_path / attr
+        path.write_bytes(b"x")
+        monkeypatch.setattr(app_module, attr, path)
+    running, peak = [], []
+
+    class FakeKokoro:
+        def create(self, *a, **k):
+            running.append(1)
+            peak.append(len(running))
+            time.sleep(0.05)
+            running.pop()
+            return [], 24000
+
+    monkeypatch.setattr(app_module, "get_kokoro", lambda: FakeKokoro())
+    monkeypatch.setattr(app_module, "kokoro_voice_style", lambda k, v: v)
+    threads = [threading.Thread(target=lambda: app_module.tts_synthesize(app_module.TTSRequest(text="x"))) for _ in range(3)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(peak) == 3 and max(peak) == 1
