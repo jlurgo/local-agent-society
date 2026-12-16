@@ -229,6 +229,7 @@ SPEAK_SYNTH_MAX_S       = 120.0  # claimed → playing: Kokoro, one clip at a ti
 SPEAK_MAX_WAIT_S        = 180.0  # absolute ceiling for the playback phase
 SPEAK_PLAY_SLACK_S      = 8.0    # playing → done: real duration + this
 SPEAK_SECONDS_PER_CHAR  = 1 / 12 # ~12 spoken chars per second, when the widget sends no duration
+SPEAK_RETRY_S           = 2.0    # vortexia unreachable → the clip goes back in the queue, try again after this
 SPEAK_GAP_S             = 0.3    # breath between two consecutive clips
 
 _speak_acks_lock = threading.Lock()
@@ -279,6 +280,13 @@ def _pop_speak_request():
         if msg is not None:
             save_json(QUEUE_FILE, queue)
     return msg
+
+
+def _put_back_speech(clips: list[dict]) -> None:
+    """Return clips to the head of the queue, in order: vortexia could not take them."""
+    with _queue_lock:
+        queue = load_json(QUEUE_FILE, [])
+        save_json(QUEUE_FILE, clips + queue)
 
 
 def _ack_speak(speak_id: str, phase: str, duration_ms: int | None = None) -> bool:
@@ -354,7 +362,11 @@ def _drain_one() -> bool:
             "route": _reply_route(name),
         }
         if not _vortexia_publish(SPEAK_TOPIC, envelope):
-            return True
+            # vortexia is down (an update restarts it): the clip waits. Dropping it
+            # emptied a queue of five in a second (uy-mac, 2026-12-16).
+            _put_back_speech([msg])
+            time.sleep(SPEAK_RETRY_S)
+            return False
         if not _wait_unless_held(pending["started"], SPEAK_PICKUP_GRACE_S) and _retire_unless_granted(speak_id):
             logger.warning(f"[tts] no widget picked up {tag} within {SPEAK_PICKUP_GRACE_S}s — moving on")
             return True
@@ -2707,8 +2719,8 @@ def _speech_settings() -> dict:
     return digest.clean_settings(load_json(SPEECH_SETTINGS_FILE, {}))
 
 
-def _take_due_backlogs() -> dict[str, list[str]]:
-    """Take every backlog that is due off the queue: {agent: its texts, oldest first}."""
+def _take_due_backlogs() -> dict[str, list[dict]]:
+    """Take every backlog that is due off the queue: {agent: its clips, oldest first}."""
     settings = _speech_settings()
     with _muted_lock:
         muted = set(load_json(MUTED_FILE, []))
@@ -2729,20 +2741,24 @@ def _take_due_backlogs() -> dict[str, list[str]]:
             _digested_ts[name] = max(queue[i]["ts"] for i in idx)
         taken = {i for idx in due.values() for i in idx}
         save_json(QUEUE_FILE, [item for i, item in enumerate(queue) if i not in taken])
-    return {name: [queue[i].get("text", "") for i in idx] for name, idx in due.items()}
+    return {name: [queue[i] for i in idx] for name, idx in due.items()}
 
 
 def _digest_backlogs_once() -> None:
     if _all_muted():
         return   # nothing plays anyway; the drainer drops it
     wait_s = _speech_settings()["summarize_wait_s"]
-    for name, texts in _take_due_backlogs().items():
+    for name, clips in _take_due_backlogs().items():
+        texts = [clip.get("text", "") for clip in clips]
         logger.info(f"[digest] {name}: {len(texts)} clips waited > {wait_s}s — taken off the queue, asking for one summary")
         try:
-            _route_send(to=name, scope=None, message=digest.request_text(name, texts, wait_s),
-                        source="system", sender="speech-queue")
+            asked = _route_send(to=name, scope=None, message=digest.request_text(name, texts, wait_s),
+                                source="system", sender="speech-queue")["injected"]
         except Exception as exc:
             logger.warning(f"[digest] {name}: could not ask for a summary: {exc}")
+            asked = False
+        if not asked:
+            _put_back_speech(clips)   # nobody will summarize them: they are still to be spoken
 
 
 def _watch_backlogs() -> None:

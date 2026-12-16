@@ -255,9 +255,10 @@ def test_only_one_drainer_per_machine(app_module, tmp_path, monkeypatch):
 
 def test_failed_publish_does_not_wait(app_module, client, monkeypatch):
     monkeypatch.setattr(app_module, "_vortexia_publish", lambda *a, **k: False)
+    monkeypatch.setattr(app_module, "SPEAK_RETRY_S", 0)
     _enqueue(client, "A")
     started = time.time()
-    assert app_module._drain_one() is True
+    assert app_module._drain_one() is False
     assert time.time() - started < app_module.SPEAK_PICKUP_GRACE_S
     assert app_module._speak_acks == {}
 
@@ -507,7 +508,7 @@ def test_speech_taken_by_the_digest_still_counts_for_the_turn_that_queued_it(app
     start = int(time.time() * 1000) - 1
     c.post("/queue/speak", json={"text": "uno", "name": "A"})
     c.post("/queue/speak", json={"text": "dos", "name": "A"})
-    assert app_module._take_due_backlogs() == {"A": ["uno", "dos"]}
+    assert [m["text"] for m in app_module._take_due_backlogs()["A"]] == ["uno", "dos"]
     assert c.get("/queue").json() == []
     assert c.get(f"/queue/pending/A?after={start}").json()["count"] == 1
     assert c.get("/queue/pending/B").json()["count"] == 0
@@ -538,3 +539,29 @@ def test_clips_are_synthesized_one_at_a_time(app_module, tmp_path, monkeypatch):
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert len(peak) == 3 and max(peak) == 1
+
+
+def test_a_clip_vortexia_could_not_take_stays_first_in_the_queue(app_module, monkeypatch):
+    # uy-mac, 2026-12-16: an update stopped vortexia and the drainer threw five waiting clips away
+    monkeypatch.setattr(app_module, "SPEAK_RETRY_S", 0)
+    monkeypatch.setattr(app_module, "_vortexia_publish", lambda *a, **k: False)
+    c = TestClient(app_module.app)
+    for text in ("uno", "dos"):
+        c.post("/queue/speak", json={"text": text, "name": "A"})
+    before = c.get("/queue").json()
+    assert app_module._drain_one() is False
+    assert app_module._drain_one() is False
+    assert c.get("/queue").json() == before, "same clips, same order, same time queued"
+    assert app_module._speak_acks == {}
+
+
+def test_clips_the_digest_could_not_ask_about_go_back_to_the_queue(app_module, tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "_vortexia_publish", lambda *a, **k: False)
+    monkeypatch.setattr(app_module, "REGISTRY_FILE", tmp_path / "registry.json")
+    c = TestClient(app_module.app)
+    for text in ("uno", "dos"):
+        c.post("/queue/speak", json={"text": text, "name": "A"})
+    before = c.get("/queue").json()
+    app_module.save_json(app_module.REGISTRY_FILE, {"A": {"path": "/nowhere"}})
+    app_module._digest_backlogs_once()
+    assert c.get("/queue").json() == before
