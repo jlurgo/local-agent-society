@@ -3569,10 +3569,18 @@ def _remote_agents(env: str) -> list[str]:
     return sorted({e["agentName"] for e in _relay_directory() if isinstance(e, dict) and e.get("envName") == env and e.get("agentName")}, key=str.casefold)
 
 
+def _rules_for(env: str) -> list[dict]:
+    """vortexia's copy is the one it enforces (ADR 0011 §3); LAS's own only for a vortexia that doesn't keep rules yet."""
+    for f in _machine_control.machines():
+        if f.get("envName") == env and isinstance(f.get("rules"), list):
+            return _machines.clean_rules(f["rules"])
+    return _machine_rules.rules(env)
+
+
 def _machine_view(f: dict) -> dict:
     env = f.get("envName", "")
-    rules = _machine_rules.rules(env)
-    return {"name": env, "label": f.get("label") or env, "addedAt": f.get("addedAt"), "lastSeen": f.get("lastSeen"),
+    rules = _rules_for(env)
+    return {"name": env, "label": f.get("label") or env, "addedAt": f.get("addedAt"), "lastSeen": f.get("lastSeen"), "fingerprint": f.get("fingerprint") or "",
             "rules": rules, "everyone": rules == _machines.EVERYONE, "summary": _machines.describe(rules), "agents": _remote_agents(env)}
 
 
@@ -3605,7 +3613,7 @@ def invite_machine(body: InviteRequest, request: Request):
     """A single-use code to send by chat; the computer that enters it joins (ADR 0011 §1)."""
     _loopback_only(request)
     rules = _machines.clean_rules(body.rules) if body.rules is not None else _machine_rules.defaults()
-    res = _machine_control.request(_machines.PAIR_START, {"role": "env", "label": body.label[:64], "ttlMs": _machines.INVITE_TTL_MS, "autoAccept": True})
+    res = _machine_control.request(_machines.PAIR_START, {"role": "env", "label": body.label[:64], "ttlMs": _machines.INVITE_TTL_MS, "autoAccept": True, "rules": rules})
     if not res:
         raise HTTPException(503, "vortexia did not answer — is it running? (las status)")
     if not res.get("ok"):
@@ -3634,15 +3642,16 @@ def join_machine(body: JoinRequest, request: Request):
     """Join the computer that sent this code. This side's rules for it: the ones given, else the template."""
     _loopback_only(request)
     info = _parse_invite(body.code)
-    res = _machine_control.request(_machines.PAIR_REDEEM, {"uri": info["uri"], "label": info["name"]}, 45.0)
+    rules = _machines.clean_rules(body.rules) if body.rules is not None else _machine_rules.defaults()
+    res = _machine_control.request(_machines.PAIR_REDEEM, {"uri": info["uri"], "label": info["name"], "rules": rules}, 45.0)
     if not res:
-        raise HTTPException(503, "vortexia on this computer can't join with a code yet (it needs its update) — or the other computer did not answer in time")
+        raise HTTPException(503, "vortexia on this computer can't join with a code yet (it needs its update: las update)")
     if not res.get("ok"):
         raise HTTPException(409, f"{info['name']}: {res.get('error') or 'the invitation was refused'}")
     env = res.get("envName") or info["name"]
-    rules = _machine_rules.set_rules(env, body.rules if body.rules is not None else _machine_rules.defaults())
-    _machine_control.push_rules(env)
-    return {"ok": True, "name": env, "rules": rules, "summary": _machines.describe(rules)}
+    _machine_rules.set_rules(env, rules)
+    # "waiting": the other computer is off; vortexia keeps trying (across restarts) and joins when it is back.
+    return {"ok": True, "name": env, "state": res.get("state") or "paired", "rules": rules, "summary": _machines.describe(rules)}
 
 
 @app.put("/machines/defaults")
@@ -3657,8 +3666,16 @@ def set_machine_rules(env: str, body: MachineRules, request: Request):
     _loopback_only(request)
     if not any(f.get("envName") == env for f in _machine_control.machines()):
         raise HTTPException(404, f"{env} is not a trusted computer here")
-    rules = _machine_rules.set_rules(env, body.rules)
-    _machine_control.push_rules(env)
+    rules = _machines.clean_rules(body.rules)
+    res = _machine_control.request(_machines.FRIENDS_RULES, {"envName": env, "rules": rules}, 4.0)
+    if res is not None and not res.get("ok"):
+        raise HTTPException(409, f"vortexia: {res.get('error') or 'could not save the rules'}")
+    _machine_rules.set_rules(env, rules)
+    if res is not None:   # vortexia keeps them now: wait for its list to say so, so the page shows what is enforced
+        for _ in range(20):
+            if _rules_for(env) == rules:
+                break
+            time.sleep(0.05)
     return {"name": env, "rules": rules, "everyone": rules == _machines.EVERYONE, "summary": _machines.describe(rules)}
 
 
@@ -3679,10 +3696,10 @@ def _machine_refusal(sender: str, to: str) -> str | None:
     """This side's rules for a send to `Name@env` (ADR 0011 §2): None = allowed, else why not."""
     remote, _, env = to.partition("@")
     env = env.split("/", 1)[0]
-    if not env or not _machine_rules.has(env):
-        return None   # not a computer with rules (a phone, or one linked before rules: everyone with everyone)
+    if not env or not any(f.get("envName") == env for f in _machine_control.machines()):
+        return None   # not a trusted computer (a phone, or a name vortex-relay resolves itself)
     local = sender.split("@", 1)[0]
-    if _machines.allows(_machine_rules.rules(env), local, remote):
+    if _machines.allows(_rules_for(env), local, remote):
         return None
     return (f"this computer's rules for {env} don't let {local} talk with {remote} "
             f"(las machines allow {env} {local} {remote}, or the LAS page → settings → Trusted computers)")

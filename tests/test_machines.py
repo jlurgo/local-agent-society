@@ -86,8 +86,9 @@ def main(tmp_path, monkeypatch):
     return main
 
 
-def test_a_send_this_side_does_not_allow_is_refused_with_the_way_to_allow_it(main):
+def test_a_send_this_side_does_not_allow_is_refused_with_the_way_to_allow_it(main, monkeypatch):
     main._machine_rules.set_rules("joel-win", [{"local": "dev-LAS", "remote": "System"}])
+    monkeypatch.setattr(main._machine_control, "friends", [{"envName": "joel-win", "role": "env"}, {"envName": "uy-mac", "role": "env"}])
     assert main._machine_refusal("dev-LAS", "System@joel-win") is None
     why = main._machine_refusal("Monkey", "System@joel-win")
     assert "las machines allow joel-win Monkey System" in why
@@ -114,3 +115,11 @@ def test_las_machines_allow_on_an_everyone_machine_says_how_to_restrict(monkeypa
     assert puts == [] and "las machines close uy-mac" in out.output
     CliRunner().invoke(cmd.machines, ["close", "uy-mac"])
     assert puts == [{"rules": []}]
+
+
+def test_vortexias_rules_are_the_ones_shown_and_checked_once_it_keeps_them(main, monkeypatch):
+    main._machine_rules.set_rules("javier-mac", [{"local": "*", "remote": "*"}])
+    monkeypatch.setattr(main._machine_control, "friends", [{"envName": "javier-mac", "role": "env", "rules": [{"local": "Coach", "remote": "*"}], "fingerprint": "AAAA·BBBB"}])
+    assert main._rules_for("javier-mac") == [{"local": "Coach", "remote": "*"}]
+    assert main._machine_refusal("Monkey", "x@javier-mac") and main._machine_refusal("Coach", "x@javier-mac") is None
+    assert main._machine_view(main._machine_control.friends[0])["fingerprint"] == "AAAA·BBBB"

@@ -103,7 +103,10 @@ def join(code, everyone, pairs):
     click.echo(f"Joining {peek['name']} (fingerprint {peek['fingerprint']}) …")
     rules = [{"local": ANY, "remote": ANY}] if everyone else _rules_from(pairs) if pairs else None
     res = api.post("/machines/join", {"code": code, "rules": rules}, timeout=60)
-    click.echo(f"Joined {res['name']}. Its agents answer as Name@{res['name']}.")
+    if res.get("state") == "waiting":
+        click.echo(f"{res['name']} is off right now: this computer keeps trying and joins when it is back (las machines shows it).")
+    else:
+        click.echo(f"Joined {res['name']}. Its agents answer as Name@{res['name']}.")
     click.echo(f"Here, they talk: {_summary(res['rules'])}  (change it: las machines allow|deny|open|close)")
 
 

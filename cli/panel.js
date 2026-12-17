@@ -213,7 +213,8 @@
           const peek = await api('/machines/peek', 'POST', { code: code.value });
           who.textContent = t(`Conectando con ${peek.name} (huella ${peek.fingerprint})…`, `Connecting to ${peek.name} (fingerprint ${peek.fingerprint})…`);
           const res = await api('/machines/join', 'POST', { code: code.value });
-          say(t(`Conectada con ${res.name}. Acá: `, `Connected to ${res.name}. Here: `) + summary(res.rules) + '.');
+          say(res.state === 'waiting' ? t(`${res.name} está apagada: se conecta sola cuando se prenda.`, `${res.name} is off: it connects by itself when it is back.`)
+            : t(`Conectada con ${res.name}. Acá: `, `Connected to ${res.name}. Here: `) + summary(res.rules) + '.');
           redraw();
         }));
         offer.replaceChildren(el('div', { className: 'row tall' }, el('div', { className: 'what' }, el('span', { textContent: t('Unirme con un código', 'Join with a code') }), who), code, el('div', { className: 'yesno' }, go, press(t('Cancelar', 'Cancel'), () => offer.replaceChildren()))));
@@ -228,6 +229,7 @@
 
       const each = data.machines.map(m => {
         const g = group(m.label && m.label !== m.name ? `${m.name} · ${m.label}` : m.name,
+          m.fingerprint && row(t('Huella ', 'Fingerprint ') + m.fingerprint, m.agents.length ? t('Sus agentes: ', 'Its agents: ') + m.agents.join(', ') : ''),
           ruleEditor(m.rules, m.agents, rules => api('/machines/' + encodeURIComponent(m.name) + '/rules', 'PUT', { rules })),
           (() => {
             const r = row('', '', press(t('Quitar esta computadora', 'Remove this computer'), () => {
