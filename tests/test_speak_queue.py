@@ -50,6 +50,8 @@ def app_module(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "_apps_talking", [])
     monkeypatch.setattr(main, "_remote_speakers", main.nb.RemoteHolds(main.nb.SPEAKING_TTL_S))
     monkeypatch.setattr(main, "SPEECH_SETTINGS_FILE", tmp_path / "speech_settings.json")
+    monkeypatch.setattr(main, "SPEAK_INFLIGHT_FILE", tmp_path / "speak-inflight.json")
+    main._micwatch_ready.set()
     # Short grace / no inter-clip gap so the "nobody claimed it" valve and the
     # happy path both run in well under a second.
     monkeypatch.setattr(main, "SPEAK_PICKUP_GRACE_S", 0.2)
@@ -578,3 +580,43 @@ def test_a_clip_nobody_picked_up_right_after_an_outage_is_retried(app_module, mo
     monkeypatch.setattr(app_module, "SPEAK_RECONNECT_S", 0)
     assert app_module._drain_one() is True
     assert c.get("/queue").json() == [], "long after the outage, no widget means nobody to speak to"
+
+
+def test_a_clip_waiting_when_the_backend_stops_is_back_in_the_queue_after(app_module):
+    """uy-mac, 2026-12-17: a clip taken off the queue and held by an app on the mic vanished on a backend restart."""
+    main = app_module
+    main.save_json(main.QUEUE_FILE, [{"name": "A", "text": "one"}, {"name": "B", "text": "two"}])
+    msg = main._pop_speak_request()
+    assert main.load_json(main.SPEAK_INFLIGHT_FILE, None) == msg
+    # the process dies here; the next one starts
+    main._restore_inflight()
+    assert [c["text"] for c in main.load_json(main.QUEUE_FILE, [])] == ["one", "two"]
+    assert not main.SPEAK_INFLIGHT_FILE.exists()
+
+
+def test_a_clip_that_played_is_not_restored(app_module):
+    main = app_module
+    published = main._published
+    main.save_json(main.QUEUE_FILE, [{"name": "A", "text": "hello"}])
+    t = threading.Thread(target=main._drain_one)
+    t.start()
+    for _ in range(100):
+        if published:
+            break
+        time.sleep(0.01)
+    sid = published[-1][1]["id"]
+    main._ack_speak(sid, "playing", 50)
+    main._ack_speak(sid, "done")
+    t.join(5)
+    assert not main.SPEAK_INFLIGHT_FILE.exists()
+    main._restore_inflight()
+    assert main.load_json(main.QUEUE_FILE, []) == []
+
+
+def test_a_fresh_backend_does_not_speak_before_micwatch_has_looked(app_module):
+    main = app_module
+    published = main._published
+    main._micwatch_ready.clear()
+    main.save_json(main.QUEUE_FILE, [{"name": "A", "text": "hello"}])
+    assert main._drain_one() is False and published == []
+    main._micwatch_ready.set()

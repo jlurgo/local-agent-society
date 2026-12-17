@@ -251,6 +251,7 @@ _neighbors = nb.NeighborList(DATA_DIR / "nearby.json", load_json, save_json)
 _remote_holds = nb.RemoteHolds(MIC_HOLD_TTL_S)
 _remote_speakers = nb.RemoteHolds(nb.SPEAKING_TTL_S)   # neighbors with an agent talking right now
 _apps_talking: list[str] = []   # other apps on the mic right now (backend/micwatch.py)
+_micwatch_ready = threading.Event()   # set after micwatch's first look (at once where there is no micwatch)
 
 
 def _mic_held() -> bool:
@@ -275,13 +276,35 @@ def _speak_timeout_for(text: str, duration_s: float | None = None) -> float:
     return min(SPEAK_MAX_WAIT_S, spoken + SPEAK_PLAY_SLACK_S)
 
 
+# The clip taken off the queue and not yet playing lives here too, not only in memory: a backend restart while it
+# waits (an app on the mic, a neighbor's voice) puts it back at the head of the queue (uy-mac, 2026-12-17).
+SPEAK_INFLIGHT_FILE = DATA_DIR / "speak-inflight.json"
+
+
 def _pop_speak_request():
     with _queue_lock:
         queue = load_json(QUEUE_FILE, [])
         msg = queue.pop(0) if queue else None
         if msg is not None:
+            save_json(SPEAK_INFLIGHT_FILE, msg)
             save_json(QUEUE_FILE, queue)
     return msg
+
+
+def _settle_inflight() -> None:
+    """The clip in flight is out of the queue's hands: playing, played, skipped, put back or given up."""
+    with _queue_lock:
+        SPEAK_INFLIGHT_FILE.unlink(missing_ok=True)
+
+
+def _restore_inflight() -> None:
+    """At start: a clip a previous backend took off the queue but never saw playing goes back to its head."""
+    with _queue_lock:
+        msg = load_json(SPEAK_INFLIGHT_FILE, None)
+        if isinstance(msg, dict) and msg.get("text"):
+            save_json(QUEUE_FILE, [msg] + load_json(QUEUE_FILE, []))
+            logger.info(f"[tts] a clip for {msg.get('name')!r} that was waiting when the backend stopped is back in the queue")
+        SPEAK_INFLIGHT_FILE.unlink(missing_ok=True)
 
 
 _vortexia_back_at: float | None = None   # time.monotonic() of the last sign that vortexia was down
@@ -301,6 +324,7 @@ def _put_back_speech(clips: list[dict]) -> None:
     with _queue_lock:
         queue = load_json(QUEUE_FILE, [])
         save_json(QUEUE_FILE, clips + queue)
+        SPEAK_INFLIGHT_FILE.unlink(missing_ok=True)
 
 
 def _ack_speak(speak_id: str, phase: str, duration_ms: int | None = None) -> bool:
@@ -339,7 +363,7 @@ def _drain_one() -> bool:
     """Pop one speak request, publish it, and block until its widget reports
     playback over (or a safety valve fires). Returns False when the queue was
     empty — or the mic holds it — so the caller can sleep instead of spinning."""
-    if _mic_held() or _remote_speakers.held():
+    if _mic_held() or _remote_speakers.held() or not _micwatch_ready.is_set():
         return False   # the mic is open, or a neighbor's agent has the floor: one voice at a time
     msg = _pop_speak_request()
     if msg is None:
@@ -392,6 +416,7 @@ def _drain_one() -> bool:
             logger.warning(f"[tts] {tag} not ready to play after {SPEAK_SYNTH_MAX_S:.0f}s — "
                            f"turn released; the clip will be refused if it ever arrives")
             return True
+        _settle_inflight()   # playing (or refused): from here a restart must not play it twice
         t_play = time.time()
         timeout = _speak_timeout_for(text, pending["duration_s"])
         if not _wait_unless_held(pending["done"], timeout):
@@ -401,6 +426,8 @@ def _drain_one() -> bool:
         time.sleep(SPEAK_GAP_S)
         return True
     finally:
+        if SPEAK_INFLIGHT_FILE.exists() and load_json(SPEAK_INFLIGHT_FILE, None) == msg:
+            _settle_inflight()
         with _speak_acks_lock:
             _speak_acks.pop(speak_id, None)
 
@@ -431,6 +458,7 @@ def tts_drainer():
             time.sleep(5)
             lock = _acquire_drainer_lock()
         logger.info("[tts] took over the speech queue")
+    _restore_inflight()
     while True:
         try:
             busy = _drain_one()
@@ -2832,7 +2860,10 @@ def _watch_mic_apps() -> None:
     last_renew = 0.0
     while True:
         time.sleep(MICWATCH_POLL_S)
-        apps = micwatch.talking_apps()
+        try:
+            apps = micwatch.talking_apps()
+        finally:
+            _micwatch_ready.set()   # the drainer waits for this first look: a fresh backend must not speak over an open mic
         changed = apps != _apps_talking
         was = bool(_apps_talking)
         _apps_talking = apps
@@ -2849,6 +2880,8 @@ def _watch_mic_apps() -> None:
 
 if _sys.platform in ("darwin", "win32"):
     threading.Thread(target=_watch_mic_apps, daemon=True).start()
+else:
+    _micwatch_ready.set()
 
 
 # ── backlog digest: a pile of one agent's clips becomes one (backend/speech_digest.py) ──
