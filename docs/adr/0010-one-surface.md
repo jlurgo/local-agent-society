@@ -1,6 +1,6 @@
 # ADR 0010 — One surface: an agent's page is also its widget
 
-- Status: accepted, 2026-12-17; step 1 shipped in v1.6.0, the LAS page as a widget in v1.7.0, settings and keyboard in v1.8.0
+- Status: accepted, 2026-12-17; step 1 shipped in v1.6.0, the LAS page as a widget in v1.7.0, settings and keyboard in v1.8.0, the page in the classic widget's place in v1.10.0, the classic widget deleted in v1.11.0
 - Decided by: José (dictated, 2026-12-17)
 
 ## Context
@@ -54,9 +54,10 @@ It cannot navigate away from that page; a site embedded in a card gets no mic.
 10. **See-through only in between.** Solid as an icon or a title, and from about
     half the screen on; what is opened inside a window keeps that window's
     criterion (`lasSeeThrough`, `cli/surface.js`).
-11. **One face per agent.** While its page is open its classic widget runs
-    unseen, because the voice still plays there (step 5); `las widget` then
-    brings the page. Closing the page closes both.
+11. **One face per agent: the page.** The classic widget is deleted (step 5).
+    The voice is LAS's, not a face's: one hidden window of the app
+    (`renderer/voice.js`) plays every agent's clips, so closing a page never
+    silences an agent. `las widget` brings the page.
 
 ## Steps
 
@@ -69,6 +70,11 @@ It cannot navigate away from that page; a site embedded in a card gets no mic.
 4. *(started)* The LAS home is the central widget (`las page --home`, or `las page`
    outside an agent's folder): same sizes, door and live updates. Still to come in
    it: everything that belongs to all (phones, updates, archive). Children and friends as cards; the map and global panels retire.
-5. Voice playback, the mailbox connection and speech bubbles move out of the
-   classic widget's renderer; `las widget` becomes `las page`, the old renderer
-   is deleted.
+5. *(done, v1.11.0)* Voice playback moves to one hidden voice window for every
+   agent (synthesis, queue acks, the mic gate, listening before speaking, the
+   speaker lock); the app keeps one viewer connection to `las/speak`; speech
+   bubbles anchor on the agent's page (or the screen edge when it has none) and
+   their 🎤 records in the voice window. `renderer/index.html` and `widget.js`
+   are deleted. At launch every active agent that never had a page gets one,
+   made if missing, where its widget was; `las claude` opens the page only when
+   it isn't open anywhere.

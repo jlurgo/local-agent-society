@@ -180,7 +180,7 @@ def test_las_claude_chains_mcp_registration_presence_and_widget_then_execs(monke
     assert result.exit_code == 0, result.output
     assert json.loads(config.read_text())["mcpServers"]["las"] == {"command": "/Users/me/.local/bin/las", "args": ["bridge", "claude"]}, "MCP server registered without a separate install step"
     assert posts == ["/agents/Robo/vortexia/register"], "presence published"
-    assert opened == [["open", "localagentsociety://Robo?action=reopen"]], "widget brought to this Space"
+    assert opened == [["open", "localagentsociety://Robo?action=ensure"]], "its page shown (opened here only when not open anywhere)"
     assert calls == [["claude", bridge_mod.CLAUDE_CHANNEL_FLAG, bridge_mod.CLAUDE_CHANNEL_SERVER, "--resume"]]
 
 

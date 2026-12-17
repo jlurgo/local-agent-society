@@ -120,11 +120,12 @@ function resolveWidgetSources() {
   };
   const preloadPath = pick('preload.js');
   return {
-    rendererDir: path.dirname(pick('renderer', 'index.html')),
+    rendererDir: path.dirname(pick('renderer', 'voice.html')),
     preloadPath,
     bubbleDir: path.dirname(pick('renderer', 'bubble.html')),
     bubblePreloadPath: pick('bubble-preload.js'),
     surfacePreloadPath: pick('surface-preload.js'),
+    voicePreloadPath: pick('voice-preload.js'),
     live: Boolean(live) && preloadPath !== path.join(__dirname, 'preload.js'),
   };
 }
@@ -191,9 +192,10 @@ if (initialAgentNames && initialAgentNames.length === 1) {
 const store = new Store({ name: 'widget-electron-prefs' });
 
 /** @type {Map<string, BrowserWindow>} */
-const windows = new Map();
 /** @type {Map<string, import('vortexia/src/client.js').VortexiaClient>} */
-const vortexiaClients = new Map();
+// LAS's voice (renderer/voice.js): one hidden window, one listener of las/speak, for every agent.
+let voiceWin = null;
+let voiceClient = null;
 
 // ── single instance lock ────────────────────────────────────────────────────
 // Per-agent (see userData scoping above): two different agents' widgets can
@@ -219,8 +221,8 @@ if (!gotLock) {
     } else {
       // No URL passed (e.g. someone just re-ran `npm start`): bring the
       // most recently used window forward instead of doing nothing.
-      const first = windows.values().next().value;
-      if (first) {
+      const first = surfaces.values().next().value;
+      if (first && !first.isDestroyed()) {
         first.show();
         first.focus();
       }
@@ -239,7 +241,7 @@ if (process.defaultApp) {
 }
 
 // macOS delivers the URL via 'open-url', often immediately on cold launch —
-// before 'ready' fires. handleProtocolUrl -> reopenWidget -> createWidgetWindow
+// before 'ready' fires. handleProtocolUrl -> openAgent -> surfaces.open
 // calls screen.getPrimaryDisplay(), and Electron's screen module throws if
 // used before 'ready', so defer until the app is actually ready.
 app.on('open-url', (event, url) => {
@@ -278,7 +280,7 @@ function handleProtocolUrl(rawUrl) {
   }
   const action = parsed.searchParams.get('action');
   if (action === 'reload') {
-    reloadWidgets(name || null);
+    reloadPages(name || null);
     return;
   }
   // `las map global` — every agent of the Mac; no agent behind it.
@@ -301,100 +303,36 @@ function handleProtocolUrl(rawUrl) {
     surfaceWindows.replace(name);
   } else if (action === 'page-close') {
     surfaceWindows.close(name);
-  } else if (action === 'reopen') {
-    reopenWidget(name);
+  } else if (action === 'ensure') {
+    // `las claude` / `las agent new`: the agent's page shows somewhere — opened here only when it isn't open at all.
+    const page = surfaces.get(name);
+    if (!page || page.isDestroyed()) openAgent(name);
   } else if (action === 'close') {
-    closeWidget(name);
+    surfaceWindows.close(name);
   } else if (action === 'rename') {
     const to = parsed.searchParams.get('to');
-    if (to) renameWidget(name, to);
+    if (to) surfaceWindows.rename(name, to);
   } else {
-    openWidget(name);
+    openAgent(name);   // `las widget`, reopen: the agent's page, on the desktop being looked at
   }
 }
 
-// ── window management ───────────────────────────────────────────────────────
+// ── an agent's face: its page (surfaces.js, docs/adr/0010) ─────────────────
+// The classic widget is gone: on the desktop an agent IS its page, any size
+// from an icon to the whole screen. Its voice is LAS's voice window below.
 
-// Visible and active are the same thing for now (see the `las agent
-// deactivate`/inactive design discussion) — any deliberate single-agent open
-// (tray click, `las widget NAME`, the explicit-agent launch path) clears the
-// inactive flag, whether or not the window already existed. Fire-and-forget:
-// never block window creation on this, and a failed request just means the
-// backend hasn't caught up yet, not a reason to refuse opening the widget.
-// The BULK "open everything" path (app.whenReady()) filters inactive agents
-// out before ever calling openWidget, so this never fires for those.
+// Any deliberate open (`las widget NAME`, the tray, a bubble, ↩ from the
+// archive) clears the agent's inactive flag. Fire-and-forget.
 function clearInactiveRemote(name) {
   fetch(`${REGISTRY_URL}/agents/${encodeURIComponent(name)}/inactive`, { method: 'DELETE' }).catch(() => {});
 }
 
-/**
- * Focus an existing window for `name`, or create one. Does NOT destroy an
- * existing window — that's reopenWidget's job.
- */
-function openWidget(name) {
+/** The agent's page, opened afresh on the desktop being looked at (a focus never moves a window between Spaces). */
+function openAgent(name) {
   clearInactiveRemote(name);
-  const existing = windows.get(name);
-  if (existing && !existing.isDestroyed()) {
-    const page = surfaces.get(name);
-    const face = page && !page.isDestroyed() ? page : existing;
-    face.show();
-    face.focus();
-    return existing;
-  }
-  return createWidgetWindow(name);
-}
-
-/**
- * Destroy the existing window for `name` (if any) and create a fresh one.
- * This is what actually moves the widget to the current macOS Space — a
- * plain .focus() does not, which was the whole point of the ?action=reopen
- * fix documented in CLAUDE.md / tests/test_widget_reopen.py.
- */
-function reopenWidget(name) {
-  clearInactiveRemote(name);
-  const existing = windows.get(name);
-  if (existing && !existing.isDestroyed()) {
-    existing.destroy();
-    windows.delete(name);
-  }
-  const fresh = createWidgetWindow(name, { forgetPosition: true });
-  const page = surfaces.get(name);
-  if (page && !page.isDestroyed()) surfaceWindows.open(name);   // the agent's face is its page: that is what comes here
-  return fresh;
-}
-
-/**
- * Follow a rename: destroy the window open under `oldName` (if any) and
- * open a fresh one under `newName`. `las agent rename` only ever patched
- * the backend registry and the agent's own config file — a widget window
- * already open under the old name kept running unchanged, so a later
- * `las widget` under the new name opened a SECOND, overlapping window
- * instead of updating the first (reported by DataLake).
- *
- * No-op if nothing is open for oldName: a rename with no widget currently
- * open has nothing to migrate — the next `las widget` under the new name
- * opens cleanly on its own, same as any first-time open.
- */
-function renameWidget(oldName, newName) {
-  surfaceWindows.rename(oldName, newName);
-  const existing = windows.get(oldName);
-  if (!existing || existing.isDestroyed()) return;
-  existing.destroy();
-  windows.delete(oldName);
-  createWidgetWindow(newName, { forgetPosition: true });
-}
-
-/**
- * Destroy the existing window for `name`, if any, and do NOT recreate it —
- * the "door" button / `las agent deactivate` use this to put a widget away.
- * No-op if the widget isn't currently open.
- */
-function closeWidget(name) {
-  const existing = windows.get(name);
-  if (existing && !existing.isDestroyed()) {
-    existing.destroy();
-    windows.delete(name);
-  }
+  // A color the first time an agent ever shows; never overwritten after.
+  if (!(store.get(`agents.${name}`) || {}).color) setPrefs(name, { color: randomWidgetColor() });
+  return surfaceWindows.open(name);
 }
 
 // Distinct-enough hues, fixed saturation/lightness so every one stays
@@ -414,231 +352,12 @@ function hslToHex(h, s, l) {
   return `#${toHex(0)}${toHex(8)}${toHex(4)}`;
 }
 
-const WIDGET_WIDTH = 300;
-const WIDGET_HEIGHT = 160;
-// Icon size: the smallest a widget can be — the same square as a mini widget
-// on a society panel (renderer/society-model.js TILE). Double-click on the
-// widget's top strip toggles sticky ↔ icon (window:toggle-icon); a manual
-// resize never does.
-const ICON_SIZE = 64;
-
-function createWidgetWindow(name, { forgetPosition = false } = {}) {
-  // Random color ONLY the first time this agent ever gets a widget — once a
-  // color exists (whether from that first randomization or a manual pick in
-  // settings), every later start/reopen respects it, it's never overwritten.
-  // Check the raw stored value, not getPrefs()'s defaulted view, so we can
-  // tell "never set" apart from "happens to equal the fallback".
-  const hasStoredColor = !!(store.get(`agents.${name}`) || {}).color;
-  if (!hasStoredColor) {
-    setPrefs(name, { color: randomWidgetColor() });
-  }
-  const prefs = getPrefs(name);
-  mirrorColorToConfig(name, prefs.color);
-  // Position/size: like Chrome remembering where a window sat before it was
-  // closed, reuse the last bounds this agent's widget was left at (see
-  // getSavedBounds/saveBounds below). Only first-ever open (or a saved spot
-  // that's now off any connected display, e.g. an external monitor got
-  // unplugged) falls back to a fresh random spot so widgets don't stack.
-  //
-  // `forgetPosition` (set by reopenWidget, i.e. `las widget`/the tray "reopen"
-  // action) skips the saved bounds on purpose: that command exists to grab a
-  // widget that's stuck or hard to find, so reappearing at the exact same
-  // spot defeats the point — it needs a fresh, easy-to-spot position instead.
-  // A plain relaunch (`las start`) still restores the last position, since
-  // that IS the desired continuity there.
-  const saved = !forgetPosition && getSavedBounds(name);
-  let bounds;
-  if (saved && boundsOnScreen(saved)) {
-    bounds = saved;
-  } else {
-    const display = screen.getPrimaryDisplay();
-    const { x: sx, y: sy, width: aw, height: ah } = display.workArea;
-    bounds = {
-      x: sx + Math.floor(Math.random() * Math.max(1, aw - WIDGET_WIDTH)),
-      y: sy + Math.floor(Math.random() * Math.max(1, ah - WIDGET_HEIGHT)),
-      width: WIDGET_WIDTH,
-      height: WIDGET_HEIGHT,
-    };
-  }
-
-  if (prefs.iconMode) bounds = { ...bounds, width: ICON_SIZE, height: ICON_SIZE };
-
-  const win = new BrowserWindow({
-    width: bounds.width,
-    height: bounds.height,
-    x: bounds.x,
-    y: bounds.y,
-    frame: false,
-    // A mini widget has one size: no resize, native or by the grip.
-    resizable: !prefs.iconMode,
-    alwaysOnTop: prefs.alwaysOnTop !== false,
-    // Windows shows a taskbar-less (tool) window on EVERY virtual desktop; a
-    // widget belongs to the desktop it was opened on, as on a macOS Space.
-    // So on Windows it keeps its taskbar button, which also helps find it.
-    skipTaskbar: process.platform !== 'win32',
-    transparent: true,
-    backgroundColor: '#00000000',
-    webPreferences: {
-      preload: WIDGET_SOURCES.preloadPath,
-      contextIsolation: true,
-      nodeIntegration: false,
-      // sandbox:false so preload.js can `require('./lib/voiceHash')` (a local,
-      // pure-JS, dependency-free module) directly. contextIsolation:true still
-      // keeps the renderer's main world free of any Node/Electron access —
-      // everything is funneled through the explicit contextBridge surface.
-      sandbox: false,
-      // backgroundThrottling stays at its default (true/on) here — do NOT
-      // set false unconditionally. Tried that first: it does make an
-      // occluded page keep painting, but Chromium's occlusion-based
-      // throttling and its Page Visibility (document.hidden) reporting turn
-      // out to share the same underlying signal, so disabling throttling
-      // also stops 'hidden' from ever firing at all — confirmed live
-      // (zero visibilitychange events across a real Space switch with
-      // throttling permanently off, vs. firing correctly with it on).
-      // The actual fix is dynamic: the tile reconciler below
-      // flips webContents.setBackgroundThrottling() off ONLY once occlusion
-      // has already been detected (so detection keeps working via the
-      // default throttled behavior), and back on when collapsing.
-    },
-  });
-
-  // macOS: participate in every Space like the Swift widget's
-  // `.collectionBehavior = [.managed, .participatesInCycle]`.
-  if (process.platform === 'darwin') {
-    win.setVisibleOnAllWorkspaces(false, { visibleOnFullScreen: false });
-  }
-  if (process.platform === 'win32') lockSizeWhileDragged(win);
-
-  // color/opacity ride along in the query string so widget.js can paint
-  // the real widget color on its very first frame instead of a flash of
-  // widget.css's placeholder green while waiting on the async
-  // window.las.getPrefs() IPC round-trip (see widget.js's initialParams
-  // block, right below where agentName is read).
-  win.loadFile(path.join(WIDGET_SOURCES.rendererDir, 'index.html'), {
-    query: { agent: name, color: prefs.color, opacity: String(prefs.opacity), icon: prefs.iconMode ? '1' : '0' },
-  });
-
-  // Space (macOS virtual desktop) memory: a window is only ever placed on
-  // whichever Space is currently active at creation time — there's no way to
-  // create it "on" a different Space directly. So once it's actually on
-  // screen (electron assigns a CGWindowID only once shown — see
-  // lib/spaces.js), move it to its saved Space, if any, matching where the
-  // agent's own bounds already put it. Own-window-only, see lib/spaces.js.
-  //
-  // moveWindowToSpace goes through CGSMoveWindowsToManagedSpace — a private,
-  // direct connection call that bypasses the normal AppKit window-ordering
-  // path. A hide()+show() nudge to force a fresh occlusion notification after
-  // this move was tried here and reverted live: show()'ing a window that
-  // lives on an inactive Space makes macOS switch the user's ACTIVE SPACE to
-  // reveal it — exactly the kind of disruptive, screen-stealing behavior the
-  // occlusion-expanded banner is designed to never cause (see the
-  // tile reconciler comment below on staying click-through and
-  // non-blocking). Do not reintroduce hide()/show() (or any focus/order-front
-  // call) as a fix here without confirming live that it does NOT move the
-  // user off their current Space. Turned out unnecessary anyway: the priming
-  // resync just below (reading document.visibilityState directly, not
-  // waiting on the event) already reports the correct post-move state in
-  // practice — confirmed live after rebuilding the app (see
-  // feedback_widget_electron_build memory: most of one debugging session was
-  // actually spent testing a stale prebuilt bundle that had none of these
-  // changes in it).
-  const savedSpace = getSavedSpace(name);
-  if (savedSpace != null) {
-    win.once('show', () => {
-      setTimeout(() => spaces.moveWindowToSpace(win, savedSpace), 150);
-    });
-  }
-
-  // Prime occlusion state without waiting to be looked at: a widget that
-  // starts life already off the active Space (e.g. `las start` recreates
-  // every agent's window while you're sitting on just one Space) may never
-  // get an initial 'hidden' visibilitychange event — Chromium/AppKit only
-  // push a DELTA when occlusion changes, and a window that's occluded from
-  // the moment it's first shown can have no prior "visible" state to change
-  // FROM, so the very first push can be missed. Ask the renderer to read its
-  // OWN current document.visibilityState directly (a live property, not the
-  // event) and apply it — correct immediately, including right after the CGS
-  // Space move above.
-  win.once('show', () => {
-    setTimeout(() => {
-      if (!win.isDestroyed()) win.webContents.send('system:resume');
-    }, 3000);
-  });
-
-  // Forward renderer console output to the main process's stdout — handy
-  // for headless smoke-testing and debugging; harmless in normal use.
-  win.webContents.on('console-message', (_event, _level, message) => {
-    console.log(`[widget:${name}]`, message);
-  });
-
-  win.agentName = name;
-  win.isIcon = !!prefs.iconMode; // kept by setIconMode; read by iconSafe
-  win.iconSize = ICON_SIZE;
-
-  win.on('closed', () => {
-    closePopup(name);
-    windows.delete(name);
-    setMicRecording(name, false); // a window closed mid-dictation must not hold everyone's voice
-    occlusionExpandedWindows.delete(win);
-    const client = vortexiaClients.get(name);
-    if (client) {
-      client.close().catch(() => {});
-      vortexiaClients.delete(name);
-    }
-  });
-
-  // Persist bounds like Chrome persists a window's position/size — but only
-  // while the widget is in its normal compact face. While a settings/
-  // commands panel or the occlusion banner is expanded, 'move'/'resize' keep
-  // firing (setBounds triggers them same as a user drag), and saving those
-  // would clobber the real collapsed position with the panel's blown-up one.
-  const persistBounds = () => {
-    if (expandedWindows.has(win) || occlusionExpandedWindows.has(win)) return;
-    if (win.isDestroyed()) return;
-    saveBounds(name, win.getBounds());
-  };
-  win.on('move', persistBounds);
-  win.on('resize', persistBounds);
-  // The icon's popup follows the icon around (not the banner it grows into off-Space).
-  win.on('move', () => { if (occlusionExpandedWindows.has(win)) return; const p = popups.get(name); if (p && !p.isDestroyed()) followAnchor(p); });
-
-  // Persist which Space this widget is on right now. There's no Electron/
-  // AppKit event for "the user dragged this window to another Space" — so
-  // this piggybacks on events that correlate with the window having settled
-  // somewhere: move/resize (a drag can end on a different Space than it
-  // started, e.g. a swipe mid-drag) and focus (switching Spaces to reach a
-  // window and clicking it is the single most common way its Space changes).
-  const persistSpace = () => {
-    if (win.isDestroyed()) return;
-    const current = spaces.getSpaceForWindow(win);
-    if (current != null) saveSpace(name, current);
-  };
-  win.on('move', persistSpace);
-  win.on('resize', persistSpace);
-  win.on('focus', persistSpace);
-
-  windows.set(name, win);
-  connectVortexia(name, win);
-  return win;
-}
-
-// ── window bounds (position/size) persistence ───────────────────────────────
-// Chrome-style "reopen where it was" — separate from prefs.color/opacity/etc
-// above since it's per-window geometry, not a user setting, and is skipped
-// entirely (falls back to random placement) until an agent's widget has
-// actually been moved/resized at least once.
-
+// ── where the classic widget was (read once, to put an agent's page there) ──
+// The classic widget saved its bounds and Space under `bounds.<name>` and
+// `space.<name>`. An agent with no page yet opens its page right there, on
+// the machines that update from a widget straight to the page.
 function getSavedBounds(name) {
   return store.get(`bounds.${name}`) || null;
-}
-
-function saveBounds(name, bounds) {
-  store.set(`bounds.${name}`, {
-    x: Math.round(bounds.x),
-    y: Math.round(bounds.y),
-    width: Math.round(bounds.width),
-    height: Math.round(bounds.height),
-  });
 }
 
 // Guards against a saved spot that's no longer reachable (e.g. an external
@@ -654,18 +373,6 @@ function boundsOnScreen(bounds) {
     bounds.y + bounds.height > y &&
     bounds.y < y + height
   );
-}
-
-// Space ids (CGSSpaceID) are 64-bit and come back as JS BigInt from
-// lib/spaces.js — electron-store's JSON backing can't serialize BigInt
-// directly, so store/read them as decimal strings.
-function getSavedSpace(name) {
-  const raw = store.get(`space.${name}`);
-  return raw == null ? null : BigInt(raw);
-}
-
-function saveSpace(name, spaceId) {
-  store.set(`space.${name}`, spaceId.toString());
 }
 
 // ── prefs (electron-store) ──────────────────────────────────────────────────
@@ -701,6 +408,8 @@ function setPrefs(name, patch) {
   const next = { ...getPrefs(name), ...patch };
   store.set(`agents.${name}`, next);
   if (typeof patch.color === 'string') mirrorColorToConfig(name, patch.color);
+  // Muted from anywhere (its page, a map tile, the global panel): the clip it is saying right now stops too.
+  if (patch.mute === true) toVoice('voice:stop', name);
   return next;
 }
 
@@ -736,350 +445,29 @@ async function mirrorColorToConfig(name, color) {
 ipcMain.handle('prefs:get', (_event, name) => getPrefs(name));
 ipcMain.handle('prefs:set', (event, name, patch) => {
   const next = setPrefs(name, patch);
-  const win = windows.get(name);
-  if (win && !win.isDestroyed() && typeof patch.alwaysOnTop === 'boolean') {
-    win.setAlwaysOnTop(patch.alwaysOnTop);
-  }
-  // Set from ANOTHER widget (a friend's 🔊 in its society panel): that agent's window applies it live.
-  if (win && !win.isDestroyed() && win.webContents !== event.sender) {
-    win.webContents.send('prefs:changed', next);
-  }
-  const popup = popups.get(name);
-  if (popup && !popup.isDestroyed() && popup.webContents !== event.sender) popup.webContents.send('prefs:changed', next);
-  // The agent's page as a widget shares these prefs: the same slider moves both.
+  // Set from a map or the global panel: the agent's page applies it live.
   const surface = surfaces.get(name);
-  if (surface && !surface.isDestroyed()) {
+  if (surface && !surface.isDestroyed() && surface.webContents !== event.sender) {
     surface.webContents.send('prefs:changed', next);
   }
   return next;
 });
 
-// A society tile's ⚙: that agent's popup, with its settings open, right
-// over the mini widget it was asked from (`anchor`, screen px) — its own
-// widget is not touched, not even needed.
-ipcMain.handle('agent:show-settings', (_event, name, anchor) => {
+// A society tile's ⚙: that agent's page, where its settings are (the wheel).
+ipcMain.handle('agent:show-settings', (_event, name) => {
   if (!name || typeof name !== 'string') return { ok: false, error: 'no agent name' };
-  const a = anchor && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(anchor[k]))
-    ? { x: Math.round(anchor.x), y: Math.round(anchor.y), width: Math.round(anchor.width), height: Math.round(anchor.height), cover: !!anchor.cover }
-    : null;
-  if (!a) return { ok: false, error: 'no anchor' };
-  togglePopup(name, 'settings', a);
-  log.info('friends', `settings popup of ${name} opened from a society panel`);
+  openAgent(name);
   return { ok: true };
 });
 
-// Manual resize: frameless windows have no native resize border, and a
-// full-window drag region (see widget.css) swallows edge mousedowns before
-// the OS can start a native resize anyway (see the CSS comment on
-// .resize-handle). The renderer's corner grip sends deltas here instead.
-ipcMain.on('window:resize-by', (event, dw, dh) => {
-  const win = BrowserWindow.fromWebContents(event.sender);
-  if (!win || win.isDestroyed()) return;
-  // An icon has one size: double-click on its top half brings the sticky back (window:toggle-icon).
-  if (win.agentName && getPrefs(win.agentName).iconMode) return;
-  const b = win.getBounds();
-  const minW = 160;
-  const minH = 100;
-  win.setBounds({
-    x: b.x,
-    y: b.y,
-    width: Math.max(minW, Math.round(b.width + dw)),
-    height: Math.max(minH, Math.round(b.height + dh)),
-  });
-});
-
-// Double-click on a widget's top strip (or an icon's top half): toggle
-// between the sticky and icon size. A resize never changes the size class.
-ipcMain.on('window:toggle-icon', (event) => {
-  const win = BrowserWindow.fromWebContents(event.sender);
-  if (!win || win.isDestroyed() || win.isPopup || !win.agentName) return;
-  setIconMode(win.agentName, !getPrefs(win.agentName).iconMode);
-});
-
-/**
- * Shrink `name`'s widget to icon size, or bring its sticky back at the size
- * it had (prefs.stickySize; the default size the first time). Top-left stays put.
- */
-function setIconMode(name, on) {
-  const win = windows.get(name);
-  if (win && !win.isDestroyed()) collapseDrawer(win);
-  const b = win && !win.isDestroyed() ? win.getBounds() : null;
-  const sticky = getPrefs(name).stickySize;
-  if (on && b && !getPrefs(name).iconMode) setPrefs(name, { stickySize: { width: b.width, height: b.height } });
-  setPrefs(name, { iconMode: !!on });
-  closePopup(name);
-  if (!b) return;
-  const size = on ? { width: ICON_SIZE, height: ICON_SIZE }
-    : { width: Math.max(160, (sticky && sticky.width) || WIDGET_WIDTH), height: Math.max(100, (sticky && sticky.height) || WIDGET_HEIGHT) };
-  win.isIcon = !!on;
-  win.setResizable(!on);
-  win.setBounds({ x: b.x, y: b.y, ...size });
-  win.webContents.send('window:icon-mode', !!on);
-  log.info('icon', `${name}: ${on ? 'icon size' : 'sticky size'}`);
-}
-
-/**
- * Windows: a transparent frameless window dragged by its app-region grows a few
- * pixels on every move event when the display is scaled (125 %, 150 %…) —
- * Chromium rounds the DIP size each time. A user drag starts with 'will-move'
- * and ends with 'moved' (both Windows-only for user moves; our own setBounds
- * never fires 'will-move'), so the size is pinned for exactly that span.
- */
-function lockSizeWhileDragged(win) {
-  let pinned = null;
-  win.on('will-move', () => { if (!pinned) pinned = win.getSize(); });
-  win.on('move', () => {
-    if (!pinned || win.isDestroyed()) return;
-    const [w, h] = win.getSize();
-    if (w !== pinned[0] || h !== pinned[1]) win.setSize(pinned[0], pinned[1]);
-  });
-  win.on('moved', () => { pinned = null; });
-}
-
-/** Move this window by (dx, dy) — the icon face drags itself (it can't be a drag region: it needs its clicks). */
-ipcMain.on('window:move-by', (event, dx, dy) => {
-  const win = BrowserWindow.fromWebContents(event.sender);
-  if (!win || win.isDestroyed()) return;
-  // The size is read once per drag and reused: re-reading it on every step lets
-  // the DIP rounding on a scaled Windows display grow the window a pixel a step.
-  const b = win.getBounds();
-  if (!win._dragSize) win._dragSize = { width: b.width, height: b.height };
-  clearTimeout(win._dragSizeTimer);
-  win._dragSizeTimer = setTimeout(() => { win._dragSize = null; }, 400);
-  win.setBounds({ x: Math.round(b.x + dx), y: Math.round(b.y + dy), ...win._dragSize });
-});
-
-// ── the icon's popup: its button bar and drawers, in a window of its own ──
-//
-// A widget at icon size has no room for its face buttons or its drawers.
-// Double-click or hold on the icon opens a separate frameless window over
-// it (below when there's no room above) with the whole button bar; settings,
-// the Open menu, the keyboard and the 👥 society drawer open in that window,
-// never in the icon. It is the same renderer page in role=popup: no log, no
-// vortexia (the icon keeps the agent's connection and voice), its prefs
-// changes reach the icon through prefs:changed. One popup per agent; it
-// closes when it loses focus (never mid-dictation) or with the icon.
-
-/** @type {Map<string, BrowserWindow>} */
-const popups = new Map();
-const POPUP_WIDTH = WIDGET_WIDTH;
-const POPUP_GAP_PX = 6;
-const POPUP_REOPEN_GUARD_MS = 350;
-const popupClosedAt = new Map();
-
-function closePopup(name) {
-  const p = popups.get(name);
-  popups.delete(name);
-  if (!p || p.isDestroyed()) return;
-  // Hide now, free later: see retire() in bubbles.js (an AX client querying a
-  // just-freed window crashed the app on uy-mac).
-  p.hide();
-  setTimeout(() => { if (!p.isDestroyed()) p.destroy(); }, 2000);
-}
-
-// Golden rule: a button the user is looking at never moves. Where a popup
-// sits is decided ONCE, when it opens: below its anchor when there's room
-// for a drawer under it (it then grows down, its top edge fixed), otherwise
-// above (it grows up, its bottom edge fixed, the bar at its bottom). Opening
-// or closing a drawer only moves the far edge; it is capped by the screen
-// edge and the drawer scrolls — the popup is never re-placed.
-const POPUP_ROOM_PX = 360;
-const POPUP_PAD_PX = 8; // .role-popup's vertical padding: a covering popup lines its buttons up with what it covers
-
-/**
- * @param {{x:number,y:number,width:number,height:number}} ib the anchor (an icon, a tile's button bar)
- * @param {boolean} cover the popup's bar replaces the anchor in place (a tile's bar) instead of sitting next to it
- */
-function popupPlacement(ib, cover, grow = null) {
-  const area = screen.getDisplayMatching(ib).workArea;
-  const x = Math.max(area.x, Math.min(Math.round(ib.x + ib.width / 2 - POPUP_WIDTH / 2), area.x + area.width - POPUP_WIDTH));
-  const top = cover ? ib.y - POPUP_PAD_PX : ib.y + ib.height + POPUP_GAP_PX;
-  const bottom = cover ? ib.y + ib.height + POPUP_PAD_PX : ib.y - POPUP_GAP_PX;
-  const roomBelow = area.y + area.height - top;
-  const roomAbove = bottom - area.y;
-  const g = grow || (roomBelow >= POPUP_ROOM_PX || roomBelow >= roomAbove ? 'down' : 'up');
-  return { x, grow: g, top, bottom, area };
-}
-
-function placePopup(p, height = p.getBounds().height) {
-  if (!p.place) return;
-  const { x, grow, top, bottom, area } = p.place;
-  const h = Math.round(grow === 'down' ? Math.min(height, area.y + area.height - top) : Math.min(height, bottom - area.y));
-  p.setBounds({ x, y: grow === 'down' ? top : bottom - h, width: POPUP_WIDTH, height: h });
-}
-
-/** The anchor moved (the icon was dragged): same growth direction, new edges. */
-function followAnchor(p) {
-  const icon = windows.get(p.agentName);
-  if (p.anchor || !icon || icon.isDestroyed() || !p.place) return;
-  p.place = popupPlacement(icon.getBounds(), false, p.place.grow);
-  placePopup(p);
-}
-
-/**
- * Toggle `name`'s popup; `drawer` opens that drawer in it (and keeps it
- * open). `anchor` ({x, y, width, height}, screen px) opens it there instead
- * of over the agent's icon — it needs no widget of that agent at all.
- */
-function togglePopup(name, drawer = null, anchor = null) {
-  const existing = popups.get(name);
-  if (existing && !existing.isDestroyed()) {
-    if (anchor) {
-      // Asked again from somewhere else: start over there (a fresh placement, a fresh page).
-      closePopup(name);
-      return togglePopup(name, drawer, anchor);
-    }
-    if (drawer) {
-      existing.webContents.send('popup:drawer', drawer);
-      existing.focus();
-    } else {
-      closePopup(name);
-    }
-    return;
-  }
-  if (!drawer && Date.now() - (popupClosedAt.get(name) || 0) < POPUP_REOPEN_GUARD_MS) return; // the click that blurred it
-  const icon = windows.get(name);
-  if (!anchor && (!icon || icon.isDestroyed())) return;
-  const prefs = getPrefs(name);
-  const place = popupPlacement(anchor || icon.getBounds(), !!(anchor && anchor.cover));
-  const p = new BrowserWindow({
-    width: POPUP_WIDTH,
-    height: 60,
-    show: false,
-    frame: false,
-    resizable: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    transparent: true,
-    backgroundColor: '#00000000',
-    webPreferences: { preload: WIDGET_SOURCES.preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: false },
-  });
-  p.agentName = name;
-  p.isPopup = true;
-  p.anchor = anchor;
-  p.place = place;
-  p.popupBarHeight = 60;
-  popups.set(name, p);
-  p.loadFile(path.join(WIDGET_SOURCES.rendererDir, 'index.html'), {
-    query: { agent: name, color: prefs.color, opacity: String(prefs.opacity), role: 'popup', drawer: drawer || '', grow: place.grow },
-  });
-  p.webContents.on('console-message', (_event, _level, message) => console.log(`[popup:${name}]`, message));
-  placePopup(p);
-  log.info('popup', `${name}: open${drawer ? ` on ${drawer}` : ''}${anchor ? ' (anchored)' : ''}`);
-  // Shown when its page has measured the bar (popup:ready); never left invisible if that is late.
-  setTimeout(() => { if (!p.isDestroyed() && !p.isVisible()) { log.warn('popup', `${name}: no ready report — shown anyway`); p.show(); } }, 1500);
-  p.on('blur', () => {
-    setTimeout(() => {
-      if (p.isDestroyed() || p.isFocused() || recordingWindows.has(name)) return;
-      popupClosedAt.set(name, Date.now());
-      if (popups.get(name) === p) closePopup(name);
-    }, 120);
-  });
-  p.on('closed', () => { if (popups.get(name) === p) popups.delete(name); });
-}
-
-ipcMain.on('popup:toggle', (event, drawer) => {
-  const win = BrowserWindow.fromWebContents(event.sender);
-  if (!win || win.isDestroyed()) return;
-  if (win.isPopup) return closePopup(win.agentName);
-  togglePopup(win.agentName, drawer || null);
-});
-
-/** The popup measured its bar: that is its closed height. Shown once placed. */
-ipcMain.on('popup:ready', (event, barHeight) => {
-  const p = BrowserWindow.fromWebContents(event.sender);
-  if (!p || p.isDestroyed() || !p.isPopup) return;
-  p.popupBarHeight = Math.max(30, Math.round(barHeight) || 60);
-  placePopup(p, p.popupBarHeight);
-  if (!p.isVisible()) p.show();
-});
-
-// Drawers (settings, the Open menu, the children menu) are inline panels
-// in normal flow below the button bar — never popovers, never overlays —
-// so showing one means the window itself must get taller by the drawer's
-// height. The renderer measures the drawer and calls setExpanded(true,
-// totalHeight); setExpanded(false) restores the compact bounds remembered
-// on the first expand. Re-fitting while already expanded is allowed (a
-// drawer re-rendered taller, or one drawer replaced another).
-const EXPANDED_HEIGHT = 460;
-/** @type {WeakMap<BrowserWindow, {x:number,y:number,width:number,height:number}>} */
-const collapsedBounds = new WeakMap();
-/** @type {WeakSet<BrowserWindow>} */
-const expandedWindows = new WeakSet();
-
-ipcMain.on('window:set-expanded', (event, expanded, height) => {
-  const win = BrowserWindow.fromWebContents(event.sender);
-  if (!win || win.isDestroyed()) return;
-  // The icon's popup grows with its drawer and is re-placed whole above (or below) the icon.
-  // The icon's popup: only its far edge moves (placePopup) — its bar stays where it opened.
-  if (win.isPopup) return placePopup(win, expanded ? (height || EXPANDED_HEIGHT) : win.popupBarHeight);
-  if (expanded) {
-    // Grow DOWN only: same x/y/width, taller. The compact bounds are
-    // remembered once, on the first expand; a later call while already
-    // expanded just re-fits the height (a drawer re-rendered, or another
-    // drawer replaced it) — see widget.js's fitWindowToDrawer.
-    if (!expandedWindows.has(win)) {
-      collapsedBounds.set(win, win.getBounds());
-      expandedWindows.add(win);
-    }
-    // Never moved to make room: capped at the screen's bottom edge, the drawer scrolls.
-    const b = win.getBounds();
-    const area = screen.getDisplayMatching(b).workArea;
-    win.setBounds({ x: b.x, y: b.y, width: b.width, height: Math.min(height || EXPANDED_HEIGHT, area.y + area.height - b.y) });
-  } else {
-    collapseDrawer(win, height);
-  }
-});
-
-/**
- * Close the drawer: only the height comes back (`compactHeight`, what the
- * face measures as itself without the drawer; else the height it had). The
- * widget stays where it is NOW — moved or widened while the drawer was open
- * is kept, never snapped back to where it was when the drawer opened.
- */
-function collapseDrawer(win, compactHeight = null) {
-  const given = Number.isFinite(compactHeight) && compactHeight > 0 ? Math.round(compactHeight) : null;
-  const wasExpanded = expandedWindows.delete(win);
-  // The renderer's word is final: a close it sends with the face height
-  // always lands, even when main lost track of the expand — otherwise the
-  // window stays tall and the next open measures that as the face and grows
-  // again, every time.
-  const prev = wasExpanded ? collapsedBounds.get(win) : null;
-  const h = given || (prev && prev.height);
-  if (!h) return;
-  const b = win.getBounds();
-  if (b.height !== h) log.info('drawer', `${win.agentName}: collapse ${b.height}px → ${h}px${wasExpanded ? '' : ' (was not tracked as expanded)'}`);
-  win.setBounds(iconSafe(win, { x: b.x, y: b.y, width: b.width, height: h }));
-}
-
-// ── reload the face without restarting the app ─────────────────────────────
-// Re-runs the renderer (and its preload) in place, picking up whatever is
-// in the checkout's widget-electron/renderer + preload.js (see
-// WIDGET_SOURCES). Main-process state that the fresh renderer can't know is
-// pushed back to it once it has loaded: a grown (mosaic) face, the mic
-// hold. A drawer main still thinks is open is closed first, or the window
-// would stay tall around a panel that no longer exists. A window whose mic
-// is recording is skipped — a reload would lose the dictation — and logged;
-// `las widgets --reload` waits for an idle mic before asking at all.
-function reloadWidgets(name = null) {
-  const targets = name ? [windows.get(name)].filter(Boolean) : [...windows.values()];
-  let done = 0;
-  for (const win of targets) {
-    if (win.isDestroyed()) continue;
-    if (recordingWindows.has(win.agentName)) {
-      log.warn('reload', `${win.agentName}: skipped — mic is recording`);
-      continue;
-    }
-    collapseDrawer(win);
-    win.webContents.once('did-finish-load', () => {
-      if (win.isDestroyed()) return;
-      if (occlusionExpandedWindows.has(win)) win.webContents.send('window:occlusion-state', true);
-      if (micGateHeld()) win.webContents.send('mic:held', true);
-    });
-    win.webContents.reload();
-    done += 1;
-  }
-  log.info('reload', `${done}/${targets.length} widget${targets.length === 1 ? '' : 's'} reloaded${name ? ` (${name})` : ''} from ${WIDGET_SOURCES.live ? WIDGET_SOURCES.rendererDir : 'the packaged app'}`);
+// ── reload the pages without restarting the app ────────────────────────────
+// `las widgets --reload`: every page (or NAME's) loads again, picking up a
+// new look; LAS's voice window too, unless it is recording an answer.
+function reloadPages(name = null) {
+  const targets = name ? [surfaces.get(name)].filter(Boolean) : [...surfaces.values()];
+  for (const win of targets) if (!win.isDestroyed()) win.webContents.reload();
+  if (!name && voiceWin && !voiceWin.isDestroyed() && !recordingWindows.size) voiceWin.webContents.reload();
+  log.info('reload', `${targets.length} page${targets.length === 1 ? '' : 's'} reloaded${name ? ` (${name})` : ''}`);
 }
 
 // "Expand when hidden" — restores the retired Swift widget's "Expand on
@@ -1117,6 +505,8 @@ function reloadWidgets(name = null) {
 // reconciler further down.
 /** @type {Set<BrowserWindow>} */
 const occlusionExpandedWindows = new Set();
+/** @type {WeakMap<BrowserWindow, {x:number,y:number,width:number,height:number}>} its bounds before it grew */
+const collapsedBounds = new WeakMap();
 
 // An agent's own page as a widget (surfaces.js, docs/adr/0010): same reconciler,
 // same prefs, a window of its own beside the classic widget until it replaces it.
@@ -1133,7 +523,8 @@ const surfaceWindows = createSurfaces({
   getPrefs,
   setPrefs: (name, patch) => {
     const next = setPrefs(name, patch);
-    for (const w of [windows.get(name), popups.get(name), surfaces.get(name)]) if (w && !w.isDestroyed()) w.webContents.send('prefs:changed', next);
+    const w = surfaces.get(name);
+    if (w && !w.isDestroyed()) w.webContents.send('prefs:changed', next);
   },
   muteAll: { get: () => fetchMuteAll(REGISTRY_URL), set: (on) => setMuteAll(REGISTRY_URL, on) },
   volume: { get: () => getAppVolume(), set: (v) => setAppVolume(v) },
@@ -1141,22 +532,18 @@ const surfaceWindows = createSurfaces({
   removeAgent: (name) => deleteAgent(name),
   isGrown: (win) => occlusionExpandedWindows.has(win),
   boundsOnScreen,
+  // Where its classic widget was, for an agent that never had a page open (store keys of the retired widget).
   classicPlace: (name) => {
-    const win = windows.get(name);
-    if (!win || win.isDestroyed()) return null;
-    return { bounds: collapsedBounds.get(win) && occlusionExpandedWindows.has(win) ? collapsedBounds.get(win) : win.getBounds(), space: spaces.getSpaceForWindow(win) };
+    const bounds = getSavedBounds(name);
+    return bounds ? { bounds, space: store.get(`space.${name}`) || null } : null;
   },
   onOpened: (name) => {
+    // Opened on purpose: not put away any more.
     if (name !== HOME) {
-      // Opened on purpose: not put away any more (the classic widget's ⤓ archives the whole agent, off the LAS page).
       fetch(`${REGISTRY_URL}/agents/${encodeURIComponent(name)}/archived`, { method: 'DELETE' }).catch(() => {});
       clearInactiveRemote(name);
-      if (!windows.has(name)) createWidgetWindow(name);   // its voice
     }
-    hideUnderPages();
   },
-  onClosed: () => hideUnderPages(),
-  dismiss: (name) => closeWidget(name),
 });
 
 // Deterministic: the same group always gets the same layout. The Swift
@@ -1299,35 +686,10 @@ function mosaicKeyFor(win, spaceId = spaces.getSpaceForWindow(win)) {
   return `${displayId}:${spaceId != null ? spaceId.toString() : 'u'}`;
 }
 
-/** The agent's page, open as a widget: the page is its sign, on its own desktop, and the classic widget has none. */
-function pageBeside(win) {
-  if (win.isSurface) return null;
-  const page = surfaces.get(win.agentName);
-  return page && !page.isDestroyed() && !page.follows ? page : null;
-}
-
-const underPage = new WeakSet();
-/**
- * One face per agent: while its page is open its classic widget runs unseen (the agent's voice still plays there,
- * docs/adr/0010 step 5), unless it is the sign of a desktop its page does not stay on.
- */
-function hideUnderPages() {
-  for (const win of windows.values()) {
-    if (win.isDestroyed()) continue;
-    const page = surfaces.get(win.agentName);
-    const hide = Boolean(page && !page.isDestroyed()) && !occlusionExpandedWindows.has(win);
-    if (hide === underPage.has(win)) continue;
-    if (hide) underPage.add(win); else underPage.delete(win);
-    win.setOpacity(hide ? 0 : 1);
-    if (!occlusionExpandedWindows.has(win)) win.setIgnoreMouseEvents(hide);
-  }
-}
-
 /** Should this widget be grown right now, and why (for the audit). */
 function desiredTileState(win, st) {
   if (win.follows) return { want: false, why: 'follows the user from Space to Space', space: null, mode: 'follow' };
-  if (pageBeside(win)) return { want: false, why: 'its page is its sign', space: null, mode: 'page' };
-  if (!st.allowed || (win.isSurface && getPrefs(win.agentName).expandWhenHidden === false)) return { want: false, why: 'expandWhenHidden off', space: null, mode: 'pref' };
+  if (!st.allowed || getPrefs(win.agentName).expandWhenHidden === false) return { want: false, why: 'expandWhenHidden off', space: null, mode: 'pref' };
   // Growing exists only for Mission Control's Space thumbnails — macOS only.
   // Elsewhere (Windows, Linux) the visibility fallback grew a widget that was
   // merely covered and Windows' occlusion never reported it visible again, so
@@ -1341,11 +703,6 @@ function desiredTileState(win, st) {
     return { want: off, why: off ? `off-Space (on ${space}, showing ${current})` : 'on the current Space', space, mode: 'space' };
   }
   return { want: st.reportedHidden, why: st.reportedHidden ? 'hidden (no Space info)' : 'visible (no Space info)', space, mode: 'visibility' };
-}
-
-/** Bounds to restore, kept at icon size when the widget is an icon (a remembered sticky size must not undo it). */
-function iconSafe(win, bounds) {
-  return win.isIcon ? { ...bounds, width: win.iconSize, height: win.iconSize } : bounds;
 }
 
 function expandToTile(win, st) {
@@ -1366,7 +723,7 @@ function collapseFromTile(win, st) {
   win.setIgnoreMouseEvents(false);
   win.webContents.setBackgroundThrottling(true);
   const prev = collapsedBounds.get(win);
-  if (prev) win.setBounds(iconSafe(win, prev));
+  if (prev) win.setBounds(prev);
   win.webContents.send('window:occlusion-state', false);
   st.target = null;
   st.retries = 0;
@@ -1423,14 +780,14 @@ let lastTilesStatusAt = 0;
 
 function writeTilesStatus(now) {
   const widgets = [];
-  for (const [name, win] of [...windows, ...surfaces]) {
+  for (const [name, win] of surfaces) {
     if (win.isDestroyed()) continue;
     const st = tileStateOf(win);
     const grown = occlusionExpandedWindows.has(win);
     const bounds = win.getBounds();
     widgets.push({
       name,
-      ...(win.isSurface ? { page: true } : {}),
+      page: true,
       space: st.space != null ? st.space.toString() : null,
       grown,
       want: st.want,
@@ -1455,10 +812,8 @@ function writeTilesStatus(now) {
 
 function reconcileTiles(now = Date.now()) {
   let pending = false;
-  for (const win of [...windows.values(), ...surfaces.values()]) {
+  for (const win of surfaces.values()) {
     if (win.isDestroyed() || !win.isVisible()) continue;
-    // A settings/commands panel is open: that mechanism owns the size.
-    if (expandedWindows.has(win)) continue;
     const st = tileStateOf(win);
     const d = desiredTileState(win, st);
     st.why = d.why;
@@ -1488,7 +843,6 @@ function reconcileTiles(now = Date.now()) {
     }
   }
   layoutGrownWidgets();
-  hideUnderPages();
   writeTilesStatus(now);
   if (pending) kickTiles(Math.min(400, tileSettings.tickMs));
 }
@@ -1502,17 +856,6 @@ function kickTiles(delay = 250) {
     reconcileTiles();
   }, delay);
 }
-
-// The renderer reports its visibility (and whether this agent wants to grow
-// at all). It no longer decides anything: main does, above.
-ipcMain.on('window:report-visibility', (event, hidden, allowed) => {
-  const win = BrowserWindow.fromWebContents(event.sender);
-  if (!win || win.isDestroyed() || win.isPopup) return;
-  const st = tileStateOf(win);
-  st.reportedHidden = Boolean(hidden);
-  st.allowed = allowed !== false;
-  kickTiles();
-});
 
 // ── face buttons: "Open" — a terminal, or the folder, at the agent's path ──
 //
@@ -1657,24 +1000,7 @@ ipcMain.handle('agent:open', async (_event, name, action) => {
 
 ipcMain.handle('terminal:default-app', () => resolveTerminalApp());
 
-// ── face buttons: vortexia send primitive (mic dictation) ───────────────────
-//
-// Generalized "send this text to <toName> over vortexia" primitive, used by
-// the mic button (dictation -> agent's own inbox, the closest faithful
-// equivalent of the retired live-TTY injectToSession). Reuses the already-connected
-// per-window VortexiaClient in `vortexiaClients` — does not open a second
-// connection.
-
 const SEND_TIMEOUT_MS = 8000;
-
-function nameForWindow(win) {
-  for (const [name, w] of windows) {
-    if (w === win) return name;
-  }
-  // An icon's popup speaks for its agent (its mic, its keyboard).
-  if (win && win.isPopup && popups.get(win.agentName) === win) return win.agentName;
-  return null;
-}
 
 // ── dictation audio kept on disk (cli/audio_store.py) ─────────────────────
 // The renderer streams each recording here, raw; it becomes a 24-bit WAV at
@@ -1754,22 +1080,11 @@ ipcMain.handle('audio:end', async (_event, id, keep, lang) => {
   return { path: take.final, duration_ms: Math.round((take.frames / take.rate) * 1000), rate: take.rate, channels: take.channels, format: 'wav-pcm24', ...(lang ? { lang } : {}) };
 });
 
-ipcMain.handle('vortexia:send', async (event, toName, text, opts) => {
-  const win = BrowserWindow.fromWebContents(event.sender);
-  const fromName = win ? nameForWindow(win) : null;
-  if (!fromName) {
-    log.error('mic', 'vortexia:send failed: could not resolve sending agent for this window');
-    return { ok: false, error: 'could not resolve sending agent for this window' };
-  }
-  return sendHumanMessage(fromName, toName, text, opts);
-});
-
 /** A human's words for `toName`, on behalf of `fromName`'s widget — a mic
  * dictation, or a typed reply from a speech bubble. Same path either way:
  * the backend picks the session (`sessions.target`), the agent's own inbox
  * is the fallback when the backend is unreachable. */
 async function sendHumanMessage(fromName, toName, text, opts) {
-  const win = windows.get(fromName);
   // First choice: the backend's /agents/send — the one place that knows the
   // recipient's connected sessions and its own `sessions.target` choice
   // (.las-agent.json, docs/adr/0005): last-used session, all of them, or
@@ -1806,7 +1121,7 @@ async function sendHumanMessage(fromName, toName, text, opts) {
   // Backend unreachable: the agent-level inbox is still a mailbox the
   // broker queues for whoever holds it (the default session's bridge), so
   // a dictation is never lost — only the session choice is skipped.
-  const client = vortexiaClients.get(fromName);
+  const client = voiceClient;
   if (!client) {
     log.error('mic', `vortexia:send failed: no vortexia client connected for ${fromName}`);
     return { ok: false, error: 'vortexia client not connected' };
@@ -1828,12 +1143,9 @@ async function sendHumanMessage(fromName, toName, text, opts) {
     // The connection is confirmed dead — drop it and reconnect immediately
     // rather than waiting on 'close' (which may never fire for a socket
     // that died without a clean FIN) so the next send has a fresh client.
-    if (vortexiaClients.get(fromName) === client) {
-      vortexiaClients.delete(fromName);
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('vortexia:status', { connected: false, error: 'connection confirmed dead' });
-        connectVortexia(fromName, win);
-      }
+    if (voiceClient === client) {
+      voiceClient = null;
+      connectVoice();
     }
     return { ok: false, error: String(err) };
   }
@@ -1862,7 +1174,7 @@ const seenSpeakIds = new Set();
 const pendingBubbles = new Map();
 const PENDING_BUBBLE_MAX_AGE_MS = 15 * 60 * 1000;
 
-function maybeBubble(name, win, envelope) {
+function maybeBubble(name, envelope) {
   if (!bubbles || !envelope || envelope.kind !== 'speak') return;
   const text = typeof envelope.text === 'string' ? envelope.text.trim() : '';
   if (!text) return;
@@ -1898,9 +1210,11 @@ function showBubble(name, text) {
 
 /** Where an agent's bubble goes (side of the screen, display) — null when it can't show. */
 function bubbleSpec(name, text) {
-  const win = windows.get(name);
-  if (!bubbles || !win || win.isDestroyed()) return null;
+  if (!bubbles) return null;
   const prefs = getPrefs(name);
+  const win = surfaces.get(name);
+  // No page open: the bubble is all there is of the agent — right edge of the main screen.
+  if (!win || win.isDestroyed()) return { agentName: name, text, color: prefs.color, opacity: prefs.opacity, side: 'right', display: screen.getPrimaryDisplay(), offSpace: true };
   const bounds = collapsedBounds.get(win) || win.getBounds();
   const display = screen.getDisplayMatching(bounds);
   // On the widget's own Space too (José + Javier, 2026-11-27: the face alone
@@ -1925,14 +1239,12 @@ function bubbleSpec(name, text) {
   return { agentName: name, text, color: prefs.color, opacity: prefs.opacity, side, display, offSpace };
 }
 
-/** Bring an agent's widget to the user: macOS switches to its Space when
- * its window is focused. (The exact effect the grown banner must never
- * cause by accident — see the Space-memory comments in createWidgetWindow —
- * done here on purpose, on a click.) */
-function focusWidget(name) {
-  const win = windows.get(name);
+/** Bring an agent's page to the user: macOS switches to its Space when its
+ * window is focused — on purpose, on a click. No page open: it opens here. */
+function focusAgent(name) {
+  const win = surfaces.get(name);
   if (!win || win.isDestroyed()) {
-    openWidget(name);
+    openAgent(name);
     return;
   }
   win.show();
@@ -1941,21 +1253,21 @@ function focusWidget(name) {
   log.info('bubble', `${name}: focused (Space switch)`);
 }
 
+/** LAS's voice window, told something. */
+function toVoice(channel, ...args) {
+  if (voiceWin && !voiceWin.isDestroyed()) voiceWin.webContents.send(channel, ...args);
+}
+
 function onBubbleAction(kind, name, payload) {
   payload = payload || {};
-  const win = windows.get(name);
   if (kind === 'open') {
-    focusWidget(name);
+    focusAgent(name);
   } else if (kind === 'hush') {
-    // 🔇 on a speech bubble: that agent's widget stops the clip it is playing
-    // (only this message: the agent is not muted, the next one plays).
-    if (win && !win.isDestroyed()) win.webContents.send('speech:stop');
+    // 🔇 on a speech bubble: this clip stops (the agent is not muted, the next one plays).
+    toVoice('voice:stop', name);
   } else if (kind === 'voice' || kind === 'mic-stop' || kind === 'mic-cancel') {
-    // The widget records and sends its audio from its own Space, unseen;
-    // the bubble shows the phases (mic:status below). No Space switch.
-    const command = kind === 'voice' ? 'start' : kind === 'mic-stop' ? 'stop' : 'cancel';
-    if (win && !win.isDestroyed()) win.webContents.send('mic:request', command);
-    else if (bubbles) bubbles.micStatus(name, 'failed', { error: 'widget not open' });
+    // The voice window records the answer unseen; the bubble shows the phases (mic:status below).
+    toVoice('voice:mic', kind === 'voice' ? 'start' : kind === 'mic-stop' ? 'stop' : 'cancel', name, null);
   } else if (kind === 'reply') {
     const text = typeof payload.text === 'string' ? payload.text.trim() : '';
     if (!text) return;
@@ -2213,7 +1525,7 @@ function setAppVolume(v) {
   if (!Number.isFinite(clean)) return getAppVolume();
   store.set('appVolume', clean);
   log.info('volume', `LAS volume → ${Math.round(clean * 100)}%`);
-  for (const win of windows.values()) if (!win.isDestroyed()) win.webContents.send('app-volume', clean);
+  toVoice('voice:volume', clean);
   if (bubbles) bubbles.broadcast('app-volume', clean);
   return clean;
 }
@@ -2289,8 +1601,6 @@ async function deleteAgent(name) {
       log.error('agents', `delete ${name} failed: HTTP ${res.status}`);
       return null;
     }
-    const win = windows.get(name);
-    if (win && !win.isDestroyed()) win.destroy();
     surfaceWindows.close(name);
     log.info('agents', `${name}: unregistered (its folder stays)`);
     return { ok: true };
@@ -2348,17 +1658,13 @@ ipcMain.handle('agent:map-remove', async (_event, name, id) => {
   }
 });
 
-// A map tile's 🎤 / ⌨ run on the agent's own widget — it owns the recorder
-// and the keyboard drawer — exactly as the same buttons in its panel did.
+// A map tile's 🎤: LAS's voice window records the answer for that item (a
+// friend, or one session); ⌨: the agent's page, where its sheet to write is.
 ipcMain.handle('map:item-action', (_event, name, item, action) => {
-  if (action !== 'mic' && action !== 'keyboard') return false;
-  const win = windows.get(name);
-  if (!win || win.isDestroyed()) {
-    log.warn('map', `${name}: ${action} on ${item && item.key} — the widget is closed`);
-    return false;
-  }
-  win.webContents.send('map:item-action', item, action);
-  if (action === 'keyboard') win.focus();
+  if (action === 'keyboard') { openAgent(name); return true; }
+  if (action !== 'mic' || !item) return false;
+  const destination = item.kind === 'session' ? { to: name, session: item.sid } : item.name ? { to: item.name } : null;
+  toVoice('voice:mic', 'start', name, destination);
   return true;
 });
 
@@ -2372,7 +1678,7 @@ ipcMain.handle('map:open-url', async (_event, url) => {
 ipcMain.handle('agent:names', async () => Object.keys(await fetchAgents()).sort((a, b) => a.localeCompare(b)));
 
 /** Close `name`'s widget the way its own door button does — from another widget (a friend's tile). */
-ipcMain.handle('agent:close-widget', async (_event, name) => deactivateAgentWidget(name));
+ipcMain.handle('agent:close-widget', async (_event, name) => deactivateAgent(name));
 
 ipcMain.handle('agent:request-session-titles', async (_event, name) => {
   const json = await postBackend(`/agents/${encodeURIComponent(name)}/sessions/titles/request`, `title request for ${name}`);
@@ -2468,9 +1774,7 @@ function setMicRecording(name, recording) {
   const held = recordingWindows.size > 0;
   if (held === wasHeld) return;
   log.info('mic', `${held ? 'held' : 'released'} — LAS voices ${held ? 'wait' : 'resume'} (${name})`);
-  for (const win of windows.values()) {
-    if (!win.isDestroyed()) win.webContents.send('mic:held', micGateHeld());
-  }
+  toVoice('voice:held', micGateHeld());
   clearInterval(micHoldRenewTimer);
   micHoldRenewTimer = held ? setInterval(() => postBackend('/queue/hold', 'mic hold renewal', { holding: true }), MIC_HOLD_RENEW_MS) : null;
   postBackend('/queue/hold', `mic ${held ? 'hold' : 'release'}`, { holding: held });
@@ -2554,20 +1858,13 @@ async function fetchVoiceConfig(name) {
 
 ipcMain.handle('agent:info', async (_event, name) => fetchVoiceConfig(name));
 
-// "Door" button: mark this agent inactive on the backend, then close this
-// very widget window — mirrors `las agent deactivate`. Does not touch the
-// agent's Claude Code session (see backend/main.py's set_inactive comment).
-ipcMain.handle('agent:deactivate', async (event, name) => {
-  const win = BrowserWindow.fromWebContents(event.sender);
-  // 🚪 in an icon's popup closes the widget itself (its 'closed' takes the popup along).
-  return deactivateAgentWidget(name, win && win.isPopup ? windows.get(name) : win);
-});
+// `las agent deactivate` / a map's door: the agent is put away, its page closes.
+ipcMain.handle('agent:deactivate', async (_event, name) => deactivateAgent(name));
 
-// The widget's own ⤓ button: the whole agent goes to the archive (backend
-// tree.archived — it also marks it inactive, so the bulk open skips it) and
-// its widget closes. Nothing of the agent is touched; the map's 🗄 lists it
-// and ↩ brings it back with its widget.
-ipcMain.handle('agent:archive-agent', async (event, name) => {
+// ⤓ on a map or the global panel: the whole agent goes to the archive (backend
+// tree.archived — also inactive, so the launch skips it) and its page closes.
+// Nothing of the agent is touched; ↩ brings it back with its page.
+ipcMain.handle('agent:archive-agent', async (_event, name) => {
   try {
     const res = await fetch(`${REGISTRY_URL}/agents/${encodeURIComponent(name)}/archived`, { method: 'POST' });
     const json = await res.json().catch(() => ({}));
@@ -2576,10 +1873,7 @@ ipcMain.handle('agent:archive-agent', async (event, name) => {
       return null;
     }
     log.info('archive', `${name}: archived the whole agent`);
-    const sender = BrowserWindow.fromWebContents(event.sender);
-    // The agent's own widget; or the sender when it is that widget's popup-less self — never a map window.
-    const win = windows.get(name) || (sender && !sender.isPopup && !sender.isMap ? sender : null);
-    if (win && !win.isDestroyed()) win.destroy();
+    surfaceWindows.close(name);
     return json;
   } catch (err) {
     log.error('archive', `archive agent ${name} failed: ${err && err.message ? err.message : err}`);
@@ -2603,7 +1897,7 @@ ipcMain.handle('agent:unarchive-agent', async (_event, name) => {
     const res = await fetch(`${REGISTRY_URL}/agents/${encodeURIComponent(name)}/archived`, { method: 'DELETE' });
     if (!res.ok && res.status !== 404) return null;
     log.info('archive', `${name}: back from the archive`);
-    openWidget(name);
+    openAgent(name);
     return { ok: true };
   } catch (err) {
     log.error('archive', `unarchive ${name} failed: ${err && err.message ? err.message : err}`);
@@ -2611,12 +1905,12 @@ ipcMain.handle('agent:unarchive-agent', async (_event, name) => {
   }
 });
 
-/** Mark `name` inactive on the backend and destroy its widget window (`win`, or the one open for `name`). */
-async function deactivateAgentWidget(name, win = windows.get(name)) {
+/** Mark `name` inactive on the backend and close its page. */
+async function deactivateAgent(name) {
   try {
     const res = await fetch(`${REGISTRY_URL}/agents/${encodeURIComponent(name)}/inactive`, { method: 'POST' });
     const json = await res.json();
-    if (win && !win.isDestroyed()) win.destroy();
+    surfaceWindows.close(name);
     return json;
   } catch (err) {
     return { ok: false, error: String(err) };
@@ -2683,11 +1977,10 @@ async function sendAudioMessage(fromName, toName, audio, opts = {}) {
   }
 }
 
-ipcMain.handle('audio:send', async (event, toName, audio, opts) => {
-  const win = BrowserWindow.fromWebContents(event.sender);
-  const fromName = win ? nameForWindow(win) : null;
-  if (!fromName || !audio || typeof audio.path !== 'string') return { ok: false, error: 'no recording to send' };
-  return sendAudioMessage(fromName, toName || fromName, audio, { session: opts && typeof opts.session === 'string' ? opts.session : null });
+// A voice answer the voice window recorded (a bubble's or a map tile's 🎤), on behalf of `from`.
+ipcMain.handle('voice:send-audio', async (_event, from, toName, audio, session) => {
+  if (typeof from !== 'string' || !from || !audio || typeof audio.path !== 'string') return { ok: false, error: 'no recording to send' };
+  return sendAudioMessage(from, toName || from, audio, { session: typeof session === 'string' ? session : null });
 });
 
 /** The old local-Whisper model cache (~140 MB) has no use any more: removed once, quietly. */
@@ -2844,75 +2137,75 @@ ipcMain.handle('queue:ack', async (_event, id, phase, reason, durationMs) => {
 //     "text": "...", "voice": "<optional voice name>", "ts": 172... }
 // Anything without kind === "speak" is treated as a plain chat/log message.
 
-async function connectVortexia(name, win) {
-  if (vortexiaClients.has(name)) return;
+async function connectVoice() {
+  if (voiceClient) return;
   let VortexiaClient;
   try {
     ({ VortexiaClient } = await import('vortexia/src/client.js'));
   } catch (err) {
-    win.webContents.send('vortexia:status', { connected: false, error: String(err) });
+    log.error('voice', `vortexia client unavailable: ${err}`);
     return;
   }
-
   const client = new VortexiaClient();
-  vortexiaClients.set(name, client);
-
+  voiceClient = client;
   client.on('message', (envelope, topic) => {
-    if (win.isDestroyed()) return;
-    // las/speak is a shared topic (every agent's widget subscribes to it);
-    // only forward speak requests actually addressed to this agent.
-    if (envelope && (envelope.kind === 'speak' || envelope.kind === 'react') && envelope.to !== name) return;
-    // `las mute` / the tray's "Mute all agents": every widget stops its clip now.
-    if (envelope && envelope.kind === 'speak-stop') { win.webContents.send('speech:stop'); return; }
-    // A neighbor machine's mic opened/closed (backend/neighbors.py): pause or resume here too.
-    if (envelope && envelope.kind === 'speak-hold') {
+    if (!envelope || topic !== 'las/speak') return;
+    // `las mute` / mute all: the clip playing stops now.
+    if (envelope.kind === 'speak-stop') { toVoice('voice:stop', null); return; }
+    // A neighbor machine's mic, or another app on this one, opened/closed (backend/neighbors.py): pause or go on.
+    if (envelope.kind === 'speak-hold') {
       remoteMicHeld = Boolean(envelope.held);
-      win.webContents.send('mic:held', micGateHeld());
+      toVoice('voice:held', micGateHeld());
       return;
     }
-    win.webContents.send('vortexia:message', envelope, topic);
-    maybeBubble(name, win, envelope);
+    if (envelope.kind !== 'speak') return;
+    toVoice('voice:speak', envelope);
+    maybeBubble(envelope.to, envelope);
   });
-
-  // The underlying MQTT client never retries on its own (see client.js's
-  // reconnectPeriod: 0) — if vortexia restarts (its own crash-restart
-  // supervisor, or a manual bounce) the port it claims from the registry
-  // can change, so this connection just goes dead in silence: no more
-  // messages, no more mic-self-test pong, with the UI still showing
-  // connected. Without this, the only fix was quitting and relaunching the
-  // whole app. On 'close', drop the stale client and retry connectVortexia
-  // (which re-resolves the current port) after a short delay.
+  // The MQTT client never retries on its own: on 'close' (vortexia restarted,
+  // maybe on another port) connect again, re-resolving the port.
+  const retry = () => setTimeout(connectVoice, 3000);
   client.on('close', () => {
-    if (vortexiaClients.get(name) !== client) return; // already superseded
-    vortexiaClients.delete(name);
-    if (!win.isDestroyed()) {
-      win.webContents.send('vortexia:status', { connected: false, error: 'connection closed' });
-    }
-    setTimeout(() => {
-      if (!win.isDestroyed()) connectVortexia(name, win);
-    }, 3000);
+    if (voiceClient !== client) return;
+    voiceClient = null;
+    retry();
   });
-
   try {
-    await client.register(name);
-    // register() watches the agent-level inbox as a viewer. A message aimed
-    // at ONE session (a dictation for the shell, `send --session`) goes to
-    // las/agent/<name>/sessions/<sid>/inbox instead and would never show in
-    // the log — watch those too. Still a viewer (clean session): it never
-    // consumes anything, the session's own bridge does.
-    client.mqttClient.subscribe(`las/agent/${name}/sessions/+/inbox`, { qos: 1 });
-    if (!win.isDestroyed()) {
-      win.webContents.send('vortexia:status', { connected: true });
-    }
+    // A viewer of las/speak (clean session, no presence): it never consumes anyone's mailbox.
+    await client.register('las-voice', { presence: false });
+    log.info('voice', 'listening to las/speak');
   } catch (err) {
-    vortexiaClients.delete(name);
-    if (!win.isDestroyed()) {
-      win.webContents.send('vortexia:status', { connected: false, error: String(err) });
-    }
-    setTimeout(() => {
-      if (!win.isDestroyed()) connectVortexia(name, win);
-    }, 3000);
+    if (voiceClient === client) voiceClient = null;
+    retry();
   }
+}
+
+/** LAS's voice window: hidden, never shown, one for every agent of this machine. */
+function createVoiceWindow() {
+  if (voiceWin && !voiceWin.isDestroyed()) return voiceWin;
+  const win = new BrowserWindow({
+    show: false,
+    width: 200,
+    height: 120,
+    skipTaskbar: true,
+    webPreferences: {
+      preload: WIDGET_SOURCES.voicePreloadPath,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,               // voice-preload requires ./lib (pure JS, no Node in the page)
+      backgroundThrottling: false,  // never shown: without this its timers and audio would be slowed down
+    },
+  });
+  voiceWin = win;
+  win.loadFile(path.join(WIDGET_SOURCES.rendererDir, 'voice.html'));
+  win.webContents.on('console-message', (_event, _level, message) => console.log('[voice]', message));
+  // A crash must not leave every agent silent (nor the mic held): back in a moment.
+  win.webContents.on('render-process-gone', (_e, d) => {
+    log.error('voice', `voice window gone (${d && d.reason}) — reopening`);
+    setTimeout(() => { if (voiceWin === win) { voiceWin = null; createVoiceWindow(); } }, 1000);
+  });
+  win.on('closed', () => { if (voiceWin === win) voiceWin = null; });
+  return win;
 }
 
 async function fetchAgents() {
@@ -3260,61 +2553,16 @@ app.whenReady().then(async () => {
   mirrorAllColors();
   setTimeout(mirrorAllColors, 30000);
 
-  createTray({ registryUrl: REGISTRY_URL, onSelectAgent: openWidget, onReload: () => reloadWidgets(), onQuit: () => app.quit() });
+  createTray({ registryUrl: REGISTRY_URL, onSelectAgent: openAgent, onReload: () => reloadPages(), onQuit: () => app.quit() });
+  createVoiceWindow();
+  connectVoice();
   bubbles = createBubbles({ sources: WIDGET_SOURCES, log, onAction: onBubbleAction });
 
-  // System sleep/wake: the occlusion-expand/mosaic feature (see
-  // the tile reconciler below) drives off document.visibilitychange,
-  // which tracks real macOS window-occlusion notifications. Those go quiet for
-  // the whole sleep duration, and a window that was already occluded going
-  // into sleep gets no NEW occlusion notification on wake (same state as
-  // before → no event) — so it can wake up stuck compact instead of
-  // expanded/mosaic, even though it's still off-Space. Nudge every renderer to
-  // re-read its actual visibilityState and re-apply immediately on resume,
-  // instead of waiting on an occlusion event that may never re-fire.
-  const resyncAllOcclusion = () => {
-    for (const win of windows.values()) {
-      if (!win.isDestroyed()) win.webContents.send('system:resume');
-    }
-  };
-  powerMonitor.on('resume', resyncAllOcclusion);
-
-  // Same class of bug as occlusion above, but for vortexia: connectVortexia's
-  // retry chain is a chain of setTimeout(..., 3000)s, and Node timers don't
-  // fire while the Mac is asleep — they queue up and fire in a burst on
-  // wake, which is usually fine (confirmed live: a broker restart dropped
-  // every widget's connection and they all reconnected together on the next
-  // wake). But if a wake-time retry lands before the network/vortexia is
-  // actually reachable, whatever's left of the chain up to that point can
-  // go quiet — nothing schedules a NEW attempt beyond what was already
-  // pending, so a client can just stay dead for the rest of the day
-  // (confirmed live: DailyMonkey's connection died at 20:06 and never
-  // recovered on its own, only fixed by manually restarting the app).
-  // Same fix as above: force a fresh reconnect attempt on resume for any
-  // window whose client is missing, plus a periodic sweep as insurance.
-  const reconnectDeadVortexiaClients = () => {
-    for (const [name, win] of windows) {
-      if (win.isDestroyed()) continue;
-      if (!vortexiaClients.has(name)) connectVortexia(name, win);
-    }
-  };
-  powerMonitor.on('resume', reconnectDeadVortexiaClients);
-  setInterval(reconnectDeadVortexiaClients, 5 * 60 * 1000);
-
-  // Belt-and-suspenders beyond sleep/wake: sleep is the ONE case we can
-  // detect and react to (powerMonitor above), but it's not the only way
-  // macOS/Chromium's occlusion-notification delivery can go quiet — e.g.
-  // rapid Space switching, Mission Control, or long idle stretches are all
-  // unconfirmed but plausible ways the underlying push notifications could
-  // silently stop arriving with no OS-level event this process gets to hook.
-  // Rather than chase each one individually as it's reported, self-heal on a
-  // timer: every few minutes, ask every renderer to re-read its OWN current
-  // document.visibilityState (a live property, always accurate regardless of
-  // whether the 'change' event fired) and re-apply. Cheap — a property read
-  // per widget, a no-op when the applied state already matches (see
-  // setOcclusionExpanded's early-return) — so this is pure insurance, not a
-  // replacement for the event-driven paths above.
-  setInterval(resyncAllOcclusion, 5 * 60 * 1000);
+  // Node timers don't fire while the Mac sleeps, and a wake-time reconnect can
+  // land before vortexia is reachable: try again on resume, and every few
+  // minutes as insurance, so the voice never stays deaf for the day.
+  powerMonitor.on('resume', () => connectVoice());
+  setInterval(() => connectVoice(), 5 * 60 * 1000);
 
   // The tile reconciler's heartbeat (see "tile reconciler" above), at the
   // user's chosen rate; restarted whenever the rate changes.
@@ -3333,10 +2581,7 @@ app.whenReady().then(async () => {
     if (next.tickMs !== before.tickMs) startTileHeartbeat();
     log.info('tiles', `settings: heartbeat ${next.tickMs}ms, shrink delay ${next.collapseSettleMs}ms`);
     kickTiles();
-    // Every window of this instance shows the same two numbers.
-    for (const win of windows.values()) {
-      if (!win.isDestroyed()) win.webContents.send('tiles:changed', next);
-    }
+    if (globalMapWindow && !globalMapWindow.isDestroyed()) globalMapWindow.webContents.send('tiles:changed', next);
     return next;
   });
 
@@ -3348,9 +2593,8 @@ app.whenReady().then(async () => {
   const broadcastUpdate = (s) => {
     if (!s || JSON.stringify(s) === JSON.stringify(updateStatus)) return updateStatus;
     updateStatus = s;
-    for (const win of windows.values()) {
-      if (!win.isDestroyed()) win.webContents.send('update:status', s);
-    }
+    // The global panel shows it the moment a new version is published, even already open.
+    if (globalMapWindow && !globalMapWindow.isDestroyed()) globalMapWindow.webContents.send('update:status', s);
     return s;
   };
   const pollUpdate = async (method = 'GET', urlPath = '/update/status') => {
@@ -3371,16 +2615,13 @@ app.whenReady().then(async () => {
     // A specific agent was named (via --agent=/cwd .las-agent.json) — deliberate,
     // opens even if inactive, same as `las widget NAME` from that agent's own
     // folder.
-    for (const name of explicit) openWidget(name);
+    for (const name of explicit) openAgent(name);
   } else {
     // Bulk "open everything" (`las start`'s plain launch, no args): inactive
     // agents must stay put away here — only a deliberate `las widget NAME`/
     // `las agent activate`, or the vortexia wake-enabled fallback, should
     // bring one back. See main.js's set_inactive/`agent:deactivate` comments.
     const agents = await fetchAgentsWhenRegistryUp();
-    for (const name of Object.keys(agents).sort()) {
-      if (!agents[name].inactive) openWidget(name);
-    }
     surfaceWindows.restoreAll(agents);
   }
 }).catch((err) => {
@@ -3394,7 +2635,5 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', async () => {
-  for (const client of vortexiaClients.values()) {
-    await client.close().catch(() => {});
-  }
+  if (voiceClient) await voiceClient.close().catch(() => {});
 });

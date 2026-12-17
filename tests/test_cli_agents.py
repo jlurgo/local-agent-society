@@ -43,32 +43,15 @@ def test_agent_new_propagates_backend_failure(monkeypatch, tmp_path):
     assert not (tmp_path / "agentdir" / ".las-agent.json").exists()
 
 
-def test_widgets_all_skips_inactive_agents(monkeypatch):
-    """`las widgets` is a bulk/auto reopen — an inactive agent must stay put
-    away unless deliberately reactivated (`las widget NAME`, `las agent
-    activate`, or the vortexia wake-enabled fallback), none of which go
-    through this command."""
-    monkeypatch.setattr(
-        agents_mod.api,
-        "get",
-        lambda path: {
-            "Active1": {"inactive": False},
-            "Inactive1": {"inactive": True},
-            "Active2": {},  # no "inactive" key at all -> must still open
-        },
-    )
+def test_widgets_all_no_longer_gathers_every_agent_onto_this_desktop(monkeypatch):
+    """The classic widgets are gone: every active agent's page opens with the app, each on its own
+    desktop. `las widgets` must not pull them all onto the current one."""
     opened = []
-    monkeypatch.setattr(
-        agents_mod.subprocess, "run", lambda cmd, **kw: opened.append(cmd[-1])
-    )
-
-    runner = CliRunner()
-    result = runner.invoke(agents_mod.widgets_all)
-
+    monkeypatch.setattr(agents_mod.subprocess, "run", lambda cmd, **kw: opened.append(cmd[-1]))
+    result = CliRunner().invoke(agents_mod.widgets_all)
     assert result.exit_code == 0
-    assert any("Active1" in url for url in opened)
-    assert any("Active2" in url for url in opened)
-    assert not any("Inactive1" in url for url in opened)
+    assert opened == []
+    assert "las page --agent" in result.output
 
 
 class _FakeClock:
@@ -111,7 +94,7 @@ def test_widget_reports_success_once_process_is_found(monkeypatch):
     result = runner.invoke(agents_mod.widget, ["TestAgent"])
 
     assert result.exit_code == 0
-    assert "Widget reopened for TestAgent." in result.output
+    assert "TestAgent: its page is on this desktop." in result.output
     assert "may have failed to launch" not in result.output
     # Exactly one pgrep check — found on the first try, so no polling delay.
     assert sum(1 for c in calls if c[0] == "pgrep") == 1
@@ -141,7 +124,7 @@ def test_widget_reports_failure_when_process_never_appears(monkeypatch):
     result = runner.invoke(agents_mod.widget, ["TestAgent"])
 
     assert result.exit_code == 0  # fails soft — a message, not a crash
-    assert "Widget reopened for TestAgent." not in result.output
+    assert "its page is on this desktop" not in result.output
     assert "no running process was found after 5s" in result.output
     assert "may have failed to launch" in result.output
     # Polled for the full 5s window before giving up.

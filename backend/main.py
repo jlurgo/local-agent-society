@@ -2363,6 +2363,22 @@ def society_top_set(name: str, request: Request):
     return {"agents": set_top_agent(name, request.method == "PUT")}
 
 
+@app.post("/agents/{name}/page")
+def make_page(name: str, request: Request):
+    """NAME's page, made when missing (`las page --no-open` in its folder): an agent opened on the desktop with no
+    page yet gets one — its face is its page (docs/adr/0010)."""
+    origin = request.headers.get("origin")
+    if origin and not re.fullmatch(LOCAL_ORIGIN, origin):
+        raise HTTPException(403, "only this machine makes pages")
+    from cli.commands.page import ensure_page
+    import click as _click
+    try:
+        created = ensure_page(_agent_folder(name))
+    except (_click.ClickException, OSError, ValueError) as exc:
+        raise HTTPException(409, str(getattr(exc, "message", exc)))
+    return {"ok": True, "created": created}
+
+
 def _page_file(name: str, rel: str) -> Path:
     folder = _agent_folder(name)
     rel = rel or "communication.html"

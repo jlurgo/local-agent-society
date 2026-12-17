@@ -44,7 +44,7 @@ Once registered, key day-to-day commands are `las agent inject NAME "msg"` (send
 |-------|-------------|
 | `/local-agent-voice [VoiceName]` | Change the agent's TTS voice |
 | `/local-agent-pronunciation <text>` | Set phonetic hint for TTS |
-| `/local-agent-widget` | Reopen the floating widget |
+| `/local-agent-widget` | Open the agent's page on this desktop (the widget is gone) |
 
 ## API
 

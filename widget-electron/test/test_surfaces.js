@@ -83,3 +83,114 @@ test('the page window ships in the app', () => {
   const files = require('../package.json').build.files;
   for (const f of ['surfaces.js', 'surface-preload.js']) assert.ok(files.includes(f), f);
 });
+
+// ── createSurfaces against a fake Electron ─────────────────────────────────
+
+function fakeSurfaces({ store: initial = {}, classic = {}, fetchImpl } = {}) {
+  const { createSurfaces, HOME } = require('../surfaces');
+  const data = { ...initial };
+  const store = { get: (k) => data[k], set: (k, v) => { data[k] = v; } };
+  const opened = [];
+  class BrowserWindow {
+    constructor(opts) {
+      this.opts = opts;
+      this.bounds = { x: opts.x, y: opts.y, width: opts.width, height: opts.height };
+      this.handlers = {};
+      this.destroyed = false;
+      this.loads = [];
+      const wcHandlers = {};
+      this.webContents = {
+        handlers: wcHandlers,
+        on: (e, cb) => { wcHandlers[e] = cb; },
+        send: () => {},
+        setWindowOpenHandler: () => {},
+      };
+      opened.push(this);
+    }
+    on(e, cb) { this.handlers[e] = cb; }
+    once(e, cb) { this.handlers[e] = cb; }
+    isDestroyed() { return this.destroyed; }
+    destroy() { this.destroyed = true; }
+    getBounds() { return { ...this.bounds }; }
+    setAlwaysOnTop() {}
+    setVisibleOnAllWorkspaces() {}
+    setOpacity() {}
+    showInactive() {}
+    loadURL(url) { this.loads.push(url); return Promise.resolve(); }
+  }
+  const electron = {
+    BrowserWindow,
+    Menu: { buildFromTemplate: () => ({ popup: () => {} }) },
+    app: { on: () => {} },
+    ipcMain: { on: () => {}, handle: () => {} },
+    screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 33, width: 1728, height: 1005 } }) },
+    shell: { openExternal: () => {} },
+  };
+  const surfaces = new Map();
+  const log = { info: () => {}, warn: () => {}, error: () => {} };
+  const api = createSurfaces({
+    electron, surfaces, store, spaces: { getSpaceForWindow: () => null, moveWindowToSpace: () => {} }, log,
+    preloadPath: '/x/surface-preload.js', registryUrl: 'http://localhost:8700',
+    getPrefs: () => ({}), setPrefs: () => {}, muteAll: {}, volume: {}, openPhones: () => {}, removeAgent: () => {},
+    isGrown: () => false, boundsOnScreen: () => true, classicPlace: (name) => classic[name] || null,
+  });
+  return { api, surfaces, opened, data, HOME };
+}
+
+test('restoreAll: pages left open come back; an active agent with no page yet opens where its classic widget was; inactive ones stay put', () => {
+  const at = { x: 500, y: 200, width: 300, height: 190 };
+  const f = fakeSurfaces({
+    store: { surfaces: { Open: { open: true, bounds: { x: 10, y: 40, width: 440, height: 680 } }, Closed: { open: false } } },
+    classic: { Fresh: { bounds: at, space: 7n } },
+  });
+  f.api.restoreAll({ Open: {}, Closed: {}, Fresh: {}, Plain: {}, Asleep: { inactive: true } });
+  assert.deepEqual([...f.surfaces.keys()].sort(), ['Fresh', 'Open', 'Plain'], 'a page closed on purpose stays closed; an inactive agent never opens');
+  const fresh = f.surfaces.get('Fresh');
+  assert.deepEqual(fresh.getBounds(), at, 'right where the classic widget was');
+  assert.equal(fresh.opts.show, false, 'placed on its own desktop: never shown passing through this one');
+  assert.equal(f.data.surfaces.Fresh.space, '7', 'and its desktop remembered');
+  assert.equal(f.surfaces.get('Plain').opts.show, true, 'no classic place: an ordinary page beside the others');
+  assert.equal(f.data.surfaces.Plain.open, true);
+});
+
+test('restoreAll: an inactive agent left open is not restored', () => {
+  const f = fakeSurfaces({ store: { surfaces: { Asleep: { open: true } } } });
+  f.api.restoreAll({ Asleep: { inactive: true } });
+  assert.equal(f.surfaces.size, 0);
+});
+
+test('a page that answers 404 asks the backend to make it, once, then loads it again', async () => {
+  const calls = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url, opts) => { calls.push([url, opts && opts.method]); return { ok: true }; };
+  try {
+    const f = fakeSurfaces();
+    const win = f.api.open('New Agent');
+    assert.equal(win.loads.length, 1);
+    win.webContents.handlers['did-navigate'](null, win.loads[0], 404);
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(calls, [['http://localhost:8700/agents/New%20Agent/page', 'POST']]);
+    assert.equal(win.loads.length, 2, 'loaded again once made');
+    win.webContents.handlers['did-navigate'](null, win.loads[1], 404);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(calls.length, 1, 'never a second POST: a page that still is not there closes');
+    assert.ok(win.isDestroyed());
+  } finally {
+    global.fetch = realFetch;
+  }
+});
+
+test('a page the backend cannot make closes instead of looping', async () => {
+  const realFetch = global.fetch;
+  global.fetch = async () => ({ ok: false });
+  try {
+    const f = fakeSurfaces();
+    const win = f.api.open('Ghost');
+    win.webContents.handlers['did-navigate'](null, win.loads[0], 404);
+    await new Promise((r) => setImmediate(r));
+    assert.ok(win.isDestroyed());
+    assert.equal(win.loads.length, 1);
+  } finally {
+    global.fetch = realFetch;
+  }
+});

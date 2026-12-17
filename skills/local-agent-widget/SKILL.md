@@ -1,43 +1,33 @@
 ---
 name: local-agent-widget
-description: Open or focus the widget for the local agent in the current directory.
+description: Open the local agent's page on this desktop (the classic widget is gone — the page replaced it).
 allowed-tools: Bash(python3:*)
 ---
 
-# /local-agent-widget — Reopen the widget on the current Space
+# /local-agent-widget — the agent's page on this desktop
 
-Closes the existing widget wherever it is and reopens it on the active Space.
-Reads the agent name from `.las-agent.json` in the current directory automatically.
+**The classic widget was deleted (2026-12-17, docs/adr/0010).** On the desktop an agent IS its page: its
+`communication.html`, served by the backend, shown as a window at any size from an icon to the whole screen.
+This skill keeps its old name so `/local-agent-widget` still works; it opens the page.
 
 ## Steps
 
-### 1. Reopen the widget
 ```bash
-PATH="$HOME/.local/bin:$PATH" las widget
+PATH="$HOME/.local/bin:$PATH" las page            # this folder's agent, on this desktop (made if missing)
+PATH="$HOME/.local/bin:$PATH" las page --agent X  # another agent
+PATH="$HOME/.local/bin:$PATH" las page --home     # the LAS page: every agent
 ```
 
-`las widget` reads the agent config in the CWD and reopens the widget via the `localagentsociety://` URL scheme.
-Pass a name explicitly to target a different agent: `PATH="$HOME/.local/bin:$PATH" las widget HomeControl`.
-To reopen ALL agent widgets at once: `PATH="$HOME/.local/bin:$PATH" las widgets`.
+If no `.las-agent.json` is found, tell the user to run `las agent new NAME` first.
 
-If no agent config file exists, tell the user to run `las agent new NAME` first.
+Report in one line: the page is open on this desktop.
 
-Report: "Widget reopened on this Space."
+## The page's controls
 
-## Widget controls reference
+- **Size**: double-click the top strip; the window snaps between icon, title, notice, glance, page, left, right, full.
+- **⚙ wheel** (in the dock): this agent's settings — color, transparency, always at the top, grow when you leave the
+  desktop, voice, mute, language, delete. On the LAS page, every agent's.
+- **⌨** (the sheet): write to the agent. **🎤** (the dock): hold to talk, tap for hands-free.
+- **Right-click**: the window menu (sizes, close).
 
-| Button | Tap | Drag |
-|--------|-----|------|
-| ⚙ Gear | Expand/collapse config panel | — |
-| ⊙ Scope | Focus agent terminal | Drop on any terminal to link it via `las link` |
-| ⧉ Open | Run the default open action (terminal window at the agent's folder, out of the box) | Long-press / right-click: pick Terminal or Folder, ▲ ▼ to reorder (top = default) |
-| 🎤 Mic | Toggle voice input | Long-press: change language |
-| 🔊 Speaker | Mute/unmute TTS | Long-press: speaker options |
-
-### Linking a terminal (scope drag)
-Drag the ⊙ scope button onto any open terminal. The widget pastes `las link --agent NAME` and presses Enter. The widget flashes green when linked. The linked TTY receives all voice and text injections.
-
-### Open button (replaced the command palette)
-- **Terminal**: a new window of the default terminal (Ghostty on this machine, else iTerm2, else Terminal.app) with its shell in the agent's folder — the one holding `.las-agent.json`, as registered on the backend.
-- **Folder**: that folder in Finder.
-- Click = the top action. Hold or right-click = the menu; ▲ ▼ reorder, and the order is saved per agent.
+The voice is not the page's: one hidden window of the app speaks for every agent, so closing a page never silences it.

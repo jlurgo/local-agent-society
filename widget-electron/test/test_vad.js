@@ -38,9 +38,9 @@ test('band power of a flat spectrum is that level', () => {
   assert.ok(Math.abs(V.bandDb(freq, 48000, 1024) - -50) < 1e-6);
 });
 
-test('the widget page loads the detector before widget.js', () => {
-  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '../renderer/index.html'), 'utf8');
-  assert.ok(html.indexOf('src="vad.js"') > -1 && html.indexOf('src="vad.js"') < html.indexOf('src="widget.js"'));
+test('LAS\'s voice window loads the detector before voice.js (it listens before speaking)', () => {
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '../renderer/voice.html'), 'utf8');
+  assert.ok(html.indexOf('src="vad.js"') > -1 && html.indexOf('src="vad.js"') < html.indexOf('src="voice.js"'));
 });
 
 

@@ -112,7 +112,7 @@ function gestureBounds(kind, start, dx, dy) {
   return { ...start, x: Math.round(start.x + dx), y: Math.round(start.y + dy) };
 }
 
-function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, volume, openPhones, removeAgent, isGrown, boundsOnScreen, classicPlace = () => null, onOpened = () => {}, onClosed, dismiss = () => {} }) {
+function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, volume, openPhones, removeAgent, isGrown, boundsOnScreen, classicPlace = () => null, onOpened = () => {}, onClosed = () => {} }) {
   const { BrowserWindow, Menu, app, ipcMain, screen, shell } = electron;
   const origin = new URL(registryUrl).origin;
   let quitting = false;
@@ -187,6 +187,13 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     });
     win.webContents.on('did-navigate', (_event, _url, status) => {
       if (status < 400) return;
+      // An agent with no page yet: the backend makes it (`las page`), once, and it loads.
+      if (status === 404 && name !== HOME && !win.madePage) {
+        win.madePage = true;
+        fetch(`${origin}/agents/${encodeURIComponent(name)}/page`, { method: 'POST' })
+          .then((r) => { if (r.ok) { log.info('surface', `${name}: page created`); load(); } else close(name); }, () => close(name));
+        return;
+      }
       log.warn('surface', `${name}: page answered HTTP ${status}`);
       if (status >= 500) setTimeout(load, RETRY_MS);
       else close(name);
@@ -224,20 +231,17 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     if (win && !win.isDestroyed()) win.destroy();
   }
 
-  /** The classic widget's place taken by the page: same desktop, same spot, same size. Nothing to replace: nothing done. */
+  /** `las page --replace`: the page where the agent's classic widget was — same desktop, spot and size. */
   function replace(name) {
     const page = surfaces.get(name);
     if (page && !page.isDestroyed()) return;
     const at = classicPlace(name);
-    if (!at) return;
-    open(name, { place: { bounds: at.bounds, space: at.space != null ? at.space.toString() : null } });
+    if (at && at.bounds) open(name, { place: { bounds: at.bounds, space: at.space != null ? String(at.space) : null } });
+    else open(name);
   }
 
-  /** Closed for good by its own Close: the agent has no other face to fall back to. */
-  function quit(name) {
-    close(name);
-    if (name !== HOME) dismiss(name);
-  }
+  /** Closed for good by its own Close. */
+  const quit = (name) => close(name);
 
   function rename(from, to) {
     const entries = all();
@@ -251,10 +255,20 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     open(to);
   }
 
-  /** At launch: the ones left open, each on its own Space. */
+  /**
+   * At launch: the pages left open, each on its own Space; and every active agent that never had a page open, where
+   * its classic widget was (the update that retired it), or beside the others.
+   */
   function restoreAll(agents) {
-    for (const [name, s] of Object.entries(all())) {
+    const known = all();
+    for (const [name, s] of Object.entries(known)) {
       if (s.open && (name === HOME || (agents[name] && !agents[name].inactive))) open(name, { restore: true });
+    }
+    for (const name of Object.keys(agents).sort()) {
+      if (agents[name].inactive || known[name]) continue;
+      const at = classicPlace(name);
+      if (at && at.bounds) open(name, { restore: true, place: { bounds: at.bounds, space: at.space != null ? String(at.space) : null } });
+      else open(name, { restore: true });
     }
   }
 

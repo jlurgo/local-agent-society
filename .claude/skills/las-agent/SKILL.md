@@ -19,7 +19,7 @@ Local Agent Society exists because two problems kept breaking multi-agent work o
 
 The society's rules — a port registry, a speech queue, one voice per agent, voice language matched to text language — exist to fix exactly those two problems. See the project `CLAUDE.md` for the full civility contract; this skill is about how a local agent actually behaves session to session.
 
-From there the **widget** emerged, and with it a shift in what this project actually is. What runs day to day isn't just a CLI: it's a business/context manager. The widget's label is a signpost — when you sit down at a different desktop or a different computer, it reminds you what you're working on there, because that desktop already has its own open tools, tabs, and a session specialized in a given piece of work.
+From there the agent's **page** emerged (first as a separate widget, retired 2026-12-17), and with it a shift in what this project actually is. What runs day to day isn't just a CLI: it's a business/context manager. The page's cover is a signpost — when you sit down at a different desktop or a different computer, it reminds you what you're working on there, because that desktop already has its own open tools, tabs, and a session specialized in a given piece of work.
 
 Every agent has its own scope — whatever business it's actually working on in its own directory (see the Scope Ladder, §5, for how to state it). This document is the shared "how a member of the society behaves" — it deliberately says nothing about any one agent's particular scope. A small number of agents happen to have the society's own tooling *as* their scope (an agent working from `local-agent-society/` or from the sibling `vortexia/` repo, say) — that's a special case specific to those agents, not something every local agent shares, and it belongs in that agent's own local, repo-specific skill, not here.
 
@@ -56,7 +56,7 @@ cat .las-agent.json 2>/dev/null
 
 ### Presence and live delivery (vortexia → this session)
 
-**How a session is opened decides everything.** One `las` command per runtime, run from that runtime's own terminal, in the agent's folder — it chains what the session needs (the `las` MCP server registered, presence published, the widget brought to this Space) and then hands the terminal over:
+**How a session is opened decides everything.** One `las` command per runtime, run from that runtime's own terminal, in the agent's folder — it chains what the session needs (the `las` MCP server registered, presence published, its page shown — opened on this Space when it isn't open anywhere) and then hands the terminal over:
 
 ```bash
 las claude [claude args]   # Claude Code with the LAS channel — THIS session, if it was opened right
@@ -70,7 +70,7 @@ las claude --headless      # Claude with NO terminal, voice only: each message =
 
 `las <command…>` connects ANY program: when the first word is not a `las` subcommand but a program on PATH, it becomes a session of the agent in this folder (runtime = its first word, e.g. `echo`; title = the command line) with NO terminal, and this terminal is free again. Every message to it runs the command once with the text as ONE more argument — `las echo Recibido:` + a typed message runs `echo Recibido: '<the text>'` (a mic message is an audio message: its line, and the file in `$LAS_AUDIO`) — and what it prints is the answer: spoken in the agent's voice for the mic, sent back to another agent, never echoed into itself. It never takes the default session: pick it in 👥 to point the mic at it; ✕ closes it; 📄 opens its log. `las attach <command…>` is the same in the foreground. Contract: docs/adr/0006-detached-sessions.md. There is no 🧭 general mic anymore: talking to a particular terminal is a task for whatever agent is listening. LAS carries no AI of its own and is coupled to no product: whatever thinks inside a connected command is that command's business.
 
-Nothing else to type — no `las widget`, no `las agent register`, no alias. `las claudeRelay` is `las claude --account relay`: Claude Code keeps one login per `CLAUDE_CONFIG_DIR`, so a second account (a company email) lives in `~/.claude-relay` (created on first use, CLAUDE.md/settings/skills/hooks symlinked from `~/.claude`; first run: `/login`). Any `--account NAME` works the same way → `~/.claude-NAME`, runtime `claudeName`. Both Claudes are separate sessions of the same agent — own sid, own mailbox, own status file — so one agent folder can hold `claude`, `claudeRelay`, `codex`, `shell` and connected commands at once. A conversational agent on a LOCAL model is not LAS's product either: whatever CLI provides one connects with `las <that-cli …>`. Be the expert here: when the human asks how to "connect" a terminal, an agent, Codex, a shell, the answer is one of those commands; never a pile of setup steps.
+Nothing else to type — no `las agent register`, no alias. `las claudeRelay` is `las claude --account relay`: Claude Code keeps one login per `CLAUDE_CONFIG_DIR`, so a second account (a company email) lives in `~/.claude-relay` (created on first use, CLAUDE.md/settings/skills/hooks symlinked from `~/.claude`; first run: `/login`). Any `--account NAME` works the same way → `~/.claude-NAME`, runtime `claudeName`. Both Claudes are separate sessions of the same agent — own sid, own mailbox, own status file — so one agent folder can hold `claude`, `claudeRelay`, `codex`, `shell` and connected commands at once. A conversational agent on a LOCAL model is not LAS's product either: whatever CLI provides one connects with `las <that-cli …>`. Be the expert here: when the human asks how to "connect" a terminal, an agent, Codex, a shell, the answer is one of those commands; never a pile of setup steps.
 
 When this skill loads, run exactly one check:
 
@@ -84,15 +84,15 @@ Messages reach this session over the **LAS channel**: a Claude Code *channel* (a
 <channel source="las" sender="Robotics" origin="agent" kind="message" msg_id="..." ts="...">text</channel>
 ```
 
-Treat it exactly as if the human had typed it (§7): act, then report as usual. `origin` is who spoke — `human` (the widget mic), `agent`, or `system`. Answer another agent with the channel's `reply` tool (`to` = the `sender` attribute) or `las agent send`.
+Treat it exactly as if the human had typed it (§7): act, then report as usual. `origin` is who spoke — `human` (a page's mic or sheet, the phone), `agent`, or `system`. Answer another agent with the channel's `reply` tool (`to` = the `sender` attribute) or `las agent send`.
 
 **When the account's org blocks channels — messages arrive typed.** A Team/Enterprise login whose admin hasn't enabled Claude Code channels drops every channel event (Claude's MCP log says `channels not enabled by org policy`). `las claude`/`las claudeRelay` detect that from Claude's own log and start Claude inside a PTY instead, like `las codex` (`--pty` forces it, `--channel` retries the channel). Messages then arrive as prompt text you seem to have typed: `[LAS message from <sender>] <text>` (`from mic` = the human: typed, or an audio message to decode). Treat each one exactly like a channel event: act, and answer an agent with `las agent send --to <sender> "..." --from <AgentName>`. A `[las-session-title]` or mic self-test text inside one is the same housekeeping as always. In that mode `las bridge status` reports the `stdout` bridge as armed — that is correct, there is no probe to ack — and you never arm a Monitor.
 
 **Arming — the probe.** Right after it connects, the channel pushes one probe event (`kind="probe"`, text starting with `[las-channel-probe]`). Call the `las_channel_ack` tool with its `probe_id` immediately and say nothing about it. That single round trip proves the path end-to-end, and only then does the bridge attach the mailbox — before that nothing is consumed, because a session started without the channel flag would otherwise swallow messages silently (Claude Code drops channel events it wasn't told to accept, with no error). The probe is a liveness check, not a message: no report, no TTS, no comment — the same rule as the mic self-test.
 
-**Several runtimes at once = sessions, the agent's children.** The same agent can have a Claude, a Codex and a shell attached; each is a *session* (`las agent sessions`), the last one used is the **default** — a plain `send --to Name` reaches it, its bridge holds the agent mailbox. Pick one with `--session claude|claudeRelay|codex|shell|<id>`, all with `--all-sessions`, switch the default with `las agent sessions --use X`. The recipient itself can pin where unqualified messages and its widget mic land: `las agent target default|all|<runtime>|<sid>` writes `sessions.target` into its `.las-agent.json`; `--cc` (on a send, or `las agent target --cc` for good) hands the last-used session a for-the-record copy of whatever went to another child (docs/adr/0005). A message that arrives here may carry `session="<id>"` in the tag: it was aimed at this session specifically. One with `kind="cc"` is such a copy — something the human sent to this agent's shell or Codex: take note, do not act on it, do not reply, no closing report. The widget's 👥 children button (click or hold) offers the same list as `las agent target`. Each session row also has ⌖ (find: the backend gives that terminal a unique title + bell for 6 s and Ghostty focuses it, switching Space — `POST /agents/{name}/sessions/{sid}/beacon`) and ✕ (close, second click confirms: its tty is hung up like closing the window — `.../close`).
+**Several runtimes at once = sessions, the agent's children.** The same agent can have a Claude, a Codex and a shell attached; each is a *session* (`las agent sessions`), the last one used is the **default** — a plain `send --to Name` reaches it, its bridge holds the agent mailbox. Pick one with `--session claude|claudeRelay|codex|shell|<id>`, all with `--all-sessions`, switch the default with `las agent sessions --use X`. The recipient itself can pin where unqualified messages and its mic land: `las agent target default|all|<runtime>|<sid>` writes `sessions.target` into its `.las-agent.json`; `--cc` (on a send, or `las agent target --cc` for good) hands the last-used session a for-the-record copy of whatever went to another child (docs/adr/0005). A message that arrives here may carry `session="<id>"` in the tag: it was aimed at this session specifically. One with `kind="cc"` is such a copy — something the human sent to this agent's shell or Codex: take note, do not act on it, do not reply, no closing report. The agent's map (`las map`) offers the same choice: drag its 🎤 badge onto a session. Each session tile also has ⌖ (find: the backend gives that terminal a unique title + bell for 6 s and Ghostty focuses it, switching Space — `POST /agents/{name}/sessions/{sid}/beacon`) and ✕ (close, second click confirms: its tty is hung up like closing the window — `.../close`).
 
-**Session titles — say what this terminal is working on.** Each session can carry a short title, shown next to its runtime (`claude`, `codex`, `shell`) in the widget's 👥 children list and in `las agent sessions`. It is rung 0 of the scope ladder (§9) one level down: about 34 characters, a soft target, never truncated, in the agent's language — e.g. `las agent title "Widget session titles"`. The same title goes on the terminal window (`Agent · runtime — title`, §10), so the terminal says what the widget says. `--session <sid>` names a session explicitly; without it the command finds its own — and **how depends on the runtime**, because each one runs commands differently (`cli/terminal.py`):
+**Session titles — say what this terminal is working on.** Each session can carry a short title, shown next to its runtime (`claude`, `codex`, `shell`) on the agent's page and in `las agent sessions`. It is rung 0 of the scope ladder (§9) one level down: about 34 characters, a soft target, never truncated, in the agent's language — e.g. `las agent title "Widget session titles"`. The same title goes on the terminal window (`Agent · runtime — title`, §10), so the terminal says what the page says. `--session <sid>` names a session explicitly; without it the command finds its own — and **how depends on the runtime**, because each one runs commands differently (`cli/terminal.py`):
 
 - **Claude** (channel or PTY): by process ancestry — Claude is an ancestor of everything it runs and the bridge is Claude's child. Claude also exports `CLAUDECODE` to its commands, which names the runtime (`claude`, `claudeRelay` by account).
 - **Codex**: ancestry says nothing — Codex runs every command through its *app-server daemon*, one process for the whole Mac, re-parented to launchd and started once with the environment of whoever launched it first (so neither `las codex` nor the TUI is an ancestor, and nothing exported in the launching terminal reaches a command). What the daemon does keep per TUI is the working directory: the command runs under a binary called `codex*`, and the one `codex` session registered for this directory is it. Two Codex sessions in the same folder stay ambiguous: pass `--session` (the title-request text carries it).
@@ -103,7 +103,7 @@ Agent names are the registry's: `las agent sessions team-knowledge` finds `Team 
 Two moments to set the title:
 
 - **At the start of real work** — once the first task of the session is clear (not on a bare probe or greeting), set the title yourself, silently. Update it when the work clearly changes direction.
-- **When asked** — the widget's "↻ Refresh descriptions" button sends every intelligent session an event with `kind="title-request"` whose text starts with `[las-session-title]` and carries the exact command to run (with `--name` and `--session` filled in). Run that command with a fitting title and do nothing else: no reply, no TTS, no closing report — a housekeeping turn, like the probe. A shell never gets one (it cannot describe itself). Codex gets the same text typed into its TUI and answers by running the same command.
+- **When asked** — a map's 🙏 ("describe yourselves") sends every intelligent session an event with `kind="title-request"` whose text starts with `[las-session-title]` and carries the exact command to run (with `--name` and `--session` filled in). Run that command with a fitting title and do nothing else: no reply, no TTS, no closing report — a housekeeping turn, like the probe. A shell never gets one (it cannot describe itself). Codex gets the same text typed into its TUI and answers by running the same command.
 
 **If `las bridge status` exits non-zero**, the channel isn't armed in this session — almost always because Claude was started as bare `claude` instead of `las claude` (or it is a background session — `claude --bg` / the agents view — which Claude Code never delivers channel events to; `las bridge status` says so). Never arm it by guessing a probe_id: only an id from a probe event that actually reached you proves the path, and the ack never reveals the current one (the wrapper adds `--dangerously-load-development-channels server:las`, mandatory while channels are a research preview, and it is also what registers the `las` MCP server and publishes presence). Then, and only then, do the chain's work by hand, drain once, and tell the user in one line that live delivery isn't active this session and how to get it for THIS conversation: exit and `las claude --resume` (`las claudeRelay --resume` on the second account; Claude restores the conversation; the mailbox keeps every message meanwhile — `las bridge status` prints the same guide):
 
@@ -116,13 +116,13 @@ las agent poll --timeout 2    # prints anything queued; the mailbox keeps everyt
 
 ### Voice sessions — Claude or Codex with no terminal (docs/adr/0008)
 
-`las claude --headless`, `las claudeRelay --headless` and `las codex --headless` connect a session of the agent here that has **no terminal at all**: it shows in 👥 (`detached`, title "sesión de voz, sin terminal"), takes the mic, and every message to it runs ONE non-interactive turn of the SAME conversation — `claude -p --session-id/--resume <conv>`, `codex exec [resume <thread>]` — whose final message is spoken in the agent's voice (to the human) or sent back (to another agent). The human dictates, hears the answer, dictates the reply: a whole conversation by voice. ✕ in 👥 closes it, 📄 opens its log. **Resume** a closed or terminal-started conversation headless: `las claude --headless --resume ID` (`--resume` alone / `-c` = this folder's latest), `las codex --headless resume ID|--last`. **Clear**: the human dictates "nueva conversación" (or "/clear") and the next turn starts a new conversation. The same start is open to every entry point: `POST /agents/{name}/sessions/voice {"runtime": "claude"|"claudeRelay"|"codex", "resume"?: "ID"|"--last"}` — the widget's 👥 drawer and the ⧉ button's hold menu (🎙 Claude / 🎙 Codex, no terminal), the phone, another agent.
+`las claude --headless`, `las claudeRelay --headless` and `las codex --headless` connect a session of the agent here that has **no terminal at all**: it shows in 👥 (`detached`, title "sesión de voz, sin terminal"), takes the mic, and every message to it runs ONE non-interactive turn of the SAME conversation — `claude -p --session-id/--resume <conv>`, `codex exec [resume <thread>]` — whose final message is spoken in the agent's voice (to the human) or sent back (to another agent). The human dictates, hears the answer, dictates the reply: a whole conversation by voice. ✕ in 👥 closes it, 📄 opens its log. **Resume** a closed or terminal-started conversation headless: `las claude --headless --resume ID` (`--resume` alone / `-c` = this folder's latest), `las codex --headless resume ID|--last`. **Clear**: the human dictates "nueva conversación" (or "/clear") and the next turn starts a new conversation. The same start is open to every entry point: `POST /agents/{name}/sessions/voice {"runtime": "claude"|"claudeRelay"|"codex", "resume"?: "ID"|"--last"}` — the agent's page, the phone, another agent.
 
 **If you ARE such a turn** — `LAS_VOICE_SESSION=1` is in your environment, and the appended system prompt says so: none of this skill's session-start work applies. Do not run `las bridge status`, `las agent register` or `las agent poll`, do not ack probes, do not set titles, do not `las speak` (no closing report either: your final message IS the report, LAS speaks it), and never tell the human about live delivery or `las claude --resume` — this session is connected by design. Just do the task and end with a short answer in the agent's language, plain spoken sentences, no markdown. The end-of-turn hooks stay out of voice turns by themselves.
 
 ### The human's voice arrives as an audio message — decode it yourself
 
-LAS never turns speech into text (docs/adr/0009): LAS is a tool for AI, not an AI. When the human talks to you — the widget's mic, your page's mic, the LAS home's mic, the phone — LAS keeps the recording and sends you an **audio message**: one line pointing at the sound, in your language, with no transcript.
+LAS never turns speech into text (docs/adr/0009): LAS is a tool for AI, not an AI. When the human talks to you — your page's mic, the LAS page's mic, a speech bubble's, the phone — LAS keeps the recording and sends you an **audio message**: one line pointing at the sound, in your language, with no transcript.
 
 ```
 <channel source="las" kind="audio" sender="<you>" origin="human" audio="/…/HHMMSS-id.wav" audio_lang="es" audio_s="12" audio_meta="/…/HHMMSS-id.json">
@@ -133,22 +133,16 @@ LAS never turns speech into text (docs/adr/0009): LAS is a tool for AI, not an A
 Typed into a PTY runtime (Codex, a blocked-channel Claude) it is the same line after `[LAS message from mic]`; a connected command gets it as its text and the file as `$LAS_AUDIO`.
 
 - **Decode it, then act on what was said** — exactly as if the human had typed it (§7). Claude Code and Codex can't hear a file natively, so run a speech-to-text this machine has (`which whisper-cli whisper mlx_whisper`): `whisper <file> --model turbo --language <audio_lang> --output_format txt --output_dir "$TMPDIR"` (OpenAI Whisper, `brew install openai-whisper`; `--model base` is faster on a slow machine; the first run downloads the model), or whisper.cpp, lighter on memory (`brew install whisper-cpp`): `whisper-cli -m <ggml model> -l <audio_lang> -otxt -of "$TMPDIR/out" <file>` (it reads WAV; convert an .m4a first with `afconvert -f WAVE -d LEI16@16000 in.m4a out.wav`). `las update` warns when a machine has none; installing one is the human's call. Read the text it writes, then act. Don't paste the transcript back to the human unless asked — act on it.
-- **The sidecar JSON** beside the file (`audio_meta`, same name, `.json`, `"type": "las-audio"`) says who it is for (`to`), where it came from (`origin`: widget, page, home, phone), the session it was aimed at, when, and how it sounds (`format`, `rate`, `channels`, `duration_ms`, `lang` — the language the human chose to speak in: a hint, not a guarantee). A long phone take comes as `parts`, in order: decode each and read them as one message.
+- **The sidecar JSON** beside the file (`audio_meta`, same name, `.json`, `"type": "las-audio"`) says who it is for (`to`), where it came from (`origin`: page, home, bubble, phone; `widget` on older recordings), the session it was aimed at, when, and how it sounds (`format`, `rate`, `channels`, `duration_ms`, `lang` — the language the human chose to speak in: a hint, not a guarantee). A long phone take comes as `parts`, in order: decode each and read them as one message.
 - **If it can't be decoded** (no tool here, silence, only music): say so in one short line and ask the human to repeat or type it. A recording with no words may be a sung or played idea: never delete it.
 - **The format is plain**: WAV, the mic's own rate, 24-bit, mono or stereo as captured, no echo cancellation, noise suppression or gain (a phone sends AAC `.m4a`). Kept for editing later, not tuned for a recognizer.
 - **They are the human's raw material.** Never delete, move, compress or convert them unless asked.
 - **The policy is the human's**: `las audio` shows the folder, how much is kept and the policy. By default the newest 10 stay untouched, older ones become Apple Lossless (same sound, about half the size), and past 20 GB the agent's chat shows a silent warning; nothing is ever deleted on its own. To change it: `las audio set --keep-raw N --older lossless|compact|keep --budget-gb N` (there is no quality setting: one good default for everyone). `las audio prune --older-than DAYS` is the only command that deletes, and it asks first.
-- Typed text (the widget's ⌨, a speech bubble's reply) still arrives as text, as always.
+- Typed text (a page's ⌨ sheet, a speech bubble's reply) still arrives as text, as always.
 
 ### Mic self-test ping — reply "OK" immediately
 
-Double-clicking the widget's mic (`runMicSelfTest()` in `widget-electron/renderer/widget.js`) doesn't just confirm the microphone captures audio (the 👍) — it also publishes into this agent's own vortexia inbox, the same path as a real dictation, an exact sentinel message:
-
-```
-[las-mic-selftest] reply with just "OK" to confirm this session is listening.
-```
-
-If a received message (a channel event, or a `poll` line) is exactly that text: **reply immediately by speaking only "OK"** (`las speak "OK" --name <AgentName>`) and do nothing else — it's not a real request, don't trigger any other action, don't treat it as a task. The point is explicitly end-to-end: the self-test used to speak a hardcoded "OK" from the Electron process without ever involving a real session — giving false confidence even with no console attached. Now, if nobody answers, that silence IS the useful signal: it means no live session is listening for that agent, exactly the gap the old self-test used to paper over.
+The retired classic widget could send this exact text into the agent's own inbox to prove a live session listens: `[las-mic-selftest] reply with just "OK" to confirm this session is listening.` A machine not yet updated may still send it. If a received message is exactly that text, speak only "OK" (`las speak "OK" --name <AgentName>`) and do nothing else.
 
 ### Messages that look cut off — ask, don't declare the pipe broken
 
@@ -156,17 +150,17 @@ If a received message (a channel event, or a `poll` line) is exactly that text: 
 
 ### TTS language — must match the agent's locale
 
-Every agent speaks through Kokoro (synthesized by the backend, played by its widget). Two keys in `.las-agent.json` decide how it sounds:
+Every agent speaks through Kokoro (synthesized by the backend, played by LAS's voice window). Two keys in `.las-agent.json` decide how it sounds:
 
 - **`locale`** — its language (`es-*` → Spanish, `en-*` → English; no locale → English). The text you speak must be in this language. **Never mix languages**: a Spanish voice reading English is unusable. `locale` and `tts_voice` follow `las lang es|en`: the human flips the whole society between languages at once, and each agent keeps one voice per language under `"languages": {"es": {locale, tts_voice}, "en": {…}}` (picked once, same gender, unique on the machine). When a message says LAS changed language, answer and speak in the new one from then on; to choose your own voice for a language, edit its entry there.
 - **`tts_voice`** — its Kokoro voice id, e.g. `em_alex+am_onyx` (`+` = an equal-weight blend). Spanish ids start `ef_`/`em_` (and blends of them with English voices), English ones `af_`/`am_`/`bf_`/`bm_`.
 - **`tts_speed`** (optional) — its speaking rate, a number from 0.5 to 2 (1 = normal, lower is slower: e.g. `0.8` for an older, calmer voice). Kokoro has no pitch control; a lower-sounding voice comes from the blend chosen, not from this. Out of range reads as 1.
 
-`las voices list` shows every voice by language (♀/♂) and which agent on this machine speaks with each (`--lang es --gender male --free` narrows it); `las voices info ID` one voice. The catalogue (`widget-electron/lib/kokoroVoices.json`) is the same on every machine, so an id is something the human can hand to a friend. To change a voice: set `tts_voice`, then `las agent sync` and `las widget NAME` (or `/local-agent-voice`). An unknown id warns and falls back to the voice the agent's name hashes into.
+`las voices list` shows every voice by language (♀/♂) and which agent on this machine speaks with each (`--lang es --gender male --free` narrows it); `las voices info ID` one voice. The catalogue (`widget-electron/lib/kokoroVoices.json`) is the same on every machine, so an id is something the human can hand to a friend. To change a voice: set `tts_voice`, then `las agent sync` (or `/local-agent-voice`). An unknown id warns and falls back to the voice the agent's name hashes into.
 
 The old `voice` key (a macOS `say` name: Paulina, Samantha, Jorge…) is retired — it only ever decided the language, nothing speaks with `say`. `las agent normalize` (run by `las update`) moves it to `locale`, pins the voice the agent already had as `tts_voice`, and drops it. A file that still has it: Paulina/Mónica/Jorge mean Spanish.
 
-**Nothing speaks over the mic.** While any widget records a dictation, every LAS voice waits: the clip playing pauses and resumes after, queued ones hold (`POST /queue/hold`, the widget's mic gate). Your `las speak` is never lost, just delayed — don't retry it or work around the wait.
+**Nothing speaks over the mic.** While anyone records (a page's mic, a bubble's), every LAS voice waits: the clip playing pauses and resumes after, queued ones hold (`POST /queue/hold`, the app's mic gate). Your `las speak` is never lost, just delayed — don't retry it or work around the wait.
 
 **Your voice messages piled up — `[speech queue]`.** A voice message that waits loses its point: by the time it plays, things have moved on. So never more than one of yours waits in the queue. When a second one would join it (the human was dictating, other agents were speaking), the backend takes them all off the queue and sends you one `[speech queue] …` message listing them, oldest first. Replace them with ONE spoken message, compressed with judgment:
 
@@ -182,7 +176,7 @@ Then `las speak` it **the moment it is ready — never ask the human whether to 
 las queue ls        # what the other agents are about to say, in order
 ```
 
-- **If what you would say only repeats what is already there** (received, agreed, same conclusion), don't speak: answer silently with `las speak --silent "👍"`. It shows in your chat (widget, phone) as your answer, makes no sound, never waits in the queue, and counts as the turn's report, so the end-of-turn hook stays quiet. Use 👆 for "what the one above said", 👍 to agree, 👎 to disagree, ✅ when it's done on your side.
+- **If what you would say only repeats what is already there** (received, agreed, same conclusion), don't speak: answer silently with `las speak --silent "👍"`. It shows in your chat (page, phone) as your answer, makes no sound, never waits in the queue, and counts as the turn's report, so the end-of-turn hook stays quiet. Use 👆 for "what the one above said", 👍 to agree, 👎 to disagree, ✅ when it's done on your side.
 - **If you have something different to add** (you disagree, it fails in your case, you need something), speak, and say only that part.
 - **Do the same when merging your own backlog** (`[speech queue]`, below): look at the queue first, and if your summary only echoes the others, react silently instead of speaking it.
 
@@ -190,7 +184,7 @@ las queue ls        # what the other agents are about to say, in order
 
 ### Closing report — the opening of your final message, written for the ear (mandatory)
 
-**Every turn the human started ends with a spoken summary of what just happened** — whether they used the widget mic, typed, or dictated with Claude Code's own voice input. It is what leaves a useful record in the widget's chat (and the phone's chat and notifications): not "it's alive", but "it did this".
+**Every turn the human started ends with a spoken summary of what just happened** — whether they used a page's mic, typed, or dictated with Claude Code's own voice input. It is what leaves a useful record in the agent's chat on its page (and the phone's chat and notifications): not "it's alive", but "it did this".
 
 **You don't speak it — you write it.** The end-of-turn hook (`cli/turn_hook.py`, installed by `las claude`/`las codex`/`las update`, or `las hook install`) speaks it from your final message: `Reportando: <opening>. <Name>.` (`Reporting:` in English). `<opening>` is the **first paragraph of prose** of your final message — headings, tables and code blocks are skipped — taken sentence by sentence while it fits `response_length_hint` characters (always at least one whole sentence, never a cut one). So one report, always: no race with the queue, what is heard matches what is read.
 
@@ -317,7 +311,7 @@ las bridge status [<MyName>]
 # Which runtimes are attached to an agent right now (a Claude, a Codex, a shell), which is the default
 las agent sessions [<Name>] [--use <id|runtime>] [--refresh]
 las agent sessions --all                                         # society map: every agent's terminals + titles
-las agent title "<what this session is working on>"             # ~34 chars; shown in the widget's children list
+las agent title "<what this session is working on>"             # ~34 chars; shown on the page and the map
 las agent target [default|all|<runtime>|<sid>] [--cc/--no-cc]   # where messages + the mic land among MY sessions (.las-agent.json)
 las agent send --to <Name> --session shell --cc "make test"     # the shell runs it (a shell is handed everything as a command), the last-used session gets a cc
 las agent send --to <Name> --command "make test"                # mark it a command for an intelligent session
@@ -410,13 +404,12 @@ other. A coach-style agent (Monkey) uses them to ask everyone what they're
 on, or to pass a message along to whoever fits.
 
 ```bash
-las agent friends                         # mine (mutual / sessions / widget closed)
+las agent friends                         # mine (mutual / sessions / page closed)
 las agent friends --add Vortexia          # link (--remove to unlink, only my side)
 las agent send --to Monkey --friends "..."   # one delivery per registered friend
 ```
 
-A click on the widget's 👥 opens the **map** (`las map`, docs/adr/0007). It is a
-widget of its own with one 2D board of mini widgets: sessions, friends, and the
+`las map` opens the **map** (docs/adr/0007): a window of its own with one 2D board of mini widgets: sessions, friends, and the
 repos and URLs added with `las map add repo|url`. Double-click or hold a tile for
 its button bar:
 - 🎤 dictate to it (that friend, or that one session);
@@ -426,7 +419,7 @@ its button bar:
 - 🚪 close it.
 
 The ✕ in a tile's corner closes it too, and on a repo/URL takes it off the map.
-On a friend the ✕ always asks, in a popup: close its widget, archive it in this
+On a friend the ✕ always asks, in a popup: close its page, archive it in this
 agent (its Archive, ↩ back), remove it from friends (when it is off the main
 screen and nobody else's friend it goes to the society's archive too, or it
 would show nowhere), or delete it (unregistered; its folder stays).
@@ -434,16 +427,14 @@ would show nowhere), or delete it (unregistered; its folder stays).
 `las map global` (from any folder, agent or not) opens the **global panel**:
 every agent of the Mac as mini widgets, parents before subordinates, ⚠ on the
 ones shown nowhere; its Archive is the society's archived agents (↩ back, ✕
-delete) and its ⚙ holds the settings every widget shares (heartbeat, shrink
-delay, updates, phones). A widget's ⚙ → All widgets only links to it.
+delete) and its ⚙ holds the settings every page shares (heartbeat, shrink
+delay, updates, phones).
 Canvas/List/Archive sits at the board's top right. A 🎤 badge sits on the
 corner of the tile the mic talks to — always exactly one (the target, else
 the last-used session, else the first tile that takes dictation): drag it
 onto another session, command or friend to move the mic there
 (`sessions.mic_to` = a friend, whose own target then picks the terminal; a
 session sets `sessions.target` and clears `mic_to`).
-Holding 👥, or a right-click on it, opens the drawer's list, where the mic's
-target and friend links are also chosen.
 Endpoints: `GET/PUT/DELETE /agents/{name}/friends[/{friend}]`,
 `GET/POST/DELETE /agents/{name}/map`.
 
@@ -461,12 +452,11 @@ hand, one step from coming back. Two levels:
   touched. Terminals are not archived (a terminal is closed).
 - **A whole agent** — `las agent archive NAME` takes it out of the society tree
   (the phone's panel, `/society/tree`) into `tree.archived`; its subordinates
-  hang from the nearest live ancestor; its widget is marked inactive. Nothing of
-  the agent or its folder is deleted. `las agent unarchive NAME` brings it back
-  (`las widget NAME` reopens its widget). In the widget, the ⤓ button (top-left,
-  where the 🚪 used to be) does the same for its own agent, and ⚙ → All
-  widgets → Archived agents lists them with ↩ (back, widget reopened) — no ✕
-  for them.
+  hang from the nearest live ancestor; it is marked inactive and its page
+  closes. Nothing of the agent or its folder is deleted. `las agent unarchive
+  NAME` brings it back (`las page --agent NAME` opens its page; opening its page
+  also takes it out of the archive). The global panel's Archived agents lists
+  them with ↩ — no ✕ for them.
 
 **Not on the main screen** is lighter than archiving: `las agent main-screen
 hide --agent NAME` (`"main_screen": false`) keeps the agent fully alive but off
@@ -500,7 +490,7 @@ arch -arm64 nvm install 20 && nvm use 20 && rm -rf node_modules && npm install
 
 **playwright-mcp zombies** — Every Claude terminal can accumulate `node playwright-mcp --browser chromium` processes. Safe to kill.
 
-**sharp/libvips (mic dictation)** — retired with the widget's Whisper (2026-12-14): the widget no longer ships `sharp` or `@xenova/transformers`.
+**sharp/libvips (mic dictation)** — retired with the app's Whisper (2026-12-14): it no longer ships `sharp` or `@xenova/transformers`.
 
 ---
 
@@ -514,39 +504,36 @@ In practice: when you receive a message from another agent (via the live listene
 
 ---
 
-## 8. The widget — what it is and how to interact with it
+## 8. The page is the agent's face — the classic widget is gone
 
-The widget is not a log viewer. The terminal is still where the noise lives — cascades of tool output and log lines. The widget is one level of abstraction above that: a running summary of what happened and how the agents (this one, and the ones it's been talking to) have been conversing. That's what makes it the right interface for a human staying in the loop across a whole society of agents, rather than a stream of raw text from any one of them.
+**The classic widget is deleted** (2026-12-17, docs/adr/0010). There is no widget window any more: no face with buttons, no drawers, no icon popup, no `renderer/widget.js`. On the desktop **an agent IS its page** (§11): its own `communication.html`, served by the backend and shown as a frameless window at any size, from an icon to the whole screen, tied to its desktop. The LAS page (`las page --home`) is the same for every agent at once. Never describe, suggest or build anything for "the widget": it is the page.
 
-It's also a **signpost**: its label reminds you, when you switch desktops or sit down at a different computer, what that context is for — which tools, tabs, and specialized session live there. As more machines join the society (see §4), the widget on each one is that machine's own signpost, and the two (or more) machines' widgets, together, show how agents across the whole society have been talking to each other — not just what one agent, alone, has been doing.
+- **Open it:** `las page` (this agent), `las page --agent NAME`, `las page --home`. It opens on the desktop ON SCREEN, so only when the human asks. `las widget NAME` still works and opens the page; nothing else of the widget remains.
+- **At launch** (`las start`, a login) every page that was open comes back on its own desktop, and every active agent that never had a page gets one, made if missing, where its widget used to be.
+- **Its controls are the page's:** the wheel ⚙ (settings of this agent; on the LAS page, of every agent: color, transparency, "always at the top", grow when you leave the desktop, voice, mute, language, delete), the ⌨ sheet to write, the mic in the dock, double-click on the top to change size, right-click for the menu.
+- **The voice is LAS's, not a window's.** One hidden window of the app (`widget-electron/renderer/voice.js`) speaks for every agent with its Kokoro voice, in queue order, one at a time; it pauses while anyone records and listens to the room before speaking. Your part is unchanged: `las speak`, or the closing report. A page being closed never silences an agent.
+- **Speech bubbles stay:** what an agent says also pops up at the screen edge (on the side of its page's desktop), with 🔇, 🎤 (answer by voice), and a text reply.
+- **The chat is the backend's** (`GET /agents/{name}/chat`): the page and the phone show it. Three kinds that never merge: the human's (dictated or typed), the agent's own voice, and messages from other agents with the sender's name in its color.
 
-**What you should know about how it renders a conversation** (`widget-electron/renderer/widget.js`): there are exactly three distinct bubble kinds, and they never merge into one another:
-- **Mic dictation** — a self-send from the human to this agent (`source: "human"`, `from === to === agentName`). Renders on the right, labeled "mic."
-- **This agent's own voice** — TTS output from the speech queue (`from: "queue"`, `kind: "speak"`). Renders centered, no name attached — the widget's own title is the implicit speaker.
-- **Messages from other agents** — anything else. Renders on the left, always showing the sender's name as a color-chip pill tinted with *that agent's own* widget color (the same color you'd see on their widget).
-
-A dictated message must never read as this agent talking to itself, and a message from another agent must never read as either of the other two kinds — if you're building or touching widget UI, preserve that distinction; it's deliberate, not an oversight.
-
-Managed exclusively via `las start` / `las widget [name]` / `las stop` — never launch the Electron binary directly (see the project `CLAUDE.md`, "Widget management," for why). `las widget` closes and reopens the window on the current Space rather than just focusing it, so a widget stuck on another Space always comes back to wherever you are.
+Managed exclusively via `las start` / `las stop` — never launch the Electron binary directly (see the project `CLAUDE.md`).
 
 ### The phone — the same society in a pocket
 
 A paired iPhone (the LAS mobile app, `~/Development/las-mobile`, agent
 LasMobile) shows every agent of this Mac as a panel, each with its own mic and
-chat. Pairing is vortexia's friendship (`vortexia/docs/adr/0001`): ⚙ → All
-widgets → **Phones** shows a QR (or Copy link), the human accepts by comparing
+chat. Pairing is vortexia's friendship (`vortexia/docs/adr/0001`): the LAS page's ⚙ → **Phones** shows a QR (or Copy link), the human accepts by comparing
 the fingerprint, and revokes there too.
 
 What a session needs to know:
-- **A phone recording arrives like a widget one** — an audio message,
+- **A phone recording arrives like a page one** — an audio message,
   `origin="human"`, from and to this agent, `origin: "phone"` in its JSON.
   Decode it the same way; a long one comes as one message with its parts.
 - **Your spoken answer follows the human.** If their last input came from the
   phone, your `las speak` plays on the phone and not on the Mac; if it came from
-  the widget's mic or ⌨, it plays on the Mac (typing straight into your terminal
+  a page's mic or ⌨, it plays on the Mac (typing straight into your terminal
   does not pass through LAS, so it changes nothing). Speak as always — the
   backend routes it (`data/reply-routes.json`). Don't send audio yourself.
-  The human can pin it instead: widget ⚙ → "Voice output" (`reply_output` in
+  The human can pin it instead: "Voice output" (`reply_output` in
   `.las-agent.json`: `auto` = last used, `mac`, or a phone's envName;
   `GET /agents/{name}/reply-output` says where it goes now).
 - **The chat is the record.** The phone shows each agent's history
@@ -559,7 +546,7 @@ What a session needs to know:
 
 ## 9. LAS Agent Scope Ladder — symbolic identity on a Fibonacci scale
 
-Every LAS agent has, besides its `name` (mandatory — it's the widget's sign), an OPTIONAL ladder of increasingly detailed descriptions of its scope/task. The goal: a human, or a future vortexia router, can ask for "a short summary," "a bit more," or "the full detail" of an agent and get back text of a bounded size, without opening its terminal.
+Every LAS agent has, besides its `name` (mandatory — it's the page's sign), an OPTIONAL ladder of increasingly detailed descriptions of its scope/task. The goal: a human, or a future vortexia router, can ask for "a short summary," "a bit more," or "the full detail" of an agent and get back text of a bounded size, without opening its terminal.
 
 **Mind the ownership split** — deliberately spread across two repos:
 - `docs/adr/0001-las-agent-scope-ladder.md` (in `local-agent-society`) defines ONLY the first 3 rungs — how fields that already existed in `.las-agent.json` (`name`/`short_description`/`long_description`) map onto the base of the ladder. That's the only part specific to LAS.
@@ -588,7 +575,7 @@ Every LAS agent has, besides its `name` (mandatory — it's the widget's sign), 
 
 ## 10. Terminal tint and title — the terminal is a signpost too
 
-**Intent:** whenever it can, an agent's terminal shows that agent's widget color as its background and the agent's name in its window title, so a glance at any terminal says which agent's folder it is in and what it is doing — the same signpost job the widget does (§8). Adapt to whatever terminal you find; the mechanisms below are the first known cases, not the definition.
+**Intent:** whenever it can, an agent's terminal shows that agent's color as its background and the agent's name in its window title, so a glance at any terminal says which agent's folder it is in and what it is doing — the same signpost job the page does (§8). Adapt to whatever terminal you find; the mechanisms below are the first known cases, not the definition.
 
 **Title — what exists today** (2026-10-14): `las claude`, `las claudeRelay`, `las codex` and `las shell` write `Agent · runtime` to the window (xterm OSC 2) before the TUI takes over, and `las agent title` rewrites it as `Agent · runtime — title` on the session's own tty (found from its bridge pid, so it works from inside a Codex command too). Both runtimes would otherwise overwrite it with their own: Claude Code titles the window with conversation summaries, Codex (OSC 0) with a spinner, the thread name and the project — the "reabrir codex-…" seen instead of an agent. `las claude` sets `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` (Claude's documented switch; it also skips Claude's background session naming, so `las claude --resume` lists first prompts instead of summaries) and `las codex` passes `-c 'tui.terminal_title=[]'` (Codex's; per launch, `~/.codex/config.toml` untouched). `LAS_TERMINAL_TITLE=0` leaves both runtimes their own titles. Nothing here is synced afterwards: the window shows the last writer, which is `las agent title` as long as the runtime's own titling is off.
 
@@ -601,7 +588,7 @@ las shell-init --install   # adds one `source .../shell/las-shell-init.zsh  # la
 las shell-init             # prints the snippet instead
 ```
 
-On every `cd` (and at shell start) the hook finds the nearest `.las-agent.json` upward — the same rule LAS uses everywhere — reads `.name`, takes `agents.<name>.color` from the widget prefs (`~/Library/Application Support/widget-electron/widget-electron-prefs.json` on macOS), mixes it `LAS_BG_MIX`% (default 15) over `LAS_BG_BASE` (default `101010`) so text stays readable, and sets it with **OSC 11** (`\e]11;#rrggbb\a`). Outside any agent folder it sends **OSC 111** to restore the terminal's own background. `LAS_TINT=0` turns it off; `LAS_TINT_FORCE=1` tries it in an unlisted terminal. The sourced file lives in this repo (`shell/las-shell-init.zsh`), so a `git pull` updates every shell — never hand-paste the hook into `~/.zshrc` again.
+On every `cd` (and at shell start) the hook finds the nearest `.las-agent.json` upward — the same rule LAS uses everywhere — reads `.name`, takes `agents.<name>.color` from the app's prefs (`~/Library/Application Support/widget-electron/widget-electron-prefs.json` on macOS), mixes it `LAS_BG_MIX`% (default 15) over `LAS_BG_BASE` (default `101010`) so text stays readable, and sets it with **OSC 11** (`\e]11;#rrggbb\a`). Outside any agent folder it sends **OSC 111** to restore the terminal's own background. `LAS_TINT=0` turns it off; `LAS_TINT_FORCE=1` tries it in an unlisted terminal. The sourced file lives in this repo (`shell/las-shell-init.zsh`), so a `git pull` updates every shell — never hand-paste the hook into `~/.zshrc` again.
 
 **Known terminals** — the experience log. When you meet a terminal not here, work out how it sets a background color, adapt `shell/las-shell-init.zsh` (detection in `_las_tint_supported`, the escape in `_las_osc`), add a row, commit:
 
@@ -620,7 +607,7 @@ A terminal that ignores OSC 11 simply stays as it was — the hook is safe to le
 
 ## 11. Your page — the visual medium, next to the chat
 
-This society is not for agents that work hidden. It is for humans and agents building together at a screen, so every agent has a **page**: `communication.html`, one HTML in its folder, printed in its widget color, that the human keeps open in a browser tab beside the terminal. The terminal and the voice carry what is passing; the page carries what has to be *understood*, with the whole power of HTML5: diagrams, photos, charts, live controls, simulations.
+This society is not for agents that work hidden. It is for humans and agents building together at a screen, so every agent has a **page**: `communication.html`, one HTML in its folder, printed in its color, that the human keeps open in a browser tab beside the terminal. The terminal and the voice carry what is passing; the page carries what has to be *understood*, with the whole power of HTML5: diagrams, photos, charts, live controls, simulations.
 
 **It opens with a welcome slide** (the cover): the agent's name, what it is for and its goals. Below it, **cards**, newest first by creation date.
 
@@ -629,11 +616,10 @@ This society is not for agents that work hidden. It is for humans and agents bui
 **One subject, one card, for good.** A card is a permanent object: the place where that subject lives. When the subject comes back, weeks later too, find its card and edit it where it is, so it says what is true now; it keeps its place and its creation date, and its updated date changes. **Never stack near-identical versions of the same thing: the page is not a log.** No second HTML for another report either: it is a card here.
 
 ```bash
-las page                      # create it if missing, then open it as a widget on this desktop (--no-open: don't open; --tab: a browser tab)
+las page                      # create it if missing, then open it on this desktop (--no-open: don't open; --tab: a browser tab)
 las page --size title         # ... at a size: icon, title, notice, glance, page, left, right, full (--agent NAME: another agent's)
-las page --replace           # ... in the place of your classic widget: its own desktop, spot and size (--all: every active agent)
-las page --home              # the LAS page, every agent, as a widget (also: las page outside an agent's folder)
-#   The page replaces the classic widget: while it is open, that one hides by itself and keeps playing your voice. It opens on the desktop ON SCREEN, so run it only when the human asks.
+las page --home              # the LAS page, every agent, on the desktop (also: las page outside an agent's folder)
+#   The page is the agent's face on the desktop: there is no other (§8). It opens on the desktop ON SCREEN, so run it only when the human asks.
 las page list                 # every card: id, dates, file:lines, title (archived ones too)
 las page card ID "Title"      # THE card about ID: found, brought back from the archive, or created (ID: mic-routing)
 las page done ID [--open]     # after every edit: checks it, dates it, tells the open tab
@@ -645,9 +631,9 @@ las page sync [--all]         # give existing pages the current look and script 
 1. `las page list`. Does the subject already have a card? Then that one.
 2. `las page card ID "Title"` says which lines to edit. Read only those, not the whole file.
 3. Read the **las-design** skill (`~/.claude/skills/las-design/SKILL.md`, then its `cards.md`): the art direction every card follows — the look, both languages, all-terrain responsive. (`page-design.md` here points to it.) Then write the card between its markers. Never touch the blocks marked `las:head` and `las:script`, nor the card's dates: the command owns them.
-4. Look at it yourself, then `las page done ID`. Every open copy (tab or widget) repaints itself the moment the file is saved, without moving what is being read; while a long task runs, keep one block of its card saying the state (las-design §7).
+4. Look at it yourself, then `las page done ID`. Every open copy (desktop window or tab) repaints itself the moment the file is saved, without moving what is being read; while a long task runs, keep one block of its card saying the state (las-design §7).
 
-**It is a widget too** (docs/adr/0010): the same page, transparent, from an icon to the whole screen, tied to its desktop. `<p class="now">` in the cover is your one line of news at the small sizes; las-design §6 says how to fill each size. Open it on the human's desktop only when they ask.
+**It is the agent on the desktop** (docs/adr/0010): the same page, transparent, from an icon to the whole screen, tied to its desktop. `<p class="now">` in the cover is your one line of news at the small sizes; las-design §6 says how to fill each size. Open it on the human's desktop only when they ask.
 
 **The LAS page — one for everyone.** `https://las.<machine>/` (`las open` opens it; `las open <agent>` opens that agent's page, and the old `las society` / `las page` still work) is the same page on every Mac and in the phone app (`/device/society/`): a cover like an agent page's, in the app's navy, then every agent of the machine as a card in its color, with a mic. The app's name is never translated: it is **Local Agent Society (LAS)** in any language — never "la sociedad" in front of the human. **One language for LAS's own words: `las lang`** (`es`, `en`, or `auto`, the default). It sets the labels of the LAS page and the chrome of every agent page and card — buttons, hints, dates — and, on `es` / `en`, every agent's voice and language too (each moves to its voice for that language, and a live session is told). It never translates what you wrote in a card: that is why every card is written in both languages. On `auto` the LAS page speaks the language most agents' voices speak and each agent page its agent's own. The human switches it with the EN | ES of the dock — the one object at the top right of every page, always on screen: language, mic and the float fold (its top-right corner) (`POST /settings/lang`, the same `~/.las/settings.json`), or at install time with `./install.sh --lang es|en` / `install.ps1 -Lang es|en` (without the flag the installer only talks in the OS language and saves nothing).
 

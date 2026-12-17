@@ -248,3 +248,8 @@ def test_sync_brings_las_lang_into_an_existing_page(agent):
     assert 'name="las-ui-lang" content="es-ES"' in html_of(agent)
     society.set_lang("en")
     assert mod.sync_folder(agent) == "updated" and 'name="las-ui-lang" content="en-US"' in html_of(agent)
+
+
+def test_the_backend_makes_a_missing_page_for_an_agent_opened_on_the_desktop(agent):
+    assert mod.ensure_page(agent) is True and (agent / mod.PAGE).exists()
+    assert mod.ensure_page(agent) is False

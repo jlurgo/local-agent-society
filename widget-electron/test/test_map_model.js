@@ -80,12 +80,15 @@ test('the map window: one board (no Display popover), the panel tiles with their
   for (const action of ['mic', 'keyboard', 'settings', 'speaker', 'find', 'log', 'unlink', 'open', 'exit']) {
     assert.match(js, new RegExp(`action === '${action}'`), `the map handles ${action}, like the panel did`);
   }
-  assert.match(js, /mapItemAction\(agentName, item, action\)/, '🎤/⌨ run on the agent widget, which owns the recorder');
+  assert.match(js, /mapItemAction\(agentName, item, action\)/, '🎤/⌨ go to main: LAS\'s voice window records, the page writes');
   assert.match(js, /guard\([^;]*window\.las\.closeSession\(agentName, item\.sid\)/, 'closing a terminal goes through the security gate');
   assert.match(js, /guard\([^;]*removeMapElement\(agentName, item\.elementId\)/, 'a repo/url ✕ goes through the gate too');
   assert.doesNotMatch(js, /armConfirm/, 'no two-click confirm any more: the security mode decides');
-  const widget = read('renderer', 'widget.js');
-  assert.match(widget, /onMapItemAction\(\(item, action\) => \{\s*if \(action === 'mic'\) societyMic\(item\);\s*else if \(action === 'keyboard'\) societyKeyboard\(item\);/);
+  const main = read('main.js');
+  const handler = main.slice(main.indexOf("ipcMain.handle('map:item-action'"));
+  assert.match(handler, /if \(action === 'keyboard'\) \{ openAgent\(name\); return true; \}/, '⌨ opens the agent\'s page, where its sheet to write is');
+  assert.match(handler, /item\.kind === 'session' \? \{ to: name, session: item\.sid \} : item\.name \? \{ to: item\.name \} : null/, 'a session tile answers that session, a friend tile that friend');
+  assert.match(handler, /toVoice\('voice:mic', 'start', name, destination\)/, '🎤 records in LAS\'s voice window, for the tile\'s destination');
 });
 
 test('repo and url tiles: ✕/🚪 takes them off the map, ⧉ opens their link (disabled without one)', () => {
@@ -99,14 +102,10 @@ test('repo and url tiles: ✕/🚪 takes them off the map, ⧉ opens their link 
 test('security gate: dangerous runs at once, safe asks in an in-window popup (never a browser dialog)', async () => {
   const views = read('renderer', 'society-views.js');
   assert.match(views, /async function guarded\(mode, question, action\) \{\s*if \(mode === 'safe' && !\(await confirmPopup\(question\)\)\) return undefined;\s*return action\(\);/);
-  for (const f of ['society-views.js', 'map.js', 'widget.js']) {
+  for (const f of ['society-views.js', 'map.js', 'global.js']) {
     assert.doesNotMatch(read('renderer', f), /window\.confirm\(|[^.\w]confirm\(|alert\(/, `${f}: no browser dialogs — they freeze the window`);
   }
-  const widget = read('renderer', 'widget.js');
-  assert.doesNotMatch(widget, /armConfirm|CLOSE_CONFIRM_MS/);
-  assert.match(widget, /guard\(`Unlink /);
-  assert.match(read('renderer', 'index.html'), /<select id="securityMode">[\s\S]*value="dangerous"[\s\S]*value="safe"/);
-  assert.match(read('main.js'), /ipcMain\.handle\('agent:set-security'/);
+  assert.doesNotMatch(read('renderer', 'map.js'), /armConfirm|CLOSE_CONFIRM_MS/);
 });
 
 test('🙏 asks every terminal for its description; a mini widget is a bold title over a sliding description', () => {

@@ -399,7 +399,7 @@ Tests: `npm test` in `widget-electron/` (node's built-in runner).
 | `las-agent` | How to be an agent of the society, its visual page included (also installed for Codex) |
 | `/local-agent-voice` | Change the agent's Kokoro voice (`tts_voice`) |
 | `/local-agent-pronunciation` | Set a phonetic hint for TTS |
-| `/local-agent-widget` | Reopen the floating widget |
+| `/local-agent-widget` | Open the agent's page on this desktop (the widget is gone) |
 
 ---
 

@@ -142,9 +142,9 @@ def new(name, voice, locale, target_dir):
     })
     click.echo(f"Registered '{name}' with backend.")
 
-    # Launch widget
-    open_url(f"localagentsociety://{quote(name, safe='')}?action=reopen")
-    click.echo(f"Widget launched.")
+    # Its page on the desktop (made by the app when missing)
+    open_url(f"localagentsociety://{quote(name, safe='')}?action=ensure")
+    click.echo("Its page is on the desktop.")
 
     # Announce
     lang = locale.split("-")[0]
@@ -1099,7 +1099,7 @@ def archive_agent_cmd(name):
 @agent.command("unarchive")
 @click.argument("name", required=False, shell_complete=complete_agent_names)
 def unarchive_agent_cmd(name):
-    """Bring an archived agent back to the society tree (`las widget NAME` opens its widget)."""
+    """Bring an archived agent back to the society tree (`las page --agent NAME` opens its page)."""
     name = resolve_agent_name(name)
     api.delete(f"/agents/{name}/archived")
     click.echo(f"{name}: back in the society.")
@@ -1155,11 +1155,10 @@ def _reload_widgets(name: str | None, force: bool) -> None:
 
 @click.command("widget")
 @click.argument("name", required=False, shell_complete=complete_agent_names)
-@click.option("--reload", "reload_", is_flag=True,
-              help="Re-run this widget's face from the checkout (renderer/CSS/preload edits) without restarting the app.")
-@click.option("--force", is_flag=True, help="With --reload: don't wait for an in-flight dictation.")
+@click.option("--reload", "reload_", is_flag=True, help="Reload this agent's page in place.")
+@click.option("--force", is_flag=True, help="With --reload: don't wait for an in-flight recording.")
 def widget(name, reload_, force):
-    """Reopen the agent widget on the current Space (or, with --reload, reload its face in place)."""
+    """The agent's page, brought to the current Space (the classic widget is gone: the page is the agent)."""
     name = resolve_agent_name(name)
     if reload_:
         _reload_widgets(name, force)
@@ -1177,7 +1176,7 @@ def widget(name, reload_, force):
             capture_output=True,
         )
         if result.returncode == 0:
-            click.echo(f"Widget reopened for {name}.")
+            click.echo(f"{name}: its page is on this desktop.")
             return
         time.sleep(0.25)
     click.echo(
@@ -1187,25 +1186,16 @@ def widget(name, reload_, force):
 
 
 @click.command("widgets")
-@click.option("--reload", "reload_", is_flag=True,
-              help="Re-run every open widget's face from the checkout (renderer/CSS/preload edits) without restarting the app.")
-@click.option("--force", is_flag=True, help="With --reload: don't wait for an in-flight dictation.")
+@click.option("--reload", "reload_", is_flag=True, help="Reload every open page in place (and LAS's voice).")
+@click.option("--force", is_flag=True, help="With --reload: don't wait for an in-flight recording.")
 def widgets_all(reload_, force):
-    """Reopen all ACTIVE agent widgets on the current Space (inactive ones stay put away —
-    use `las widget NAME` or `las agent activate NAME` for a specific one). With --reload,
-    reload every open widget's face in place instead."""
+    """With --reload: reload every open page in place. Every active agent's page already opens with the app, each on
+    its own desktop; nothing is gathered onto this one (the classic widgets are gone)."""
     if reload_:
         _reload_widgets(None, force)
         return
-    data = api.get("/agents")
-    if not data:
-        click.echo("No agents registered.")
-        return
-    for name, info in data.items():
-        if info.get("inactive"):
-            continue
-        open_url(f"localagentsociety://{quote(name, safe='')}?action=reopen")
-        click.echo(f"  ↺ {name}")
+    click.echo("Every active agent's page opens with the app, on its own desktop (`las start`). "
+               "One here: `las page --agent NAME`. Reload them all: `las widgets --reload`.")
 
 
 @click.command("link")

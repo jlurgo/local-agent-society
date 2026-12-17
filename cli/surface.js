@@ -11,7 +11,7 @@
     const left = parseFloat(getComputedStyle(head).paddingLeft), text = head.offsetWidth - left * 2;
     head.style.width = '';
     const room = cover.clientWidth - left - (door ? left : shell ? 94 : 62);
-    head.style.fontSize = Math.min(100 * room / text, innerHeight * (door ? .6 : size === 'title' ? .7 : size === 'notice' ? .36 : .5)) + 'px';
+    head.style.fontSize = Math.min(100 * room / text, innerHeight * (door ? .4 : size === 'title' ? .7 : size === 'notice' ? .36 : .5)) + 'px';
     return true;
   };
   // The page as a desktop widget (`shell`: widget-electron/surface-preload.js): transparency, the door, carrying and

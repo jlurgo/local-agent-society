@@ -37,7 +37,7 @@ def test_one_command_per_runtime_is_the_documented_way_to_open_a_session():
     for cmd in ("las claude", "las codex", "las shell"):
         assert cmd in live
     assert "chains" in live and "hands the terminal over" in live
-    assert "no `las widget`, no `las agent register`, no alias" in live
+    assert "no `las agent register`, no alias" in live
 
 
 def test_channel_event_shape_and_reply_path_are_documented():

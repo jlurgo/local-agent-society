@@ -58,7 +58,9 @@ html[data-size=page] .grip { color: var(--accent); }
    Mission Control, the size of a stamp: the color, the name, and .door if the agent wrote one. Nothing else. ── */
 html[data-door], html[data-door] body { overflow: hidden; }
 html[data-door] body > :not(.cover, :has(.cover)) { display: none; }
-html[data-door] .cover { min-height: 100svh; height: 100svh; background: var(--agent); grid-template-rows: auto 1fr; align-content: start; }
-html[data-door] .cover .masthead { display: block; padding: 6vmin 4vw 0; }
+/* One standard for every door: the name alone, centered both ways, fitted to the width and never taller than ~40% of
+   the desktop, whatever its length (lasFitSmall); the halftone above and below it, a clean band behind it. */
+html[data-door] .cover { min-height: 100svh; height: 100svh; background: var(--agent); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4vmin; }
+html[data-door] .cover .masthead { display: block; width: 100%; padding: 0 8vw; text-align: center; }
 html[data-door] .cover :is(.cover-text, .icon) { display: none; }
-html[data-door] .cover .door { display: block; align-self: end; padding: 0 4vw 6vmin; font: 800 9vmin/1 var(--display); letter-spacing: -.03em; }
+html[data-door] .cover .door { display: block; padding: 0 8vw; text-align: center; font: 800 9vmin/1 var(--display); letter-spacing: -.03em; text-wrap: balance; }

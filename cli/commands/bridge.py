@@ -485,17 +485,18 @@ def _register_presence(name: str) -> bool:
 
 
 def _reopen_widget(name: str) -> None:
-    """Same URL-scheme reopen `las widget` does: the widget lands on THIS Space, the one the terminal is on."""
+    """The agent's page on the desktop: opened on THIS Space when it isn't open anywhere; a page already open stays
+    where the human put it (nothing the user looks at moves)."""
     if sys.platform != "darwin":
         return
-    open_url(f"localagentsociety://{quote(name, safe='')}?action=reopen")
+    open_url(f"localagentsociety://{quote(name, safe='')}?action=ensure")
 
 
 def _chain(name: str | None, *, widget: bool = True) -> None:
     """Everything a runtime session needs, in one go, before the runtime takes
     the terminal over: the `las` MCP server registered (so Claude finds the
-    channel), presence published (so `las agents`/the widget show this agent
-    online), and the widget brought to this Space. Each step fails soft and
+    channel), presence published (so `las agents` and the pages show this agent
+    online), and its page shown (opened here when it isn't open). Each step fails soft and
     says nothing when it has nothing to say — the human typed ONE command."""
     if not name:
         return

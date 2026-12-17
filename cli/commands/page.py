@@ -137,8 +137,11 @@ def _rename_old(folder: Path) -> None:
     click.echo(f"Renamed las-page.html to {PAGE}: give the human the new address.", err=True)
 
 
-def _ensure() -> tuple[Path, dict, bool]:
-    folder, config = _agent()
+def _ensure(folder: Path | None = None) -> tuple[Path, dict, bool]:
+    if folder is None:
+        folder, config = _agent()
+    else:
+        config = json.loads(agent_config_path(folder).read_text(encoding="utf-8"))
     _rename_old(folder)
     if (folder / PAGE).exists() and "<!-- las:head " not in _read(folder / PAGE):
         raise click.ClickException(f"{folder / PAGE} was not made by `las page`. Rename it (communication-old.html), run this again, "
@@ -149,6 +152,11 @@ def _ensure() -> tuple[Path, dict, bool]:
         _write(folder / PAGE, _render(config, "page", 0))
     _sync(folder, config)
     return folder, config, created
+
+
+def ensure_page(folder: Path) -> bool:
+    """The agent's page in `folder`, made when missing — what `las page --no-open` does there. True = made now."""
+    return _ensure(Path(folder))[2]
 
 
 def _cards(text: str) -> list[dict]:
