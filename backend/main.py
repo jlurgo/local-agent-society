@@ -1958,11 +1958,12 @@ def _society_state_body() -> dict:
     from cli.society import read_settings
     # The LAS page's one mic, on the general view: `mic_agent` in ~/.las/settings.json, else System (this Mac's own agent).
     mic_agent = read_settings().get("mic_agent") or "System"
-    from cli.society import las_pins
+    from cli.society import las_pins, top_agents
     pins = [p for p in las_pins() if p["agent"] in registry and p["agent"] not in archived]
     return {"env": os.environ.get("VORTEXIA_ENV_NAME") or None,
             "mic_agent": mic_agent,
             "pins": pins,
+            "top": [n for n in top_agents() if n in registry and n not in archived],
             "locale": las_locale([a["locale"] for a in agents]),
             "agents": agents, "topics": topics_of(titles)}
 
@@ -2343,6 +2344,25 @@ def society_pin(body: LasPinRequest, request: Request):
     if body.agent not in load_json(REGISTRY_FILE, {}):
         raise HTTPException(404, "Agent not found")
     return {"ok": True, "pins": set_las_pin(body.agent, body.card, body.pinned)}
+
+
+@app.get("/society/top")
+def society_top():
+    from cli.society import top_agents
+    return {"agents": top_agents()}
+
+
+@app.put("/society/top/{name}")
+@app.delete("/society/top/{name}")
+def society_top_set(name: str, request: Request):
+    """Always first on the LAS home page, or back in its place (~/.las/settings.json `top_agents`)."""
+    from cli.society import set_top_agent
+    origin = request.headers.get("origin")
+    if origin and not re.fullmatch(LOCAL_ORIGIN, origin):
+        raise HTTPException(403, "only a LAS page can order the agents")
+    if name not in load_json(REGISTRY_FILE, {}):
+        raise HTTPException(404, "Agent not found")
+    return {"agents": set_top_agent(name, request.method == "PUT")}
 
 
 def _page_file(name: str, rel: str) -> Path:

@@ -393,3 +393,12 @@ def test_settings_and_keyboard_are_one_panel_shared_by_every_page(app):
     panel = (root / "panel.js").read_text(encoding="utf-8")
     assert "{{" not in panel and "expandWhenHidden" in panel
     assert panel.index("expandWhenHidden: on") < panel.index("stays(p.stay") and panel.rindex("farewell(mine, here))") > panel.index("toBrowser")
+
+
+def test_an_agent_kept_at_the_top_is_told_to_the_las_page_and_can_go_back(app):
+    _main, client, _session = app
+    assert client.put("/society/top/Relay").json() == {"agents": ["Relay"]}
+    assert client.get("/society/state").json()["top"] == ["Relay"]
+    assert client.put("/society/top/Nobody").status_code == 404
+    assert client.put("/society/top/Relay", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.delete("/society/top/Relay").json() == {"agents": []}

@@ -118,6 +118,21 @@ def set_las_pin(agent: str, card: str, pinned: bool = True, settings_file: Path 
     return settings["las_pins"]
 
 
+def top_agents(settings_file: Path | None = None) -> list[str]:
+    """The agents the human wants always first on the LAS home page, in that order."""
+    raw = read_settings(settings_file).get("top_agents")
+    return [n for n in raw if isinstance(n, str)] if isinstance(raw, list) else []
+
+
+def set_top_agent(agent: str, on: bool = True, settings_file: Path | None = None) -> list[str]:
+    """Put one agent always first (or back in its place); one chosen later goes after the earlier ones."""
+    f = settings_file or SETTINGS_FILE
+    settings, was = read_settings(f), top_agents(f)
+    settings["top_agents"] = (was if agent in was else [*was, agent]) if on else [n for n in was if n != agent]
+    _write_settings(settings, f)
+    return settings["top_agents"]
+
+
 def las_locale(agent_locales: list[str | None], settings_file: Path | None = None) -> str:
     """The general page's language: `las lang es|en` wins; on `auto` the language most agents' voices speak."""
     chosen = lang_setting(settings_file)

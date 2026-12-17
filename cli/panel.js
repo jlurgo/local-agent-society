@@ -105,9 +105,9 @@
       box.append(el('div', { className: 'hand' }, lang, hush, el('span', { className: 'why', role: 'status' })), groups);
 
       const get = path => api(path).catch(() => null);
-      const [all, p, view, sessions, voice, wake, speech, update] = await Promise.all([get('/mute-all'), shell?.prefs(name),
-        ...(general ? [null, null, null, null, get('/queue/settings'), get('/update/status')]
-          : [get(of(name) + '/config'), get(of(name) + '/sessions'), get(of(name) + '/reply-output'), get(of(name) + '/wake-enabled'), null, null])]);
+      const [all, p, view, sessions, voice, wake, speech, update, top] = await Promise.all([get('/mute-all'), shell?.prefs(name),
+        ...(general ? [null, null, null, null, get('/queue/settings'), get('/update/status'), null]
+          : [get(of(name) + '/config'), get(of(name) + '/sessions'), get(of(name) + '/reply-output'), get(of(name) + '/wake-enabled'), null, null, get('/society/top')])]);
       if (my !== turn || kind !== 'config') return;
       heard(!!all?.on);
       const set = patch => shell.set(mine, patch), patch = body => api(of(mine) + '/config', 'PATCH', body);
@@ -139,6 +139,7 @@
         p && el('section', { className: 'end' }, row(t('Volver al navegador', 'Back to the browser'), '', press(t('Abrir', 'Open'), () => shell.toBrowser())), row(t('Cerrar este widget', 'Close this widget'), '', press(t('Cerrar', 'Close'), () => shell.close()))),
       ] : [
         desk,
+        top && group(t('En la portada de LAS', 'On the LAS page'), flip(t('Siempre arriba', 'Always at the top'), t('Primero en la lista, antes que los demás.', 'First on the list, before the others.'), top.agents.includes(mine), on => api('/society/top/' + encodeURIComponent(mine), on ? 'PUT' : 'DELETE'))),
         group(t('Su voz', 'Its voice'),
           p && flip(t('En silencio', 'Muted'), t('Solo este agente.', 'This agent only.'), p.mute, on => set({ mute: on })),
           p && flip(t('Globos con lo que dice', 'Bubbles with what it says'), t('Aparecen en el borde cuando estás en otro escritorio.', 'They show at the edge while you are on another desktop.'), p.speechBubbles, on => set({ speechBubbles: on })),

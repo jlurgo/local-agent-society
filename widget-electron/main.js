@@ -1140,7 +1140,12 @@ const surfaceWindows = createSurfaces({
   isGrown: (win) => occlusionExpandedWindows.has(win),
   boundsOnScreen,
   onOpened: (name) => {
-    if (name !== HOME && !windows.has(name)) { clearInactiveRemote(name); createWidgetWindow(name); }   // its voice
+    if (name !== HOME) {
+      // Opened on purpose: not put away any more (the classic widget's ⤓ archives the whole agent, off the LAS page).
+      fetch(`${REGISTRY_URL}/agents/${encodeURIComponent(name)}/archived`, { method: 'DELETE' }).catch(() => {});
+      clearInactiveRemote(name);
+      if (!windows.has(name)) createWidgetWindow(name);   // its voice
+    }
     hideUnderPages();
   },
   onClosed: () => hideUnderPages(),

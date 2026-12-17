@@ -538,7 +538,9 @@ html[data-size=icon] .talking { display: none; }
   };
   const renderSociety = () => {
     const all = S.agents, roots = all.filter(a => !a.parent || !byName.has(a.parent));
-    const working = all.filter(isWorking);
+    // the ones the human keeps at the top come first wherever they are listed (S.top: the wheel of each agent)
+    const rank = a => (S.top || []).indexOf(a.name) + 1 || 1e9, first = list => [...list].sort((x, y) => rank(x) - rank(y));
+    const working = first(all.filter(isWorking));
     // Every agent has its own card, subordinates too (marked "en <parent>"); a parent's card also lists them.
     // A contained agent that isn't working goes in its container's band, right after it, so they read together.
     const shelf = a => { const up = !isWorking(a) && byName.get(a.parent); return up && !isWorking(up) ? shelf(up) : a.inactive; };
@@ -554,7 +556,7 @@ html[data-size=icon] .talking { display: none; }
     const nest = list => [...list].sort((x, y) => chainOf(x.name).map(n => n.toLowerCase()).join('\u0000')
       .localeCompare(chainOf(y.name).map(n => n.toLowerCase()).join('\u0000')));
     const band = (sel, list, title, ctx) => {
-      list = nest(list);
+      list = first(nest(list));
       const b = $(sel, society); b.hidden = !list.length;
       $('h2', b).replaceChildren(title, make('span', { textContent: String(list.length) }));
       fill($('.grid', b), list, ctx);
@@ -902,7 +904,7 @@ html[data-size=icon] .talking { display: none; }
   }
 
   // ── the wheel and the keyboard (cli/panel.js): every agent, or the one you are inside ──
-  const panel = () => { if (!device && /^https?:$/.test(location.protocol)) lasPanel({ es, shell, dock: oneMic, layout: () => dispatchEvent(new Event('resize')), who: () => current, to: () => micTarget()?.name, agents: () => S.agents }); };
+  const panel = () => { if (!device && /^https?:$/.test(location.protocol)) lasPanel({ es, shell, dock: oneMic, layout: () => dispatchEvent(new Event('resize')), who: () => current, to: () => micTarget()?.name, agents: () => [...S.agents].sort((x, y) => ((S.top || []).indexOf(x.name) + 1 || 1e9) - ((S.top || []).indexOf(y.name) + 1 || 1e9)) }); };
 
   // ── state: one call, polled; a 304 (or the same body) changes nothing on screen ──
   const load = async () => {
