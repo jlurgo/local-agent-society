@@ -353,3 +353,22 @@ def test_live_refuses_other_sites_and_agents_without_a_page(app, url, origin):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(url, headers={"origin": origin} if origin else {}):
             pass
+
+
+def test_a_page_has_one_address_for_a_browser_tab(app, monkeypatch):
+    main, client, _session = app
+    monkeypatch.setattr(main, "front_info", lambda: {"url": "https://las.ba-mac"})
+    monkeypatch.setattr(main, "_door_answers", lambda url: True)
+    tab = {"sec-fetch-dest": "document"}
+    at = lambda url, host, **h: client.get(url, headers={"host": host, **tab, **h}, follow_redirects=False)
+    for url, host in (("/agents/Relay/page/", "las.localhost:8700"), ("/relay/", "localhost:8700"), ("/Relay/", "las.ba-mac")):
+        assert at(url, host).headers["location"] == "https://las.ba-mac/relay/", url
+    assert at("/", "las.localhost:8700").headers["location"] == "https://las.ba-mac/"
+    assert at("/relay/", "las.ba-mac").status_code == 200
+    # the widget's window, an iframe and a script stay where they are
+    assert at("/agents/Relay/page/", "localhost:8700", **{"user-agent": "Chrome/1 Electron/33"}).status_code == 200
+    assert at("/agents/Relay/page/", "localhost:8700", **{"sec-fetch-dest": "iframe"}).status_code == 200
+    # a door that is down: the short path, on the address that does answer
+    monkeypatch.setattr(main, "_door_answers", lambda url: False)
+    assert at("/agents/Relay/page/", "las.localhost:8700").headers["location"] == "http://las.localhost:8700/relay/"
+    assert at("/relay/", "las.localhost:8700").status_code == 200

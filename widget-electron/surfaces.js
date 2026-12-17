@@ -196,7 +196,9 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   }
 
   function toBrowser(name) {
-    external(origin.replace('//localhost', '//las.localhost') + pagePath(name));
+    // The one address a human sees (https://las.<machine>/<agent>/), the same `las page --tab` opens.
+    fetch(`${origin}/front`).then((r) => r.json()).then((f) => f.url, () => origin)
+      .then((base) => external(`${base}/${encodeURIComponent(name.toLowerCase().replace(/ /g, '-'))}/`));
     close(name);
   }
 

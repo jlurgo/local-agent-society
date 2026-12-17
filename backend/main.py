@@ -2366,6 +2366,8 @@ def agent_page_root(name: str, request: Request):
 @app.get("/agents/{name}/page/{rel:path}")
 @app.get("/device/agents/{name}/page/{rel:path}")
 def agent_page(name: str, request: Request, rel: str = ""):
+    if not request.url.path.startswith("/device/") and (one := _one_address(request, f"/{_short_name(name)}/{rel}")):
+        return one
     return _page_response(name, rel, request)
 
 
@@ -3783,10 +3785,39 @@ def front_info():
             "machine_host": _front_door.machine_host(env)}
 
 
+def _short_name(name: str) -> str:
+    return urllib.parse.quote(name.lower().replace(" ", "-"))
+
+
+def _one_address(request: Request, path: str) -> Optional[RedirectResponse]:
+    """One page, one address: a tab opened at any other one (las.localhost:8700, /agents/<Name>/page/) is
+    sent to the short one a human sees everywhere, https://las.<machine>/<agent>/. Only a browser's tab:
+    iframes, scripts and the widget's own window keep asking where they are."""
+    if request.headers.get("sec-fetch-dest") != "document" or "Electron/" in request.headers.get("user-agent", ""):
+        return None
+    here = request.headers.get("host", "")
+    front = front_info()["url"]
+    base = front if urllib.parse.urlsplit(front).netloc == here or _door_answers(front) else f"http://{here}"
+    if urllib.parse.urlsplit(base).netloc == here and urllib.parse.unquote(path) == urllib.parse.unquote(request.url.path):
+        return None
+    query = f"?{request.url.query}" if request.url.query else ""
+    return RedirectResponse(base + path + query, status_code=307, headers={"Cache-Control": "no-store"})
+
+
+def _door_answers(url: str) -> bool:
+    """Never send a tab to a door that is installed but down."""
+    u = urllib.parse.urlsplit(url)
+    try:
+        socket.create_connection((u.hostname, u.port or (443 if u.scheme == "https" else 80)), timeout=0.3).close()
+        return True
+    except OSError:
+        return False
+
+
 @app.get("/", include_in_schema=False)
-def front_page():
+def front_page(request: Request):
     """https://las.<machine>/ is the society itself: the general LAS page, the phone app's too."""
-    return society_page()
+    return _one_address(request, "/") or society_page()
 
 
 def _agent_by_loose_name(key: str) -> str | None:
@@ -3809,4 +3840,4 @@ def front_agent_page(short: str, request: Request, rel: str = ""):
     name = _agent_by_loose_name(short)
     if not name:
         raise HTTPException(404, f"no agent named {short} — the society is at /")
-    return _page_response(name, rel, request)
+    return _one_address(request, f"/{_short_name(name)}/{rel}") or _page_response(name, rel, request)
