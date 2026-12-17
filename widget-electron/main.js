@@ -48,6 +48,7 @@ const { spawn, execFile } = require('node:child_process');
 const Store = require('electron-store');
 const { createTray, fetchMuteAll, setMuteAll } = require('./tray');
 const { createBubbles } = require('./bubbles');
+const { createSurfaces } = require('./surfaces');
 const spaces = require('./lib/spaces');
 
 // Real protocol scheme, claimed by this Electron app as of the full cutover
@@ -123,6 +124,7 @@ function resolveWidgetSources() {
     preloadPath,
     bubbleDir: path.dirname(pick('renderer', 'bubble.html')),
     bubblePreloadPath: pick('bubble-preload.js'),
+    surfacePreloadPath: pick('surface-preload.js'),
     live: Boolean(live) && preloadPath !== path.join(__dirname, 'preload.js'),
   };
 }
@@ -288,6 +290,10 @@ function handleProtocolUrl(rawUrl) {
 
   if (action === 'map') {
     openMapWindow(name);
+  } else if (action === 'page') {
+    surfaceWindows.open(name, { size: parsed.searchParams.get('size') });
+  } else if (action === 'page-close') {
+    surfaceWindows.close(name);
   } else if (action === 'reopen') {
     reopenWidget(name);
   } else if (action === 'close') {
@@ -358,6 +364,7 @@ function reopenWidget(name) {
  * opens cleanly on its own, same as any first-time open.
  */
 function renameWidget(oldName, newName) {
+  surfaceWindows.rename(oldName, newName);
   const existing = windows.get(oldName);
   if (!existing || existing.isDestroyed()) return;
   existing.destroy();
@@ -727,6 +734,11 @@ ipcMain.handle('prefs:set', (event, name, patch) => {
   }
   const popup = popups.get(name);
   if (popup && !popup.isDestroyed() && popup.webContents !== event.sender) popup.webContents.send('prefs:changed', next);
+  // The agent's page as a widget shares these prefs: the same slider moves both.
+  const surface = surfaces.get(name);
+  if (surface && !surface.isDestroyed()) {
+    surface.webContents.send('prefs:changed', next);
+  }
   return next;
 });
 
@@ -1094,6 +1106,28 @@ function reloadWidgets(name = null) {
 /** @type {Set<BrowserWindow>} */
 const occlusionExpandedWindows = new Set();
 
+// An agent's own page as a widget (surfaces.js, docs/adr/0010): same reconciler,
+// same prefs, a window of its own beside the classic widget until it replaces it.
+/** @type {Map<string, BrowserWindow>} */
+const surfaces = new Map();
+const surfaceWindows = createSurfaces({
+  electron: require('electron'),
+  surfaces,
+  store,
+  spaces,
+  log,
+  preloadPath: WIDGET_SOURCES.surfacePreloadPath,
+  registryUrl: REGISTRY_URL,
+  getPrefs,
+  setPrefs: (name, patch) => {
+    const next = setPrefs(name, patch);
+    for (const w of [windows.get(name), popups.get(name), surfaces.get(name)]) if (w && !w.isDestroyed()) w.webContents.send('prefs:changed', next);
+  },
+  isGrown: (win) => occlusionExpandedWindows.has(win),
+  boundsOnScreen,
+  onClosed: showTwin,
+});
+
 // Deterministic: the same group always gets the same layout. The Swift
 // original picked a random layout for 2 and 3 windows on every run, so a
 // re-layout of an unchanged group could reshuffle tiles — fine when it ran
@@ -1234,9 +1268,20 @@ function mosaicKeyFor(win, spaceId = spaces.getSpaceForWindow(win)) {
   return `${displayId}:${spaceId != null ? spaceId.toString() : 'u'}`;
 }
 
+/** The agent's page, open as a widget on this widget's Space: the page is the desktop's sign, not both. */
+function pageBeside(win) {
+  if (win.isSurface) return null;
+  const page = surfaces.get(win.agentName);
+  if (!page || page.isDestroyed() || page.follows) return null;
+  const space = spaces.getSpaceForWindow(win);
+  return space === spaces.getSpaceForWindow(page) ? page : null;
+}
+
 /** Should this widget be grown right now, and why (for the audit). */
 function desiredTileState(win, st) {
-  if (!st.allowed) return { want: false, why: 'expandWhenHidden off', space: null, mode: 'pref' };
+  if (win.follows) return { want: false, why: 'follows the user from Space to Space', space: null, mode: 'follow' };
+  if (pageBeside(win)) return { want: false, why: 'its page is the sign of this desktop', space: null, mode: 'page' };
+  if (!st.allowed || (win.isSurface && getPrefs(win.agentName).expandWhenHidden === false)) return { want: false, why: 'expandWhenHidden off', space: null, mode: 'pref' };
   // Growing exists only for Mission Control's Space thumbnails — macOS only.
   // Elsewhere (Windows, Linux) the visibility fallback grew a widget that was
   // merely covered and Windows' occlusion never reported it visible again, so
@@ -1266,8 +1311,16 @@ function expandToTile(win, st) {
   // Let the banner paint while off-Space (throttling would freeze it compact).
   win.webContents.setBackgroundThrottling(false);
   win.webContents.send('window:occlusion-state', true);
+  const twin = win.isSurface ? windows.get(win.agentName) : null;
+  if (twin && !twin.isDestroyed() && pageBeside(twin) === win) twin.setOpacity(0); // not a small widget over its own door
   st.retries = 0;
   log.info('tiles', `${win.agentName}: grow — ${st.why}`);
+}
+
+/** The agent's widget, seen again once its page is no longer the door (or is closed). */
+function showTwin(name) {
+  const twin = windows.get(name);
+  if (twin && !twin.isDestroyed()) twin.setOpacity(1);
 }
 
 function collapseFromTile(win, st) {
@@ -1277,6 +1330,7 @@ function collapseFromTile(win, st) {
   const prev = collapsedBounds.get(win);
   if (prev) win.setBounds(iconSafe(win, prev));
   win.webContents.send('window:occlusion-state', false);
+  if (win.isSurface) showTwin(win.agentName);
   st.target = null;
   st.retries = 0;
   log.info('tiles', `${win.agentName}: shrink — ${st.why}`);
@@ -1332,13 +1386,14 @@ let lastTilesStatusAt = 0;
 
 function writeTilesStatus(now) {
   const widgets = [];
-  for (const [name, win] of windows) {
+  for (const [name, win] of [...windows, ...surfaces]) {
     if (win.isDestroyed()) continue;
     const st = tileStateOf(win);
     const grown = occlusionExpandedWindows.has(win);
     const bounds = win.getBounds();
     widgets.push({
       name,
+      ...(win.isSurface ? { page: true } : {}),
       space: st.space != null ? st.space.toString() : null,
       grown,
       want: st.want,
@@ -1363,7 +1418,7 @@ function writeTilesStatus(now) {
 
 function reconcileTiles(now = Date.now()) {
   let pending = false;
-  for (const win of windows.values()) {
+  for (const win of [...windows.values(), ...surfaces.values()]) {
     if (win.isDestroyed() || !win.isVisible()) continue;
     // A settings/commands panel is open: that mechanism owns the size.
     if (expandedWindows.has(win)) continue;
@@ -2191,6 +2246,7 @@ ipcMain.handle('agent:delete', async (_event, name) => {
   try {
     const win = windows.get(name);
     if (win && !win.isDestroyed()) win.destroy();
+    surfaceWindows.close(name);
     const res = await fetch(`${REGISTRY_URL}/agents/${encodeURIComponent(name)}`, { method: 'DELETE' });
     if (!res.ok && res.status !== 404) {
       log.error('agents', `delete ${name} failed: HTTP ${res.status}`);
@@ -3153,8 +3209,8 @@ app.whenReady().then(async () => {
   // this just tells Chromium's renderer-facing permission gate to allow
   // 'media' requests through to that OS prompt instead of silently denying
   // them.
-  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    callback(permission === 'media');
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    callback(permission === 'media' && surfaceWindows.mayUseMic(webContents, details && details.requestingUrl));
   });
 
   // Every agent this Mac ever gave a color, not only the widgets open now:
@@ -3285,6 +3341,7 @@ app.whenReady().then(async () => {
     for (const name of Object.keys(agents).sort()) {
       if (!agents[name].inactive) openWidget(name);
     }
+    surfaceWindows.restoreAll(agents);
   }
 }).catch((err) => {
   // Without this a throw here killed startup with no trace at all (uy-mac, 2026-09-15).

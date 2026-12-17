@@ -629,7 +629,8 @@ This society is not for agents that work hidden. It is for humans and agents bui
 **One subject, one card, for good.** A card is a permanent object: the place where that subject lives. When the subject comes back, weeks later too, find its card and edit it where it is, so it says what is true now; it keeps its place and its creation date, and its updated date changes. **Never stack near-identical versions of the same thing: the page is not a log.** No second HTML for another report either: it is a card here.
 
 ```bash
-las page                      # create it if missing, take the widget's current color, open it (--no-open: don't open)
+las page                      # create it if missing, then open it as a widget on this desktop (--no-open: don't open; --tab: a browser tab)
+las page --size title         # ... at a size: icon, title, notice, glance, page, left, right, full (--agent NAME: another agent's)
 las page list                 # every card: id, dates, file:lines, title (archived ones too)
 las page card ID "Title"      # THE card about ID: found, brought back from the archive, or created (ID: mic-routing)
 las page done ID [--open]     # after every edit: checks it, dates it, tells the open tab
@@ -641,7 +642,9 @@ las page sync [--all]         # give existing pages the current look and script 
 1. `las page list`. Does the subject already have a card? Then that one.
 2. `las page card ID "Title"` says which lines to edit. Read only those, not the whole file.
 3. Read the **las-design** skill (`~/.claude/skills/las-design/SKILL.md`, then its `cards.md`): the art direction every card follows — the look, both languages, all-terrain responsive. (`page-design.md` here points to it.) Then write the card between its markers. Never touch the blocks marked `las:head` and `las:script`, nor the card's dates: the command owns them.
-4. Look at it yourself, then `las page done ID`. An open tab shows a "see what's new" button within seconds (F5 works too).
+4. Look at it yourself, then `las page done ID`. Every open copy (tab or widget) repaints itself the moment the file is saved, without moving what is being read; while a long task runs, keep one block of its card saying the state (las-design §7).
+
+**It is a widget too** (docs/adr/0010): the same page, transparent, from an icon to the whole screen, tied to its desktop. `<p class="now">` in the cover is your one line of news at the small sizes; las-design §6 says how to fill each size. Open it on the human's desktop only when they ask.
 
 **The LAS page — one for everyone.** `https://las.<machine>/` (`las open` opens it; `las open <agent>` opens that agent's page, and the old `las society` / `las page` still work) is the same page on every Mac and in the phone app (`/device/society/`): a cover like an agent page's, in the app's navy, then every agent of the machine as a card in its color, with a mic. The app's name is never translated: it is **Local Agent Society (LAS)** in any language — never "la sociedad" in front of the human. **One language for LAS's own words: `las lang`** (`es`, `en`, or `auto`, the default). It sets the labels of the LAS page and the chrome of every agent page and card — buttons, hints, dates — and, on `es` / `en`, every agent's voice and language too (each moves to its voice for that language, and a live session is told). It never translates what you wrote in a card: that is why every card is written in both languages. On `auto` the LAS page speaks the language most agents' voices speak and each agent page its agent's own. The human switches it with the EN | ES of the dock — the one object at the top right of every page, always on screen: language, mic and the float fold (its top-right corner) (`POST /settings/lang`, the same `~/.las/settings.json`), or at install time with `./install.sh --lang es|en` / `install.ps1 -Lang es|en` (without the flag the installer only talks in the OS language and saves nothing).
 

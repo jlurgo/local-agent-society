@@ -1,0 +1,55 @@
+# ADR 0010 — One surface: an agent's page is also its widget
+
+- Status: accepted, 2026-12-17; step 1 shipped in v1.6.0
+- Decided by: José (dictated, 2026-12-17)
+
+## Context
+
+LAS draws itself three times: the Electron widget (`widget-electron/renderer/`),
+each agent's page (`cli/page_template.html`) and the LAS home
+(`cli/society_template.html`). Every feature is built twice, and the pages are
+where the look is.
+
+## Decision
+
+1. **The page is the only interface.** One HTML, responsive from a 64 px icon to
+   a whole screen. Electron becomes a thin window around it for what a browser
+   tab cannot do: no frame, transparency, Spaces, staying on top, the mosaic.
+   Behind it stays the same API the `las` CLI uses; the two offer the same things.
+2. **`las page` opens it on the desktop** (`--tab`: a browser tab; `--size`).
+   It will replace `las widget`.
+3. **The size is the layout.** The page's script names the space it has in
+   `html[data-size]`: `icon`, `title`, `notice`, `glance`, `page`. The agent fills
+   optional slots of its cover (`.icon`, `.now`, `.glance`, `.door`); the rest is
+   shared. Double-click on the top goes to the next size.
+4. **The door.** Off its Space, the window grows into its tile and shows only
+   color, name and halftone (`html[data-door]`), as the widget does, decided by
+   the same tile reconciler. Nothing about that detection changed.
+5. **How it stays is the human's choice**: like any window, above the others on
+   its desktop, or following from desktop to desktop (then it is never a door).
+6. **Push, not poll.** An open page holds a WebSocket (`/live?page=NAME`); the
+   backend looks at the file every 20 ms and says "changed"; the page asks for
+   itself with its ETag and replaces only the blocks that differ, keeping what is
+   being read in place. WebSocket is the browser's own, so it behaves the same on
+   macOS and Windows; SSE was discarded because a browser allows six per host
+   across all tabs. Without a socket (the phone's proxy) the page looks once a
+   second. Measured 2026-12-17 on ba-mac, 30 writes: file saved → painted, median
+   29 ms, worst 43 ms (before: up to 4 s, then a click).
+
+A page is written by its agent, so its window gets a small bridge of its own
+(`surface-preload.js`: move, resize, menu, mute, leave), never the widget's API.
+It cannot navigate away from that page; a site embedded in a card gets no mic.
+
+## Steps
+
+1. *(done)* The page as a widget: every size, transparency, the door, how it
+   stays, wheel and speaker in the dock, live updates. Beside the classic widget.
+2. The keyboard in the dock and the conversation as a card: write, press Enter,
+   watch the page answer.
+3. Settings as a card that opens inside the page (language first, "delete this
+   agent" last, in red), replacing the window's native menu.
+4. The LAS home as the central widget, with everything that belongs to all.
+   Children and friends as cards; the map and global panels retire.
+5. Voice playback, the mailbox connection and speech bubbles move out of the
+   classic widget's renderer; `las widget` becomes `las page`, the old renderer
+   is deleted.

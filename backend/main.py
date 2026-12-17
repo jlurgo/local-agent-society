@@ -3,10 +3,11 @@ Local Agent Society — Backend
 Port: 8700
 """
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket
+from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional
+import asyncio
 import hashlib
 import html
 import json
@@ -2364,14 +2365,78 @@ def agent_page_root(name: str, request: Request):
 
 @app.get("/agents/{name}/page/{rel:path}")
 @app.get("/device/agents/{name}/page/{rel:path}")
-def agent_page(name: str, rel: str = ""):
-    return _page_response(name, rel)
+def agent_page(name: str, request: Request, rel: str = ""):
+    return _page_response(name, rel, request)
+
+
+LIVE_LOOK_S = 0.02   # a stat() per file: microseconds, the same on macOS, Windows and Linux
+
+
+@app.websocket("/live")
+async def live(ws: WebSocket, page: str):
+    """Push, not poll: an open page is told the moment its file changes (docs/adr/0010).
+    It then asks for the page with its ETag and repaints only what is different."""
+    origin = ws.headers.get("origin")
+    if origin and not re.fullmatch(LOCAL_ORIGIN, origin):   # a WebSocket has no CORS: any site could open one
+        await ws.close(1008)
+        return
+    from cli.society import SETTINGS_FILE
+    try:
+        file = _page_file(page, "")
+    except HTTPException:
+        await ws.close(1008)
+        return
+    watched = (file, file.parent / ".las-agent.json", SETTINGS_FILE)   # the last two decide its language
+
+    def version():
+        seen = []
+        for f in watched:
+            try:
+                st = f.stat()
+                seen.append((st.st_mtime_ns, st.st_size))
+            except OSError:   # between the delete and the rename of an atomic save
+                seen.append(None)
+        return seen
+
+    await ws.accept()
+    last = version()
+    gone = asyncio.create_task(ws.receive())
+    try:
+        while True:
+            await asyncio.wait({gone}, timeout=LIVE_LOOK_S)
+            if gone.done():
+                if gone.result().get("type") == "websocket.disconnect":
+                    return
+                gone = asyncio.create_task(ws.receive())
+            now = version()
+            if now != last and now[0] is not None:
+                last = now
+                await ws.send_text("changed")
+    except Exception:   # the tab went away mid-send
+        return
+    finally:
+        gone.cancel()
+
+
+@app.post("/agents/{name}/page-widget")
+def agent_page_widget(name: str, request: Request):
+    """Turn the agent's page into a widget on the desktop on screen (the fold of the page's dock, `las open --widget`)."""
+    origin = request.headers.get("origin")
+    if origin and not re.fullmatch(LOCAL_ORIGIN, origin):
+        raise HTTPException(403, "only this machine can open a widget")
+    _page_file(name, "")
+    if sys.platform != "darwin":   # elsewhere the backend may run without a desktop: the page floats in the browser
+        raise HTTPException(501, "not from the backend on this system")
+    done = subprocess.run(["open", f"localagentsociety://{urllib.parse.quote(name, safe='')}?action=page"], capture_output=True, timeout=10)
+    if done.returncode:
+        raise HTTPException(503, "the widget app is not installed")
+    return {"ok": True}
 
 
 _UI_LANG_META = re.compile(r'(<meta name="las-ui-lang" content=")[^"]*(")')
 
 
-def _page_response(name: str, rel: str):
+def _page_response(name: str, rel: str, request: Request | None = None):
     """One file of NAME's page. The page itself carries LAS's language as of now
     (`las lang`, else the agent's locale), so the EN | ES switch takes on reload."""
     file = _page_file(name, rel)
@@ -2380,8 +2445,13 @@ def _page_response(name: str, rel: str):
     if file.name not in PAGE_FILES:
         return FileResponse(file, headers=headers)
     from cli.society import ui_locale
-    text = file.read_text(encoding="utf-8", errors="replace")
     locale = ui_locale(load_json(file.parent / ".las-agent.json", {}).get("locale"))
+    # An open page asks several times a second whether its file changed: answered without reading it.
+    stat = file.stat()
+    headers["ETag"] = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}-{locale}"'
+    if request is not None and request.headers.get("if-none-match") == headers["ETag"]:
+        return Response(status_code=304, headers=headers)
+    text = file.read_text(encoding="utf-8", errors="replace")
     return HTMLResponse(_UI_LANG_META.sub(lambda m: m[1] + html.escape(locale) + m[2], text, count=1), headers=headers)
 
 
@@ -3735,8 +3805,8 @@ def front_agent(short: str):
 
 
 @app.get("/{short}/{rel:path}", include_in_schema=False)
-def front_agent_page(short: str, rel: str = ""):
+def front_agent_page(short: str, request: Request, rel: str = ""):
     name = _agent_by_loose_name(short)
     if not name:
         raise HTTPException(404, f"no agent named {short} — the society is at /")
-    return _page_response(name, rel)
+    return _page_response(name, rel, request)

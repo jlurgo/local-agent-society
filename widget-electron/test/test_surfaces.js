@@ -1,0 +1,54 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { boundsFor, gestureBounds, nextSize, underCursor, SIZES, MIN_SIZE } = require('../surfaces');
+
+const area = { x: 0, y: 33, width: 1728, height: 1005 };
+const page = fs.readFileSync(path.join(__dirname, '..', '..', 'cli', 'page_template.html'), 'utf8');
+
+test('each size of the menu is the layout of the same name on the page', () => {
+  const sizeOf = new Function(`return ${page.match(/const sizeOf = (.*);/)[1]}`)();
+  for (const s of SIZES) assert.equal(sizeOf(s.width, s.height), s.id);
+  assert.equal(sizeOf(1728, 1005), 'page');
+  assert.equal(sizeOf(844, 390), 'page', 'a phone on its side keeps the page');
+});
+
+test('double-click goes round every size, the whole screen, and back to the icon', () => {
+  const seen = [];
+  let at = 'icon';
+  do { seen.push(at); at = nextSize(at); } while (at !== 'icon');
+  assert.deepEqual(seen, ['icon', 'title', 'notice', 'glance', 'page', 'full']);
+});
+
+test('a size keeps the top-left corner, moves in only when it would not fit, and halves meet', () => {
+  assert.deepEqual(boundsFor('title', { x: 200, y: 300 }, area), { x: 200, y: 300, width: 300, height: 84 });
+  const b = boundsFor('page', { x: 1700, y: 1000 }, area);
+  assert.equal(b.x + b.width, 1728);
+  assert.equal(b.y + b.height, 33 + 1005);
+  const [l, r] = [boundsFor('left', {}, area), boundsFor('right', {}, area)];
+  assert.equal(l.x + l.width, r.x);
+  assert.equal(l.width + r.width, area.width);
+  assert.equal(boundsFor('nope', {}, area), null);
+});
+
+test('the window stays under the cursor when it changes size', () => {
+  const inside = (b, c) => c.x > b.x && c.x < b.x + b.width && c.y > b.y && c.y < b.y + b.height;
+  const cursor = { x: 900, y: 70 };
+  const icon = underCursor(boundsFor('icon', { x: 0, y: 33 }, area), cursor, area);
+  assert.ok(inside(icon, cursor));
+  const still = boundsFor('title', { x: 880, y: 50 }, area);
+  assert.deepEqual(underCursor(still, cursor, area), still, 'already under it: not moved');
+});
+
+test('the corner never shrinks the window to nothing, and a move keeps its size', () => {
+  const start = { x: 10, y: 10, width: 300, height: 84 };
+  assert.deepEqual(gestureBounds('resize', start, -900, -900), { ...start, width: MIN_SIZE, height: MIN_SIZE });
+  assert.deepEqual(gestureBounds('move', start, 5.4, -3), { x: 15, y: 7, width: 300, height: 84 });
+});
+
+test('the page window ships in the app', () => {
+  const files = require('../package.json').build.files;
+  for (const f of ['surfaces.js', 'surface-preload.js']) assert.ok(files.includes(f), f);
+});

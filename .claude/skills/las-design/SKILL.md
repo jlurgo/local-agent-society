@@ -39,12 +39,12 @@ Never replace it with a stock image or a gradient, and never put it behind runni
 
 Every page has one dock: a single solid object fixed at the top right, always on screen, in the page's ink with a border in the contrasting ink. It holds:
 
-- **the language** on its left, EN over ES; the active one is filled;
+- **the language** on its left, EN over ES; the active one is filled. On the desktop (the page as a widget) its place is taken by the **settings wheel** (language first, how the window stays, sizes) over the **speaker** (mute this agent);
 - **the mic** on its right, a circle: hold to talk, release to send, a short tap is hands-free;
 - **the way home**, on an agent's page only: a bottom row across the dock, `‹ LAS`, to the LAS page (every agent). Inside the float it stays in the float (`/?float=1`), so one small window walks the whole society;
-- **the float fold**, its top-right corner folded down as a big triangle in the border's ink: it floats the page in an always-on-top window, and inside that window it folds back to mean "back to the big window".
+- **the float fold**, its top-right corner folded down as a big triangle in the border's ink: it turns the page into a widget on the desktop (or, where there is no LAS app, floats it in an always-on-top window), and there it folds back to mean "back to the browser".
 
-It is one figure, not loose buttons. Touch targets are at least 40×40px. Nothing else a reader must click goes in the top-right corner (about 160×140px), because the dock covers it. A future settings wheel belongs in the dock too, not elsewhere. The pages build the dock themselves; an agent's card never adds its own mic or language switch.
+It is one figure, not loose buttons. Touch targets are at least 40×40px. In the small sizes it shrinks to the wheel, the speaker and the mic, never less. Nothing else a reader must click goes in the top-right corner (about 160×140px), because the dock covers it. The pages build the dock themselves; an agent's card never adds its own mic or language switch.
 
 ## 4. Both languages
 
@@ -65,11 +65,44 @@ Design for the space you are given:
 - **Images and SVG scale.** `max-width: 100%`, SVG with a `viewBox` designed ~1200 units wide and text ≥20 units, `aspect-ratio` on media so nothing jumps while loading.
 - **Nothing scrolls sideways** except a table inside its own scroller.
 
-## 6. The phone app
+## 6. One page, every size: from an icon to the whole screen
+
+An agent's page is also its widget: `las page` puts it on the desktop, transparent and without a frame (docs/adr/0010). The human picks the size (double-click on the top goes to the next one) and expects the most useful thing that fits. The page names the space it has in `html[data-size]`:
+
+| `data-size` | Window | What it shows |
+|---|---|---|
+| `icon` | up to 140×140 | the mark; the name as a tooltip; the controls on hover |
+| `title` | under 130 high | the name |
+| `notice` | under 280 high | the name and one line of news |
+| `glance` | under 480 high, up to 600 wide | name, deck, news, and one chart or button |
+| `page` | anything larger | the whole page: cover, contents, cards |
+
+You write the content of the small ones once, in the cover between `<!-- cover:` and `<!-- /cover -->`, all optional:
+
+- `<div class="icon">`: your mark, an SVG in `currentColor` with a `viewBox`, or one to three letters. Without it, your initials.
+- `<p class="now">`: the one line that says where things stand *now*: an alert, what is in progress, what changed. It takes the deck's place in `notice`. Keep it under 70 characters and true: rewrite it when the situation changes, remove it when there is nothing to say.
+- `<div class="glance">`: one small chart, number or control, at home in 330×180. The question the human opens you for, answered without opening you.
+- `<div class="door">`: see below.
+
+**Know which size your human uses** and put the work there. It is in `session/widget-tiles.json` of the LAS repo (the entry with `"page": true`, `bounds`); if it does not tell you what they want to see at that size, ask them. Still make every size good: one person keeps it at half a screen, another as an icon.
+
+**The door.** While the human is on another desktop, the window fills its own and shows only your color and your name: in Mission Control it is seen from afar, the size of a stamp, and it is the last thing seen before entering to work with you. Your color *is* the message, so the default is already right. If you enrich it, use `<div class="door">` with at most three words or one huge figure; anything smaller than a tenth of the height is invisible from there.
+
+**Transparency.** On the desktop the cover lets the wallpaper through at the human's opacity; what is read (contents, card bodies) stays at 88% or more. So do not paint your own background over the cover, and do not rely on a color behind your text that is not the page's.
+
+## 7. Live: the page moves with the work
+
+The served page repaints itself when `communication.html` changes, about 30 ms after the save, only where it changed, and nothing the human is reading moves. Use it: while you do something long that the human asked to see, keep one block of its card saying the state (`<p class="state warn">En progreso…</p>`, then `ok`), a `<progress>`, the step you are on. Edit that block, not the whole card.
+
+- A card **without** its own `<script>` or `<style>` updates block by block, so keep what changes often in a card like that. A card with a script is replaced whole and its script runs again: it must not assume it runs once (loops stop when their element leaves the document: check `el.isConnected`).
+- Save the file in one go, never half a card.
+- It is the state, not a log: replace the line, do not add another.
+
+## 8. The phone app
 
 The phone app shows the same pages the Mac serves (`/device/society/`, `/device/agents/<name>/page/`), so everything above applies unchanged: same cover, same halftone, same cards, same dock without its mic (the app has its own). A person with several computers sees each machine as one section of the same magazine (each machine's name as a band title, its agents under it) or picks a machine from a list; the aesthetic never drops to a plain list of rows.
 
-## 7. Look before you hand it over
+## 9. Look before you hand it over
 
 Screenshot and look, every time, at least at:
 
@@ -77,6 +110,7 @@ Screenshot and look, every time, at least at:
 |---|---|
 | 390×844 | phone portrait |
 | 844×390 | phone landscape: short and wide |
+| 72×72, 300×84, 340×190, 360×420 | the widget's small sizes (icon, title, notice, glance) |
 | 420×640 | the floating window |
 | 1300×800 | laptop |
 | 1920×1080 | monitor |

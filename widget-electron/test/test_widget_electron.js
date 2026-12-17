@@ -882,6 +882,7 @@ function loadReconciler({ platform = 'darwin' } = {}) {
   const section = src.slice(start, end);
   const env = {
     windows: new Map(),
+    surfaces: new Map(),
     spaceOf: new Map(),        // win -> space id (bigint) or null
     current: 1n,               // the Space the display shows
     logs: [],
@@ -899,11 +900,11 @@ function loadReconciler({ platform = 'darwin' } = {}) {
   const fakeFs = { writeFileSync: () => {} };
   const make = new Function(
     'windows', 'spaces', 'screen', 'log', 'ipcMain', 'BrowserWindow', 'fs', 'path', 'SESSION_LOG_PATH',
-    'occlusionExpandedWindows', 'collapsedBounds', 'expandedWindows', 'setTimeout', 'process',
+    'occlusionExpandedWindows', 'collapsedBounds', 'expandedWindows', 'setTimeout', 'process', 'surfaces', 'getPrefs',
     `${section}\nreturn { reconcileTiles, tileStateOf, mosaicTiles, applyTileSettings, tileSettings, TILE_EXPAND_SETTLE_MS, TILE_COLLAPSE_SETTLE_MS, TILE_FLAP_MAX, TILE_SETTINGS_LIMITS };`
   );
   const api = make(env.windows, spaces, screen, log, ipcMain, {}, fakeFs, path, '/tmp/widget.log',
-    env.occlusionExpandedWindows, env.collapsedBounds, env.expandedWindows, () => 0, { platform });
+    env.occlusionExpandedWindows, env.collapsedBounds, env.expandedWindows, () => 0, { platform }, env.surfaces, () => ({}));
   env.add = (name, space, { stubborn = false } = {}) => {
     let bounds = { x: 10, y: 10, width: 200, height: 120 };
     const win = {
@@ -955,6 +956,37 @@ test('reconciler: every widget of an off-Space group gets its tile — late ones
   }
   const tiles = [a, b, c, d].map((w) => JSON.stringify(w.getBounds()));
   assert.equal(new Set(tiles).size, 4, 'four distinct tiles, no stacking');
+});
+
+test('reconciler: the agent\'s page is the sign of its desktop; its widget steps aside, and is back when the page shrinks', () => {
+  const r = loadReconciler();
+  const widget = r.env.add('Pulpo', 2n);
+  const page = r.env.add('Pulpo', 2n);                // same fake, moved to the surfaces map
+  page.isSurface = true;
+  r.env.windows.set('Pulpo', widget);
+  r.env.surfaces.set('Pulpo', page);
+  for (const w of [widget, page]) { w.opacity = 1; w.setOpacity = (o) => { w.opacity = o; }; }
+  const t = runFor(r, 0, 5000);
+  assert.ok(r.env.occlusionExpandedWindows.has(page));
+  assert.ok(!r.env.occlusionExpandedWindows.has(widget));
+  assert.equal(page.getBounds().width, 1000, 'the whole desktop, not half of it');
+  assert.equal(widget.opacity, 0);
+  r.env.current = 2n;
+  runFor(r, t, 3000);
+  assert.ok(!r.env.occlusionExpandedWindows.has(page));
+  assert.equal(widget.opacity, 1);
+});
+
+test('reconciler: a page that follows the user is never a door, and leaves the sign to the widget', () => {
+  const r = loadReconciler();
+  const widget = r.env.add('Pulpo', 2n);
+  const page = r.env.add('Pulpo', 2n);
+  page.isSurface = page.follows = true;
+  r.env.windows.set('Pulpo', widget);
+  r.env.surfaces.set('Pulpo', page);
+  runFor(r, 0, 5000);
+  assert.ok(!r.env.occlusionExpandedWindows.has(page));
+  assert.ok(r.env.occlusionExpandedWindows.has(widget));
 });
 
 test('reconciler: a quick swipe away and back (shorter than the settle time) changes nothing', () => {

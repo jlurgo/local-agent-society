@@ -232,14 +232,40 @@ def _open(path: Path, card_id: str = "") -> None:
         click.echo("(the page was already open — brought it forward)")
 
 
+SIZES = ("icon", "title", "notice", "glance", "page", "left", "right", "full")   # widget-electron/surfaces.js
+
+
+def _open_widget(name: str, size: str | None = None) -> bool:
+    """NAME's page as a widget on the desktop on screen. False when this machine has no widget app to ask."""
+    import sys
+    import urllib.parse
+    url = f"localagentsociety://{urllib.parse.quote(name, safe='')}?action=page" + (f"&size={size}" if size else "")
+    if sys.platform == "darwin":
+        return subprocess.run(["open", url], capture_output=True).returncode == 0
+    if sys.platform == "win32":
+        import os
+        try:
+            os.startfile(url)  # type: ignore[attr-defined]
+            return True
+        except OSError:
+            return False
+    return False
+
+
 @click.group("page", invoke_without_command=True)
-@click.option("--no-open", is_flag=True, help="Create or refresh it without opening the browser.")
+@click.option("--no-open", is_flag=True, help="Create or refresh it without opening it.")
+@click.option("--tab", is_flag=True, help="Open it as a browser tab instead of a widget on the desktop.")
+@click.option("--size", type=click.Choice(SIZES), help="The widget's size (default: the one it had).")
+@click.option("--agent", "other", help="Another agent's page (default: the agent of this folder).")
 @click.pass_context
-def page(ctx, no_open):
-    """This agent's visual page (communication.html): create it, take the widget's color, open it.
+def page(ctx, no_open, tab, size, other):
+    """This agent's visual page (communication.html): create it, take the widget's color, open it on this desktop.
 
     \b
-      las page                        create if missing, then open it
+      las page                        create if missing, then open it as a widget on this desktop
+      las page --size icon            ... at a size: icon, title, notice, glance, page, left, right, full
+      las page --tab                  ... as a browser tab
+      las page --agent NAME           ... another agent's
       las page list                   the cards: id, dates, where each one is
       las page card ID "Title"        the card about ID: found, brought back from the archive, or created
       las page done ID [--open]       after editing: check it, date it, tell the open tab
@@ -248,12 +274,26 @@ def page(ctx, no_open):
     """
     if ctx.invoked_subcommand:
         return
-    folder, _config, created = _ensure()
+    if other:
+        from cli import api
+        from cli.commands._agent_common import resolve_agent_name
+        name = resolve_agent_name(other)
+        folder = Path(((api.get("/agents") or {}).get(name) or {}).get("path") or "/-none-")
+        if not (folder / PAGE).exists():
+            raise click.ClickException(f"{name} has no page yet — run `las page` in its folder")
+        created = False
+    else:
+        folder, config, created = _ensure()
+        name = config.get("name") or folder.name
     click.echo(folder / PAGE)
     if created:
         click.echo("Created. Now fill the welcome slide: the goals list (3 or 4 <li>) between <!-- cover: and <!-- /cover -->.")
-    if not no_open:
+    if no_open:
+        return
+    if tab or not _open_widget(name, size):
         _open(folder / PAGE)
+    else:
+        click.echo("On this desktop. Double-click its top to change size; the wheel (or a right-click) has the rest.")
 
 
 @page.command("list")

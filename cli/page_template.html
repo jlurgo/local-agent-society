@@ -48,7 +48,7 @@ img, video, svg, canvas, iframe { display: block; max-width: 100%; }
 .cover :focus-visible { outline-color: currentColor; }
 .cover .art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
 .masthead { font-weight: 900; font-stretch: 100%; line-height: .8; letter-spacing: -.03em; white-space: nowrap; font-size: 15vw; padding: clamp(24px, 4vw, 52px) var(--gutter) 0; text-wrap: nowrap; }
-.cover-text { align-self: end; width: min(100%, 660px); padding: clamp(40px, 7svh, 96px) var(--gutter) clamp(28px, 4vw, 56px); display: grid; gap: 20px; }
+.cover-text { align-self: end; margin-top: var(--clear, 0px); width: min(100%, 660px); padding: clamp(40px, 7svh, 96px) var(--gutter) clamp(28px, 4vw, 56px); display: grid; gap: 20px; }
 .cover-text .deck { font: 700 clamp(26px, 3vw, 42px)/1.1 var(--display); letter-spacing: -.02em; text-wrap: balance; }
 .goals { list-style: none; margin: 6px 0 0; padding: 0; font: 500 18px/1.4 var(--display); }
 .goals li { padding: 11px 0; border-top: 2px solid currentColor; }
@@ -210,6 +210,73 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 /* opened as a file: the hint only while on the mic, never parked over the name (the dock is at the top) */
 .dock .say.hint { pointer-events: none; }
 .dock:not(:has(.mic:is(:hover, :focus-visible))) .say.hint { display: none; }
+/* ── one page, every size: data-size is set by the script from the window (icon | title | notice | glance | page) ──
+   The cover carries the small ones: .icon (a mark), .now (one line of news) and .glance (a chart, a button) are
+   optional, written by the agent between the cover's marks. ── */
+.cover .now { font: 600 clamp(17px, 1.6vw, 22px)/1.3 var(--display); text-wrap: balance; }
+.cover .icon, .cover .door { display: none; }
+html:is([data-size=icon], [data-size=title]) { overflow: hidden; }
+html:is([data-size=icon], [data-size=title]) body > :not(.cover, .dock, .grip) { display: none; }
+html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .cover { min-height: 100svh; }
+html[data-size=icon] :is(.masthead, .cover-text) { display: none; }
+html[data-size=icon] .dock { opacity: 0; } html[data-size=icon]:hover .dock, html[data-size=icon] .dock:is([data-state=rec], [data-state=send], :focus-within) { opacity: 1; }
+html[data-size=icon]:hover .cover .icon { opacity: .25; }
+html[data-size=icon] .cover { place-content: center; grid-template-rows: none; }
+html[data-size=icon] .cover .icon { display: grid; place-items: center; width: 100vw; height: 100svh; font: 900 min(52vw, 52svh)/1 var(--display); letter-spacing: -.05em; }
+html[data-size=icon] .cover .icon > :is(svg, img) { width: 68vmin; height: 68vmin; object-fit: contain; }
+html[data-size=title] .cover-text { display: none; }
+html[data-size=title] .cover { align-content: center; grid-template-rows: none; }
+html:is([data-size=title], [data-size=notice], [data-size=glance]) .masthead { padding: 0 16px; }
+html:is([data-size=notice], [data-size=glance]) .masthead { padding-top: 16px; }
+html:is([data-size=notice], [data-size=glance]) .cover-text { padding: 10px 16px 14px; gap: 10px; }
+html:is([data-size=notice], [data-size=glance]) .cover-text > :not(.deck, .now, .glance) { display: none; }
+html:is([data-size=notice], [data-size=glance]) .cover-text .deck { font-size: 18px; line-height: 1.2; letter-spacing: -.01em; }
+html[data-size=notice] .cover-text .glance, html[data-size=notice] .cover-text:has(.now) .deck { display: none; }
+html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock { grid-template: 44px / 44px; width: 44px; height: 44px; right: 10px; top: 10px; background: none; border: 0; box-shadow: none; }
+html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock > :not(.mic, .say, .set) { display: none; }
+html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock { grid-template: 56px / 28px 44px; width: 76px; height: 56px; gap: 4px; }
+html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .set { border: 0; }
+html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .mic { grid-area: 1 / 2; }
+html[data-shell][data-size=title] .dock { top: calc(50% - 28px); }
+html[data-shell][data-size=icon] .dock { grid-template: 36px / 26px 34px; width: 60px; height: 36px; inset: auto auto 4px calc(50% - 30px); }
+html[data-shell][data-size=icon] .dock .set { grid-template-rows: 1fr; border: 0; } html[data-size=icon] .dock :is(.mute, .say) { display: none; }
+html[data-shell][data-size=icon] .dock .mic { grid-area: 1 / 2; width: 32px; height: 32px; box-shadow: none; } html[data-size=icon] .dock .mic svg { width: 17px; height: 17px; }
+/* the settings wheel over the speaker, where a browser tab has its language (which, here, is the wheel's first line) */
+.dock .set { grid-row: 1; grid-column: 1; display: grid; grid-template-rows: 1fr 1fr; border-right: 2px solid var(--dock-ink); }
+.dock .set button { display: grid; place-items: center; min-width: 0; }
+.dock .set svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+html[data-size=page] .dock .set button + button { border-top: 2px solid var(--dock-ink); }
+.dock .set button:hover { background: color-mix(in oklab, var(--dock-ink) 22%, transparent); }
+.dock .set .mute[aria-pressed=false] .off, .dock .set .mute[aria-pressed=true] .on { display: none; }
+html:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .mic { grid-area: 1 / 1; width: 40px; height: 40px; box-shadow: none; }
+html:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .mic svg { width: 20px; height: 20px; }
+html:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .say { position: fixed; right: 10px; left: 10px; top: auto; bottom: 10px; width: auto; padding: 6px 10px; }
+html[data-size=title]:not([data-shell]) .dock { top: calc(50% - 22px); }
+html[data-size=title] .dock .say { right: 92px; }
+
+/* ── as a desktop widget (data-shell: the Electron window, widget-electron/surfaces.js): the desktop shows through.
+   --solid is the agent's opacity; what is read (cards, contents) never goes below 88%. ── */
+html[data-shell] { --solid: 72%; --read: max(var(--solid), 88%); background: transparent; scrollbar-width: none; }
+html[data-shell] body { background: transparent; }
+html[data-shell] .cover, html[data-shell] .card > header { background: color-mix(in srgb, var(--agent) var(--solid), transparent); }
+html[data-shell] .contents { background: color-mix(in srgb, var(--paper) var(--read), transparent); }
+html[data-shell] .card { background: none; }
+html[data-shell] .card > .body { background: color-mix(in srgb, var(--sheet) var(--read), transparent); }
+html[data-shell] .cards { padding-bottom: 0; }
+html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-select: none; user-select: none; }
+.grip { position: fixed; right: 0; bottom: 0; z-index: 11; width: 24px; height: 24px; cursor: nwse-resize; touch-action: none; color: var(--on-agent); opacity: .5; }
+.grip::before { content: ""; position: absolute; inset: 8px 4px 4px 8px; background: currentColor; clip-path: polygon(100% 0, 100% 100%, 0 100%); box-shadow: none; }
+.grip:hover { opacity: 1; }
+html[data-size=page] .grip { color: var(--accent); }
+
+/* ── the door: the widget's desktop is not the one on screen. The window fills that desktop and is seen from afar, in
+   Mission Control, the size of a stamp: the color, the name, and .door if the agent wrote one. Nothing else. ── */
+html[data-door], html[data-door] body { overflow: hidden; }
+html[data-door] body > :not(.cover) { display: none; }
+html[data-door] .cover { min-height: 100svh; height: 100svh; background: var(--agent); grid-template-rows: auto 1fr; align-content: start; }
+html[data-door] .cover .masthead { display: block; padding: 6vmin 4vw 0; }
+html[data-door] .cover :is(.cover-text, .icon) { display: none; }
+html[data-door] .cover .door { display: block; align-self: end; padding: 0 4vw 6vmin; font: 800 9vmin/1 var(--display); letter-spacing: -.03em; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; } }
 </style>
 <!-- /las:head -->
@@ -240,23 +307,28 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   root.dataset.ui = es ? 'es' : 'en';   // shows each card's text in this language (data-l), see the style above
   // Attributes can't be hidden like elements: a card writes them twice, data-title-es / data-title-en (tooltips,
   // also SVG <title>-less points) and data-aria-es / data-aria-en, and the one in LAS's language is set here.
-  for (const el of document.querySelectorAll('[data-title-es], [data-title-en], [data-aria-es], [data-aria-en]')) {
+  const attrs = from => { for (const el of from.querySelectorAll('[data-title-es], [data-title-en], [data-aria-es], [data-aria-en]')) {
     const pick = k => el.getAttribute(`data-${k}-${es ? 'es' : 'en'}`) ?? el.getAttribute(`data-${k}-${es ? 'en' : 'es'}`);
     if (pick('title') != null) el.setAttribute('title', pick('title'));
     if (pick('aria') != null) el.setAttribute('aria-label', pick('aria'));
-  }
+  } };
+  attrs(document);
   const $ = (s, el = document) => el.querySelector(s);
   const make = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
   const day = iso => new Intl.DateTimeFormat(ui, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
-  const cards = [...document.querySelectorAll('.card')];
+  let dockEl = null;
+  let cards = [...document.querySelectorAll('.card')];
 
   // Dates and contents come from the cards themselves: nothing to keep in step by hand.
-  for (const c of cards) {
+  const dated = c => {
     const { created, updated } = c.dataset;
     const when = (es ? 'Creada el ' : 'Created ') + day(created) + (updated.slice(0, 10) !== created.slice(0, 10) ? (es ? ', actualizada el ' : ', updated ') + day(updated) : '');
     $('header', c).append(make('p', { className: 'dates', textContent: when }));
-  }
+  };
+  cards.forEach(dated);
   const nav = $('.contents');
+  const index = () => {
+  nav.replaceChildren();
   if (single) nav.remove();
   else if (cards.length) nav.append(make('ol', {}, ...cards.map(c => make('li', {}, make('a', { href: '#' + c.id },
     make('span', { textContent: $('h2', c).innerText }), make('time', { dateTime: c.dataset.updated, textContent: day(c.dataset.updated) }))))));
@@ -266,18 +338,33 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   if (single) { /* nothing to go back to */ }
   else if (archive) nav.append(make('a', { className: 'more', href: 'communication.html', textContent: es ? 'Volver a la página' : 'Back to the page' }));
   else if (archived) nav.append(make('a', { className: 'more', href: 'communication-archive.html', textContent: es ? `Archivo (${archived})` : `Archive (${archived})` }));
+  };
+  index();
+
+  // One page for every size of window: its name goes in data-size and the style does the rest.
+  const shell = !archive && window.lasShell || null;   // the desktop widget's window (widget-electron/surface-preload.js)
+  const sizeOf = (w, h) => w <= 140 && h <= 140 ? 'icon' : h < 130 ? 'title' : h < 280 ? 'notice' : h < 480 && w <= 600 ? 'glance' : 'page';
 
   // The name fills the cover, whatever its length.
   const head = $('.masthead'), cover = $('.cover');
+  if (!archive && !$('.icon', cover)) cover.append(make('div', { className: 'icon', ariaHidden: 'true',   // no mark of its own: its initials
+    textContent: (w => w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2))(head.textContent.trim().split(/[\s_-]+/).filter(Boolean)) }));
   const fit = () => {
     if (archive) return;
+    const door = 'door' in root.dataset;
+    root.dataset.size = door ? 'page' : sizeOf(innerWidth, innerHeight);
+    root.title = root.dataset.size === 'icon' ? head.textContent.trim() : '';
     head.style.fontSize = '100px'; head.style.width = 'max-content';
     // the dock sits at the top right: the name's right edge stops short of it (~136px dock + its margin + a gap)
-    const s = getComputedStyle(head), pad = parseFloat(s.paddingLeft) * 2, text = head.offsetWidth - pad, dock = 176 - parseFloat(s.paddingLeft);
+    const s = getComputedStyle(head), pad = parseFloat(s.paddingLeft) * 2, text = head.offsetWidth - pad, size = root.dataset.size, small = size !== 'page';
+    const dock = door ? 0 : (small ? (shell ? 94 : 62) : 176) - parseFloat(s.paddingLeft);
     head.style.width = '';
     // as wide as the cover, but never taller than ~a third of the screen: a short, wide window (a monitor zoomed out,
     // a phone on its side) keeps the deck and the first cards in sight
-    head.style.fontSize = Math.min(100 * (cover.clientWidth - pad - Math.max(0, dock)) / text, innerHeight * (innerWidth > innerHeight * 1.4 ? .3 : .5)) + 'px';
+    head.style.fontSize = Math.min(100 * (cover.clientWidth - pad - Math.max(0, dock)) / text, innerHeight * (door ? .6 : size === 'title' ? .7 : size === 'notice' ? .36 : innerWidth > innerHeight * 1.4 ? .3 : .5)) + 'px';
+    // a narrow cover: the text starts below the dock, not behind it
+    const under = dockEl?.offsetTop + dockEl?.offsetHeight + 14 - head.offsetTop - head.offsetHeight;
+    cover.style.setProperty('--clear', size === 'page' && innerWidth < 900 && under > 0 ? under + 'px' : '0px');
   };
 
   // Cover art: a halftone of sound waves, printed in the agent's ink. The name seeds it, so every agent has its own.
@@ -289,23 +376,53 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   let W, H, seen = true, last = 0;
   const size = () => { const d = Math.min(devicePixelRatio, 2); W = cover.clientWidth; H = cover.clientHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); };
   const draw = t => {
-    const step = Math.max(12, W / 95), m = Math.max(W, H), top = head.offsetTop + head.offsetHeight + step, quiet = Math.min(660, W);
-    g.clearRect(0, 0, W, H); g.fillStyle = getComputedStyle(root).getPropertyValue('--on-agent'); g.globalAlpha = W < 900 ? .12 : .9; g.beginPath();
+    const step = Math.max(12, W / 95), m = Math.max(W, H), top = head.offsetTop + head.offsetHeight + step, door = 'door' in root.dataset, quiet = Math.min(660, W);
+    g.clearRect(0, 0, W, H); g.fillStyle = getComputedStyle(root).getPropertyValue('--on-agent'); g.globalAlpha = door ? .9 : W < 900 ? .12 : .9; g.beginPath();
     for (let r = 0, y = 0; y < H + step; y += step * .866, r++) for (let x = r % 2 * step / 2; x < W + step; x += step) {
       let a = 0; for (const s of src) a += Math.sin(Math.hypot(x - s.x * W, y - s.y * H) / m * s.k * 2 - t * s.v);
-      const edge = Math.min(1, Math.max(0, (y - top) / 160)) * (W < 900 ? 1 : Math.min(1, Math.max(0, (x - quiet) / (W * .3))));
+      const edge = Math.min(1, Math.max(0, (y - top) / 160)) * (door || W < 900 ? 1 : Math.min(1, Math.max(0, (x - quiet) / (W * .3))));
       const rad = step * .56 * edge * Math.max(0, (a / 3 + .75) / 1.75);
       if (rad > .5) { g.moveTo(x + rad, y); g.arc(x, y, rad, 0, 7); }
     }
     g.fill();
   };
-  const loop = ms => { if (seen && ms - last > 33) { last = ms; draw(ms / 1400); } requestAnimationFrame(loop); };
+  const loop = ms => { if (seen && !('door' in root.dataset) && ms - last > 33) { last = ms; draw(ms / 1400); } requestAnimationFrame(loop); };
   const layout = () => { fit(); size(); draw(last / 1400); };
   if (archive) cv.remove(), fit();
   else {
     layout(); document.fonts.ready.then(layout); addEventListener('resize', layout);
     new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(cover);
     if (!still) requestAnimationFrame(loop);
+  }
+
+  if (shell) {
+    root.dataset.shell = '';
+    const solid = p => { if (p && p.opacity != null) root.style.setProperty('--solid', Math.round(p.opacity * 100) + '%'); };
+    let at = 0;
+    const door = on => {   // the reader comes back to the line they left
+      if (on === 'door' in root.dataset) return;
+      if (on) { at = scrollY; root.dataset.door = ''; } else delete root.dataset.door;
+      layout();
+      if (!on) { scrollTo({ top: at, behavior: 'instant' }); document.dispatchEvent(new CustomEvent('las:look')); }
+    };
+    shell.onDoor(door); shell.onPrefs(solid);
+    shell.state().then(s => { solid(s); if (s) door(s.door); });
+    // The cover and the cards' headers carry the window; the corner sizes it. Screen pixels: the page moves under the hand.
+    const gesture = (el, kind, skip) => el.addEventListener('pointerdown', e => {
+      if (e.button || e.ctrlKey || (skip && e.target.closest(skip))) return;
+      const from = kind === 'resize' ? el : e.target.closest('.cover, .card > header');
+      if (!from) return;
+      from.setPointerCapture(e.pointerId);
+      const x = e.screenX, y = e.screenY, tell = phase => ev => shell.gesture(phase, kind, ev.screenX - x, ev.screenY - y);
+      const move = tell('move'), end = ev => { for (const [t, f] of on) from.removeEventListener(t, f); shell.gesture('end', kind, 0, 0); };
+      const on = [['pointermove', move], ['pointerup', end], ['pointercancel', end]];
+      for (const [t, f] of on) from.addEventListener(t, f);
+      shell.gesture('start', kind, 0, 0);
+    });
+    gesture(document.body, 'move', 'button, a, input, select, textarea, summary, .glance, .share-menu, .dock, .grip');
+    gesture(document.body.appendChild(make('div', { className: 'grip', title: es ? 'Tamaño' : 'Size' })), 'resize');
+    cover.addEventListener('dblclick', e => { if (!e.target.closest('button, a, input, select, textarea, .glance')) shell.next(root.dataset.size); });
+    addEventListener('contextmenu', e => { e.preventDefault(); shell.menu(es); });
   }
 
   // Copy: a button on every block, on the card, on each table, row and column. What lands on the clipboard is the
@@ -391,10 +508,9 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   }
   const pageAgentName = /^https?:$/.test(location.protocol) ? ($('meta[name=las-agent]')?.content || '') : '';
   // The dock (top right, always on screen): one object holding LAS's language, the mic and the float fold.
-  let dockEl = null;
   const dock = () => dockEl ||= document.body.appendChild(make('div', { className: 'talk dock' }));
   // LAS's language: EN | ES in the dock of a served page (it writes the backend's `las lang`), then reload.
-  if (!single && /^https?:$/.test(location.protocol)) {
+  if (!single && !shell && /^https?:$/.test(location.protocol)) {
     const sw = make('div', { className: 'lang', role: 'group', ariaLabel: es ? 'Idioma de LAS' : 'LAS language' });
     for (const [code, label, name] of [['en', 'EN', 'English'], ['es', 'ES', 'Español']]) {
       const b = sw.appendChild(make('button', { type: 'button', textContent: label, title: name, lang: code }));
@@ -409,6 +525,20 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
       });
     }
     dock().append(sw);
+  }
+  // On the desktop the wheel takes the language's place (it opens the window's menu: language, how it stays, sizes),
+  // with the agent's voice under it: one press silences it, the same setting as the classic widget's.
+  if (shell) {
+    const set = dock().appendChild(make('div', { className: 'set' }));
+    const gear = set.appendChild(make('button', { type: 'button', title: es ? 'Configuración' : 'Settings',
+      innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/><circle cx="12" cy="12" r="6.4"/></svg>' }));
+    const mute = set.appendChild(make('button', { type: 'button', className: 'mute',
+      innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500z"/><path class="on" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="off" d="M16 9.500l5 5M21 9.500l-5 5"/></svg>' }));
+    const heard = p => { if (!p || p.mute == null) return; mute.setAttribute('aria-pressed', String(!!p.mute)); mute.title = p.mute ? (es ? 'En silencio: tocá para que hable' : 'Muted: press to let it speak') : (es ? 'Silenciar a este agente' : 'Mute this agent'); mute.setAttribute('aria-label', mute.title); };
+    gear.setAttribute('aria-label', gear.title); heard({ mute: false });
+    gear.addEventListener('click', () => shell.menu(es));
+    mute.addEventListener('click', () => { const on = mute.getAttribute('aria-pressed') !== 'true'; heard({ mute: on }); shell.mute(on); });
+    shell.onPrefs(heard); shell.state().then(heard);
   }
   // Pins: the backend keeps them (/agents/<name>/pins), so the Mac's tab and the phone show the same cards on top.
   const pinBase = (location.pathname.startsWith('/device/') ? '/device' : '') + `/agents/${encodeURIComponent(pageAgentName)}/pins`;
@@ -458,7 +588,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     });
   }
   if (!archive && pageAgentName) fetch(pinBase, { cache: 'no-store' }).then(r => r.ok ? r.json() : { pins: [] }).then(d => { pins = d.pins || []; applyPins(); }).catch(() => {});
-  for (const c of cards) {
+  const dress = c => {
     const title = $('h2', c)?.innerText.trim() || c.id, ref = `[${agentName} — ${title}]\n`;
     const h = $(':scope > header', c), body = $(':scope > .body', c);
     if (h && !c.hasAttribute('data-nocopy')) h.append(button(es ? 'Copiar la tarjeta entera' : 'Copy the whole card', () => {
@@ -467,8 +597,11 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     }));
     if (h && !single && !c.hasAttribute('data-noshare')) shareButton(c, h, title);
     if (h && !archive && pageAgentName) { pinButton(c, h); lasPinButton(c, h); }
-    if (!body) continue;
-    for (const t of body.querySelectorAll('table')) {
+    if (body) dressBody(body, ref);
+  };
+  const dressBody = (body, ref, only) => {
+    const fresh = only || [...body.children];
+    for (const t of fresh.flatMap(b => b.matches('table') ? [b] : [...b.querySelectorAll('table')])) {
       if (t.closest('[data-nocopy]')) continue;
       const rows = [...t.rows], top = rows.findIndex(r => r.cells.length && [...r.cells].every(x => x.tagName === 'TH'));
       const heads = top >= 0 ? [...rows[top].cells] : [], grid = rows.map(r => [...r.cells].map(cell));
@@ -484,7 +617,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
         return ref + md([k ? [grid[top][0], grid[top][k]] : [grid[top][k]], ...col]);
       }, 'col'), th.lastElementChild?.classList.contains('copy') ? th.lastElementChild : null));
     }
-    for (const b of body.children) {
+    for (const b of fresh) {
       if (b.matches('script, style, table, .table, [data-nocopy], [hidden]') || (b.matches('div') && b.children.length === 1 && b.firstElementChild.matches('table'))) continue;
       b.classList.add('copyable');
       const code = b.matches('pre');
@@ -492,7 +625,8 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
         return code ? b.innerText.trim() : ref + text(b);
       }));
     }
-  }
+  };
+  cards.forEach(dress);
 
   // The page's mic (served by the backend, never as file://, never inside the phone app — it has its own):
   // hold to talk and release to send; a short tap starts hands-free, the next tap sends. The recording is raw
@@ -602,18 +736,22 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   // same responsive page. Pressed while that window is open (a press closes it); inside it, it folds back: back to
   // the big window.
   const floating = new URLSearchParams(location.search).has('float');
-  if (!single && /^https?:$/.test(location.protocol) && (floating || 'documentPictureInPicture' in window)) {
+  if (!single && /^https?:$/.test(location.protocol) && (floating || shell || served)) {
     const fold = dock().appendChild(make('button', { type: 'button', className: 'float' }));
     let pip = null;
     const sync = () => {
-      fold.classList.toggle('back', !!(floating || pip));
-      fold.title = floating || pip ? (es ? 'Volver a la ventana grande' : 'Back to the big window') : (es ? 'Flotar: esta página en una ventanita siempre encima' : 'Float: this page in a small always-on-top window');
+      fold.classList.toggle('back', !!(floating || shell || pip));
+      fold.title = shell ? (es ? 'Volver al navegador' : 'Back to the browser') : floating || pip ? (es ? 'Volver a la ventana grande' : 'Back to the big window') : (es ? 'Convertir en widget: esta página en tu escritorio' : 'Make it a widget: this page on your desktop');
       fold.setAttribute('aria-label', fold.title);
     };
     sync();
     fold.addEventListener('click', async () => {
+      if (shell) return shell.toBrowser();
       if (floating) { try { top.close(); } catch {} return; }
       if (pip) return pip.close();
+      // The desktop widget when this machine runs it; else the browser's own small window.
+      try { if ((await fetch(`/agents/${encodeURIComponent(pageAgent)}/page-widget`, { method: 'POST' })).ok) return; } catch {}
+      if (!('documentPictureInPicture' in window)) return;
       try {
         const w = await documentPictureInPicture.requestWindow({ width: 440, height: 680 });
         w.document.title = document.title;
@@ -644,6 +782,8 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     };
   }
 
+  if (!archive) layout();   // the dock is whole now: the cover makes room for it
+
   // `las page done` rewrites communication-files/stamp.js. An open tab offers the news; nothing moves until you click.
   addEventListener('load', () => setTimeout(() => {   // after the browser restored the old position
     const go = sessionStorage.lasGo; delete sessionStorage.lasGo;
@@ -654,8 +794,78 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
     first ??= s.at; if (s.at === first) return;
     pill ??= document.body.appendChild(make('button', { className: 'news' }));
     pill.textContent = (es ? 'Ver lo nuevo: ' : 'See what’s new: ') + s.title;
-    pill.onclick = () => { sessionStorage.lasGo = s.id; location.reload(); };
+    pill.onclick = () => {
+      const c = live && document.getElementById(s.id);
+      if (c) { c.scrollIntoView(); pill.remove(); pill = null; first = s.at; } else { sessionStorage.lasGo = s.id; location.reload(); }
+    };
   };
+  // Live: the served page follows its file. A change on disk shows by itself, only where it happened (one block of a
+  // card, when the card has no script of its own), and what is being read stays where it is on the screen.
+  const live = pageAgentName && !archive ? (() => {
+    const part = (t, a, b) => { const i = t.indexOf(a); return i < 0 ? '' : t.slice(i, t.indexOf(b, i)); };
+    const look = t => part(t, '<!-- las:head', '<!-- /las:head') + part(t, '<!-- las:script', '<!-- /las:script');
+    const parse = t => { const d = new DOMParser().parseFromString(t, 'text/html');
+      return { text: t, cover: $('.cover-text', d)?.innerHTML, extras: [...d.querySelectorAll('.cover > :is(.icon, .door)')], cards: new Map([...d.querySelectorAll('main.cards > .card')].map(c => [c.id, c])) }; };
+    const run = el => { for (const old of el.querySelectorAll('script')) {   // a parsed script never runs; a fresh one does, in its own block
+      const s = make('script'); for (const a of old.attributes) s.setAttribute(a.name, a.value);
+      s.textContent = !old.type || old.type === 'text/javascript' ? `{${old.textContent}\n}` : old.textContent; old.replaceWith(s); } };
+    const card = (was, now) => {
+      const el = cards.find(c => c.id === now.id), a = was && $(':scope > .body', was), b = $(':scope > .body', now), shown = el && $(':scope > .body', el);
+      const head = c => c.dataset.created + $(':scope > header', c)?.innerHTML;
+      if (shown && a && b && head(was) === head(now) && !now.querySelector('script, style') && !was.querySelector('script, style') && a.children.length === b.children.length && shown.children.length === b.children.length) {
+        const ref = `[${agentName} — ${$('h2', el)?.innerText.trim() || el.id}]\n`;
+        const fresh = [];
+        [...b.children].forEach((n, i) => { if (n.outerHTML === a.children[i].outerHTML) return; const c = document.importNode(n, true); shown.children[i].replaceWith(c); fresh.push(c); });
+        attrs(shown); dressBody(shown, ref, fresh);
+        return el;
+      }
+      const c = document.importNode(now, true);
+      if (el) el.replaceWith(c); else $('main.cards').append(c);
+      attrs(c); run(c); dated(c); dress(c);
+      return c;
+    };
+    const apply = (was, now) => {
+      if (look(was.text) !== look(now.text)) { location.reload(); return; }
+      const keep = cards.find(c => c.getBoundingClientRect().bottom > 0 && c.getBoundingClientRect().top < innerHeight), top = scrollY > 0 && keep?.getBoundingClientRect().top;
+      if (was.cover !== now.cover && now.cover != null) { $('.cover-text').innerHTML = now.cover; run($('.cover-text')); attrs($('.cover-text')); }
+      for (const n of now.extras) { const c = document.importNode(n, true), o = $('.cover > .' + n.classList[0]); if (o?.outerHTML !== c.outerHTML) { if (o) o.replaceWith(c); else cover.append(c); } }
+      for (const c of cards) if (!now.cards.has(c.id)) c.remove();
+      cards = [...now.cards].map(([id, c]) => was.cards.get(id)?.outerHTML === c.outerHTML ? cards.find(x => x.id === id) : card(was.cards.get(id), c));
+      index(); applyPins(); applyLasPins(); layout();
+      const same = keep && cards.find(c => c.id === keep.id);
+      if (same && top !== false) {   // scrolling lands on whole pixels: what it missed by is owed to the next change, or it adds up
+        const want = top - owed; scrollBy({ top: same.getBoundingClientRect().top - want, behavior: 'instant' });
+        owed = same.getBoundingClientRect().top - want; if (Math.abs(owed) > 1) owed = 0;
+      }
+      document.dispatchEvent(new CustomEvent('las:live'));
+    };
+    let owed = 0, etag = '', was = null, busy = false, again = false, ws = null;
+    const ask = async () => {
+      if (busy) { again = true; return; }
+      if ((document.hidden && !shell) || 'door' in root.dataset) return;   // asks again when it is looked at
+      busy = true; again = false;
+      try {
+        const r = await fetch(location.pathname, { cache: 'no-store', headers: etag ? { 'if-none-match': etag } : {} });
+        if (r.status !== 200) return;
+        const now = parse(await r.text());
+        if (was) apply(was, now);
+        was = now; etag = r.headers.get('etag') || '';
+      } catch {} finally { busy = false; if (again) ask(); }
+    };
+    // The backend pushes (a WebSocket, the browser's own: same on every system) and the page asks for what changed.
+    // Where there is no socket (the phone's proxy, a backend restarting) it looks once a second.
+    const pushed = !location.pathname.startsWith('/device/');
+    const connect = () => {
+      ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/live?page=' + encodeURIComponent(pageAgentName));
+      ws.onopen = ws.onmessage = ask;
+      ws.onclose = () => { ws = null; setTimeout(connect, 2000); };
+    };
+    ask(); if (pushed) connect();
+    setInterval(() => { if (ws?.readyState !== WebSocket.OPEN) ask(); }, 1000);
+    document.addEventListener('visibilitychange', ask); document.addEventListener('las:look', ask);
+    return true;
+  })() : false;
+
   const poll = () => { if (document.hidden) return; const s = make('script', { src: 'communication-files/stamp.js?' + Date.now() }); s.onload = s.onerror = () => s.remove(); document.head.append(s); };
   if (!archive) { poll(); setInterval(poll, 4000); document.addEventListener('visibilitychange', poll); }
 })();

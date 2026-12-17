@@ -36,6 +36,8 @@
       "tray.js",
       "bubbles.js",
       "bubble-preload.js",
+      "surfaces.js",
+      "surface-preload.js",
       "pairing-preload.js",
       "lib/**/*",
       "renderer/**/*",

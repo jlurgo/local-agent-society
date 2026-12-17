@@ -56,6 +56,24 @@ def test_create_uses_the_agents_identity_and_stays_out_of_git(agent):
     assert "communication" not in status
 
 
+def test_las_page_opens_the_widget_and_a_tab_only_when_asked_or_without_the_app(agent, monkeypatch):
+    opened = []
+    monkeypatch.setattr(mod, "_open_widget", lambda name, size=None: opened.append(("widget", name, size)) or True)
+    monkeypatch.setattr(mod, "_open", lambda path: opened.append(("tab", path.name)))
+    las("--size", "icon")
+    las("--tab")
+    monkeypatch.setattr(mod, "_open_widget", lambda name, size=None: False)
+    las()
+    assert opened == [("widget", "Test <Agent>", "icon"), ("tab", mod.PAGE), ("tab", mod.PAGE)]
+
+
+def test_the_cli_sizes_are_the_windows_own():
+    from pathlib import Path
+    js = (Path(mod.__file__).resolve().parents[2] / "widget-electron" / "surfaces.js").read_text()
+    for size in mod.SIZES:
+        assert f"'{size}'" in js
+
+
 def test_text_on_the_agents_color_is_the_readable_one():
     assert mod.on_color("#0400ff") == "#ffffff"
     assert mod.on_color("#f2c0c0") == "#000000"

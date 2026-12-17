@@ -327,3 +327,29 @@ def test_a_page_opened_as_a_file_shows_the_mic_hint_only_on_the_mic():
     page = (Path(__file__).parent.parent / "cli" / "page_template.html").read_text(encoding="utf-8")
     assert "className: 'say hint'" in page
     assert ".dock:not(:has(.mic:is(:hover, :focus-visible))) .say.hint { display: none; }" in page
+
+
+def test_an_unchanged_page_is_a_304_and_a_changed_one_is_not(app, tmp_path):
+    _main, client, _session = app
+    first = client.get("/agents/Relay/page/")
+    tag = {"If-None-Match": first.headers["etag"]}
+    assert client.get("/agents/Relay/page/", headers=tag).status_code == 304
+    (tmp_path / "relay" / "communication.html").write_text("<!DOCTYPE html><p>new")
+    again = client.get("/agents/Relay/page/", headers=tag)
+    assert again.status_code == 200 and "new" in again.text
+
+
+def test_an_open_page_is_told_the_moment_its_file_changes(app, tmp_path):
+    _main, client, _session = app
+    with client.websocket_connect("/live?page=Relay", headers={"origin": "http://las.localhost:8700"}) as ws:
+        (tmp_path / "relay" / "communication.html").write_text("<!DOCTYPE html><p>new")
+        assert ws.receive_text() == "changed"
+
+
+@pytest.mark.parametrize("url, origin", [("/live?page=Relay", "https://evil.example"), ("/live?page=Alpha", None)])
+def test_live_refuses_other_sites_and_agents_without_a_page(app, url, origin):
+    from starlette.websockets import WebSocketDisconnect
+    _main, client, _session = app
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(url, headers={"origin": origin} if origin else {}):
+            pass
