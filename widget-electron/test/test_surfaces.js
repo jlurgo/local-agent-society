@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { boundsFor, panelBounds, cleanPrefs, gestureBounds, nextSize, underCursor, SIZES, MIN_SIZE } = require('../surfaces');
+const { boundsFor, freeSpot, panelBounds, cleanPrefs, gestureBounds, nextSize, underCursor, SIZES, MIN_SIZE } = require('../surfaces');
 
 const area = { x: 0, y: 33, width: 1728, height: 1005 };
 const page = fs.readFileSync(path.join(__dirname, '..', '..', 'cli', 'surface.js'), 'utf8');
@@ -54,6 +54,13 @@ test('the corner never shrinks the window to nothing, and a move keeps its size'
   const start = { x: 10, y: 10, width: 300, height: 84 };
   assert.deepEqual(gestureBounds('resize', start, -900, -900), { ...start, width: MIN_SIZE, height: MIN_SIZE });
   assert.deepEqual(gestureBounds('move', start, 5.4, -3), { x: 15, y: 7, width: 300, height: 84 });
+});
+
+test('a second page opens beside the first, not over it', () => {
+  const first = { x: 1240, y: 81, width: 440, height: 680 };
+  const second = freeSpot(first, [first], area);
+  assert.ok(second.x + second.width <= first.x && second.x >= area.x);
+  assert.deepEqual(freeSpot(first, [area], area), first, 'no room: where it would have gone');
 });
 
 test('a panel grows from the corner the wheel is in, never off the screen, never smaller than the window was', () => {

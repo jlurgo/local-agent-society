@@ -75,6 +75,13 @@ function boundsFor(id, from, area) {
   };
 }
 
+/** A first place for a page: `b`, or the nearest spot to its left that no other page covers (`b` when none is free). */
+function freeSpot(b, taken, area) {
+  const hits = (x) => taken.some((t) => x < t.x + t.width && t.x < x + b.width && b.y < t.y + t.height && t.y < b.y + b.height);
+  for (let x = b.x; x >= area.x; x -= 16) if (!hits(x)) return { ...b, x };
+  return b;
+}
+
 /** Where the window goes to hold a panel: grown from its top-right corner, where the wheel is; never made smaller. */
 function panelBounds(kind, from, area) {
   const width = Math.min(area.width, Math.max(from.width, PANELS[kind].width));
@@ -139,6 +146,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
       x: area.x + Math.max(0, area.width - DEFAULT_SIZE.width - 48),
       y: area.y + 48,
     };
+    if (!saved.bounds) Object.assign(bounds, freeSpot(bounds, [...surfaces.values()].filter((w) => !w.isDestroyed()).map((w) => w.getBounds()), area));
     const win = new BrowserWindow({
       ...bounds,
       minWidth: MIN_SIZE,
@@ -378,4 +386,4 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   return { open, close, rename, restoreAll, mayUseMic };
 }
 
-module.exports = { createSurfaces, boundsFor, panelBounds, cleanPrefs, gestureBounds, nextSize, underCursor, SIZES, STAYS, MIN_SIZE, HOME };
+module.exports = { createSurfaces, boundsFor, freeSpot, panelBounds, cleanPrefs, gestureBounds, nextSize, underCursor, SIZES, STAYS, MIN_SIZE, HOME };
