@@ -1,6 +1,6 @@
 # ADR 0010 — One surface: an agent's page is also its widget
 
-- Status: accepted, 2026-12-17; step 1 shipped in v1.6.0, the LAS page as a widget in v1.7.0
+- Status: accepted, 2026-12-17; step 1 shipped in v1.6.0, the LAS page as a widget in v1.7.0, settings and keyboard in v1.8.0
 - Decided by: José (dictated, 2026-12-17)
 
 ## Context
@@ -46,14 +46,18 @@ It cannot navigate away from that page; a site embedded in a card gets no mic.
    window keep using the internal ones.
 8. **What the pages share lives once**, in `cli/surface.css` and `cli/surface.js`,
    put inside each page when it is rendered (`cli/surface.py`).
+9. **Settings and writing reuse the surface** (`cli/panel.{css,js}`): no second
+   window, no native menu. The window glides to the panel's size and back to the
+   exact bounds it had; that borrowed size is never saved. Pages may only touch
+   their own agent's settings; the LAS page, anyone's (`surfaces.js`).
 
 ## Steps
 
 1. *(done)* The page as a widget: every size, transparency, the door, how it
    stays, wheel and speaker in the dock, live updates. Beside the classic widget.
-2. The keyboard in the dock and the conversation as a card: write, press Enter,
+2. *(done, v1.8.0)* The keyboard in the dock and the conversation as a card: write, press Enter,
    watch the page answer.
-3. Settings as a card that opens inside the page (language first, "delete this
+3. *(done, v1.8.0)* Settings as a panel that opens inside the page (language first, "delete this
    agent" last, in red), replacing the window's native menu.
 4. *(started)* The LAS home is the central widget (`las page --home`, or `las page`
    outside an agent's folder): same sizes, door and live updates. Still to come in

@@ -39,12 +39,15 @@ Never replace it with a stock image or a gradient, and never put it behind runni
 
 Every page has one dock: a single solid object fixed at the top right, always on screen, in the page's ink with a border in the contrasting ink. It holds:
 
-- **the language** on its left, EN over ES; the active one is filled. On the desktop (the page as a widget) its place is taken by the **settings wheel** (language first, how the window stays, sizes) over the **speaker** (mute this agent);
+- **the language** on its left, EN over ES, the active one filled, and the **settings wheel** under them. On the desktop (the page as a widget) the wheel is on top and the **speaker** (mute) under it; the language is then the first thing inside the settings;
 - **the mic** on its right, a circle: hold to talk, release to send, a short tap is hands-free;
+- **the keyboard**, a small square at the mic's bottom right: write instead of talking;
 - **the way home**, on an agent's page only: a bottom row across the dock, `‹ LAS`, to the LAS page (every agent). Inside the float it stays in the float (`/?float=1`), so one small window walks the whole society;
 - **the float fold**, its top-right corner folded down as a big triangle in the border's ink: it turns the page into a widget on the desktop (or, where there is no LAS app, floats it in an always-on-top window), and there it folds back to mean "back to the browser".
 
 It is one figure, not loose buttons. Touch targets are at least 40×40px. In the small sizes it shrinks to the wheel, the speaker and the mic, never less. Nothing else a reader must click goes in the top-right corner (about 160×140px), because the dock covers it. The pages build the dock themselves; an agent's card never adds its own mic or language switch.
+
+**The panel.** The wheel and the keyboard turn the whole surface into something else, and pressing them again (or Esc) brings back exactly what was there: same size, same place, same line being read. As a widget the window grows from the wheel's corner to a size that suits it. It is LAS's, the same on every page (`cli/panel.css`, `cli/panel.js`): printed in the agent's ink, two halftone gears in mesh behind the settings, waves that answer each key behind the writing. An agent only chooses its color; never build a settings screen or a message box of your own. On the LAS page the settings are everyone's; inside an agent, that agent's. The language and "mute everyone" are always at hand at its top; deleting the agent is always last, in red, and asks first. Your page's styles reach it, so never style bare tags or use the class `las-panel`.
 
 ## 4. Both languages
 

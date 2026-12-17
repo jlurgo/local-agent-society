@@ -29,6 +29,9 @@ const SIZES = [
 // Double-click on the top goes round them, small to large: each one, then the whole screen, then the icon again.
 const ROUND = [...SIZES.map((s) => s.id), 'full'];
 
+// The least each side of the panel needs (cli/panel.js): the settings, and the sheet to write on.
+const PANELS = { config: { width: 540, height: 760 }, write: { width: 500, height: 620 } };
+
 const OPACITIES = [100, 85, 70, 55, 40];
 
 // How it stays on the desktop.
@@ -72,6 +75,28 @@ function boundsFor(id, from, area) {
   };
 }
 
+/** Where the window goes to hold a panel: grown from its top-right corner, where the wheel is; never made smaller. */
+function panelBounds(kind, from, area) {
+  const width = Math.min(area.width, Math.max(from.width, PANELS[kind].width));
+  const height = Math.min(area.height, Math.max(from.height, PANELS[kind].height));
+  return {
+    x: Math.max(area.x, Math.min(from.x + from.width - width, area.x + area.width - width)),
+    y: Math.max(area.y, Math.min(from.y, area.y + area.height - height)),
+    width,
+    height,
+  };
+}
+
+/** What a page may change of its agent: only these, only when they make sense. */
+function cleanPrefs(patch) {
+  const p = patch && typeof patch === 'object' ? patch : {};
+  const out = {};
+  for (const k of ['mute', 'expandWhenHidden', 'speechBubbles']) if (typeof p[k] === 'boolean') out[k] = p[k];
+  if (Number.isFinite(p.opacity)) out.opacity = Math.max(0.2, Math.min(1, p.opacity));
+  if (/^#[0-9a-f]{6}$/i.test(p.color || '')) out.color = p.color.toLowerCase();
+  return out;
+}
+
 /** The window's bounds after dragging it, or its corner, by (dx, dy) since the gesture began. */
 function gestureBounds(kind, start, dx, dy) {
   if (kind === 'resize') {
@@ -80,7 +105,7 @@ function gestureBounds(kind, start, dx, dy) {
   return { ...start, x: Math.round(start.x + dx), y: Math.round(start.y + dy) };
 }
 
-function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, isGrown, boundsOnScreen, onClosed }) {
+function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, volume, openPhones, removeAgent, isGrown, boundsOnScreen, onClosed }) {
   const { BrowserWindow, Menu, app, ipcMain, screen, shell } = electron;
   const origin = new URL(registryUrl).origin;
   let quitting = false;
@@ -163,10 +188,11 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     win.webContents.setWindowOpenHandler(({ url: to }) => { external(to); return { action: 'deny' }; });
 
     const persist = () => {
-      if (win.isDestroyed() || isGrown(win)) return;
+      if (win.isDestroyed() || isGrown(win) || win.panelFrom) return;   // a panel's size is borrowed, never remembered
       const space = win.follows ? null : spaces.getSpaceForWindow(win);
       save(name, { bounds: win.getBounds(), ...(space != null ? { space: space.toString() } : {}) });
     };
+    win.persist = persist;
     for (const e of ['move', 'resize', 'focus']) win.on(e, persist);
     win.once('show', () => setTimeout(persist, 1000));
     win.on('close', () => { if (!quitting) save(name, { open: false }); });
@@ -212,6 +238,72 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     const target = boundsFor(id, win.getBounds(), screen.getDisplayMatching(win.getBounds()).workArea);
     if (target) win.setBounds(target);
   }
+
+  /** Take the window to `target` in a short glide (the same on macOS and Windows); resolves when it is there. */
+  function glide(win, target, animated) {
+    const from = win.getBounds();
+    const started = Date.now();
+    const turn = win.glideTurn = (win.glideTurn || 0) + 1;
+    return new Promise((done) => {
+      const step = () => {
+        if (win.isDestroyed() || win.glideTurn !== turn || isGrown(win)) { done(); return; }
+        const k = animated ? Math.min(1, (Date.now() - started) / 190) : 1;
+        const e = 1 - (1 - k) ** 3;
+        const at = (a, b) => Math.round(a + (b - a) * e);
+        win.setBounds(k === 1 ? target : { x: at(from.x, target.x), y: at(from.y, target.y), width: at(from.width, target.width), height: at(from.height, target.height) });
+        if (k === 1) done(); else setTimeout(step, 12);
+      };
+      step();
+    });
+  }
+
+  ipcMain.handle('surface:panel', async (event, kind, animated, shape) => {
+    const win = ofSender(event);
+    if (!win || isGrown(win)) return;
+    const area = screen.getDisplayMatching(win.getBounds()).workArea;
+    if (Object.hasOwn(PANELS, kind || '')) {
+      win.panelFrom = win.panelFrom || win.getBounds();
+      await glide(win, panelBounds(kind, win.panelFrom, area), animated);
+    } else if (win.panelFrom) {
+      await glide(win, (shape && boundsFor(shape, win.panelFrom, area)) || win.panelFrom, animated);
+      win.panelFrom = null;
+      if (win.persist) win.persist();
+    }
+  });
+
+  /** The agent a page's settings are about: its own, or whichever the LAS page says. */
+  const subject = (win, name) => (win.agentName === HOME && typeof name === 'string' && name ? name : win.agentName);
+
+  ipcMain.handle('surface:prefs', (event, name) => {
+    const win = ofSender(event);
+    if (!win) return null;
+    const about = subject(win, name);
+    const { color, opacity, mute, expandWhenHidden, speechBubbles } = getPrefs(about);
+    return { color, opacity, mute: !!mute, expandWhenHidden: expandWhenHidden !== false, speechBubbles: speechBubbles !== false,
+      stay: stayOf(about), grows: process.platform === 'darwin', volume: volume.get() };
+  });
+
+  ipcMain.on('surface:set', (event, name, patch) => {
+    const win = ofSender(event);
+    if (!win) return;
+    const about = subject(win, name);
+    const prefs = cleanPrefs(patch);
+    if (Object.keys(prefs).length) setPrefs(about, prefs);
+    if (patch && STAYS.some((s) => s.id === patch.stay)) {
+      save(about, { stay: patch.stay });
+      const target = surfaces.get(about);
+      if (target && !target.isDestroyed()) applyStay(target, patch.stay);
+    }
+    if (win.agentName === HOME && patch && Number.isFinite(patch.volume)) volume.set(patch.volume);
+  });
+
+  ipcMain.on('surface:phones', (event) => { const win = ofSender(event); if (win && win.agentName === HOME) openPhones(); });
+  ipcMain.on('surface:close', (event) => { const win = ofSender(event); if (win) close(win.agentName); });
+  ipcMain.handle('surface:remove', async (event, name) => {
+    const win = ofSender(event);
+    if (!win || typeof name !== 'string' || name === HOME || subject(win, name) !== name) return false;
+    return Boolean(await removeAgent(name));
+  });
 
   ipcMain.handle('surface:state', async (event) => {
     const win = ofSender(event);
@@ -279,4 +371,4 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   return { open, close, rename, restoreAll, mayUseMic };
 }
 
-module.exports = { createSurfaces, boundsFor, gestureBounds, nextSize, underCursor, SIZES, STAYS, MIN_SIZE, HOME };
+module.exports = { createSurfaces, boundsFor, panelBounds, cleanPrefs, gestureBounds, nextSize, underCursor, SIZES, STAYS, MIN_SIZE, HOME };

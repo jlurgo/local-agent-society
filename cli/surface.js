@@ -43,16 +43,13 @@
     gesture(document.body, 'move', 'button, a, input, select, textarea, summary, .glance, .share-menu, .dock, .grip');
     gesture(document.body.appendChild(lasMake('div', { className: 'grip', title: es ? 'Tamaño' : 'Size' })), 'resize');
     cover.addEventListener('dblclick', e => { if (!e.target.closest('button, a, input, select, textarea, .glance')) shell.next(root.dataset.size); });
-    addEventListener('contextmenu', e => { e.preventDefault(); shell.menu(es); });
+    addEventListener('contextmenu', e => { if ('panel' in root.dataset) return; e.preventDefault(); shell.menu(es); });
 
     const set = dock.appendChild(lasMake('div', { className: 'set' }));
-    const gear = set.appendChild(lasMake('button', { type: 'button', title: es ? 'Configuración' : 'Settings',
-      innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/><circle cx="12" cy="12" r="6.4"/></svg>' }));
     const mute = set.appendChild(lasMake('button', { type: 'button', className: 'mute',
       innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500z"/><path class="on" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="off" d="M16 9.500l5 5M21 9.500l-5 5"/></svg>' }));
     const heard = p => { if (!p || p.mute == null) return; mute.setAttribute('aria-pressed', String(!!p.mute)); mute.title = p.mute ? (es ? 'En silencio: tocá para que hable' : 'Muted: press to let it speak') : (muteLabel || (es ? 'Silenciar a este agente' : 'Mute this agent')); mute.setAttribute('aria-label', mute.title); };
-    gear.setAttribute('aria-label', gear.title); heard({ mute: false });
-    gear.addEventListener('click', () => shell.menu(es));
+    heard({ mute: false });
     mute.addEventListener('click', () => { const on = mute.getAttribute('aria-pressed') !== 'true'; heard({ mute: on }); shell.mute(on); });
     shell.onPrefs(heard); shell.state().then(heard);
   };

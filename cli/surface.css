@@ -23,13 +23,14 @@ html:is([data-size=notice], [data-size=glance]) .cover-text > :not(.deck, .now, 
 html:is([data-size=notice], [data-size=glance]) .cover-text .deck { font-size: 18px; line-height: 1.2; letter-spacing: -.01em; }
 html[data-size=notice] .cover-text .glance, html[data-size=notice] .cover-text:has(.now) .deck { display: none; }
 html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock { grid-template: 44px / 44px; width: 44px; height: 44px; right: 10px; top: 10px; background: none; border: 0; box-shadow: none; }
-html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock > :not(.mic, .say, .set) { display: none; }
+html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock .mic { margin: 0; place-self: center; }
+html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock > :not(.mic, .say, .set, .keys) { display: none; }
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock { grid-template: 56px / 28px 44px; width: 76px; height: 56px; gap: 4px; }
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .set { border: 0; }
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .mic { grid-area: 1 / 2; }
 html[data-shell][data-size=title] .dock { top: calc(50% - 28px); }
 html[data-shell][data-size=icon] .dock { grid-template: 36px / 26px 34px; width: 60px; height: 36px; inset: auto auto 4px calc(50% - 30px); }
-html[data-shell][data-size=icon] .dock .set { grid-template-rows: 1fr; border: 0; } html[data-size=icon] .dock :is(.mute, .say) { display: none; }
+html[data-shell][data-size=icon] .dock .set { grid-template-rows: 1fr; border: 0; } html[data-size=icon] .dock :is(.mute, .say, .keys) { display: none; }
 html[data-shell][data-size=icon] .dock .mic { grid-area: 1 / 2; width: 32px; height: 32px; box-shadow: none; } html[data-size=icon] .dock .mic svg { width: 17px; height: 17px; }
 /* the settings wheel over the speaker, where a browser tab has its language (which, here, is the wheel's first line) */
 .dock .set { grid-row: 1; grid-column: 1; display: grid; grid-template-rows: 1fr 1fr; border-right: 2px solid var(--dock-ink); }

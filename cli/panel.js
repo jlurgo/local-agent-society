@@ -1,0 +1,273 @@
+  // ── the panel (cli/panel.js): the wheel turns the whole surface into settings, the keyboard into a sheet to write on ──
+  // As a widget the window grows to a size that suits it and goes back to the exact one it had. `who()`: the agent being
+  // looked at (null: all of them, the LAS page); `to()`: who the keyboard writes to; `agents()`: everyone, on the LAS page.
+  const lasPanel = ({ es, shell, dock, layout, who, to, agents = () => [] }) => {
+    const root = document.documentElement, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const t = (a, b) => es ? a : b, kept = () => { try { return JSON.parse(sessionStorage.lasPanel || 'null'); } catch { return null; } };
+    const el = (tag, props, ...kids) => { const e = lasMake(tag, props); e.append(...kids.filter(k => k != null)); return e; };
+    const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+    const GEAR = svg('<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/><circle cx="12" cy="12" r="6.4"/>');
+    const KEYS = svg('<rect x="2.5" y="5.5" width="19" height="13"/><path d="M6.5 9.5h.01M10.200 9.5h.01M13.800 9.5h.01M17.500 9.5h.01M7.500 14.500h9"/>');
+    const SOUND = svg('<path d="M4 9.500v5h3.500L12 18.500V5.500L7.500 9.500z"/><path class="on" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="off" d="M16 9.500l5 5M21 9.500l-5 5"/>');
+    const api = async (path, method = 'GET', body) => {
+      const r = await fetch(path, { method, cache: 'no-store', headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'HTTP ' + r.status);
+      return r.json();
+    };
+    const of = name => '/agents/' + encodeURIComponent(name);
+
+    let box = null, kind = null, name = null, at = 0, draft = '', turn = 0, busy = false, stopArt = () => {}, stopLog = () => {};
+    const button = (cls, html, label, k) => {
+      const b = el('button', { type: 'button', className: cls, innerHTML: html, title: label, onclick: () => toggle(k) });
+      b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', 'false'); return b;
+    };
+    const gear = button('gear', GEAR, t('Configuración', 'Settings'), 'config'), keys = button('keys', KEYS, t('Escribir con el teclado', 'Write with the keyboard'), 'write');
+    const left = dock.querySelector('.set, .lang');
+    if (left) left[shell ? 'prepend' : 'append'](gear);
+    dock.append(keys);
+
+    // ── open, switch, close ──
+    const toggle = k => kind === k ? close() : open(k);
+    const open = async (k, agent = who()) => {
+      if (!kind) at = scrollY;
+      kind = k; name = agent; root.dataset.panel = k;
+      sessionStorage.lasPanel = JSON.stringify({ kind, name, at });
+      gear.setAttribute('aria-pressed', String(k === 'config')); keys.setAttribute('aria-pressed', String(k === 'write'));
+      draw(); layout();
+      await shell?.panel(k, !still);
+      box?.querySelector('textarea')?.focus();
+    };
+    const close = async shape => {
+      if (!kind || busy) return;
+      busy = true;
+      await shell?.panel(null, !still, typeof shape === 'string' ? shape : null);
+      kind = null; busy = false; turn++; stopArt(); stopLog(); box?.remove(); box = null;
+      delete sessionStorage.lasPanel; delete root.dataset.panel;
+      gear.setAttribute('aria-pressed', 'false'); keys.setAttribute('aria-pressed', 'false');
+      layout(); scrollTo({ top: at, behavior: 'instant' });
+    };
+    addEventListener('keydown', e => { if (e.key === 'Escape' && kind && !dock.matches('[data-state=rec]')) { e.stopPropagation(); close(); } }, true);
+
+    const frame = (cls, title, top) => {
+      turn++; stopArt(); stopLog(); box?.remove();
+      box = el('div', { className: 'las-panel ' + cls });
+      box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', title);
+      const a = agents().find(x => x.name === name);
+      if (a) { box.style.setProperty('--agent', a.color); box.style.setProperty('--on-agent', a.on_color); }
+      const cv = box.appendChild(el('canvas', { className: 'art', ariaHidden: 'true' }));
+      box.append(el('header', {}, el('div', { className: 'of' }, top), el('h2', { textContent: title })));
+      document.body.append(box);
+      // The print shows through the settings as far as their text allows: plenty on a strong ink, a hint on a middling one.
+      const light = c => { const d = document.createElement('canvas').getContext('2d'); d.fillStyle = c; d.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...d.getImageData(0, 0, 1, 1).data].map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+      const s = getComputedStyle(box), [x, y] = [light(s.getPropertyValue('--agent')), light(s.color)];
+      box.style.setProperty('--calm', (Math.max(x, y) + .05) / (Math.min(x, y) + .05) > 6.5 ? '45%' : '88%');
+      return cv;
+    };
+    const draw = () => kind === 'write' ? write() : config();
+
+    // ── the settings ──
+    const toggler = (on, label, change) => {
+      const b = el('button', { type: 'button', className: 'switch' });
+      b.setAttribute('role', 'switch'); b.setAttribute('aria-label', label); b.setAttribute('aria-checked', String(!!on));
+      b.onclick = async () => { const now = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(now)); if (await save(() => change(now)) === false) b.setAttribute('aria-checked', String(!now)); };
+      return b;
+    };
+    const row = (label, why, control, tall) => el('div', { className: 'row' + (tall ? ' tall' : '') }, el('div', { className: 'what' }, el('span', { textContent: label }), el('span', { className: 'why', textContent: why || '' })), control);
+    const flip = (label, why, on, change) => row(label, why, toggler(on, label, change));
+    const choose = (label, why, options, value, change) => {
+      const s = el('select', { ariaLabel: label }, ...options.map(([v, text]) => el('option', { value: v, textContent: text })));
+      s.value = value; let was = value;
+      s.onchange = async () => { if (await save(() => change(s.value)) === false) s.value = was; else was = s.value; };
+      return row(label, why, s);
+    };
+    const press = (text, act, cls = '') => el('button', { type: 'button', className: 'btn ' + cls, textContent: text, onclick: act });
+    const group = (title, ...rows) => { const r = rows.filter(Boolean); return r.length ? el('section', {}, el('h3', { textContent: title }), ...r) : null; };
+    const save = async act => { try { await act(); return true; } catch (e) { tell(t('No se pudo guardar: ', 'Could not save: ') + e.message); return false; } };
+    const tell = text => { const n = box?.querySelector('.hand .why'); if (n) n.textContent = text; };
+
+    const config = async () => {
+      const general = !name, here = name === who(), mine = name;
+      const back = here ? el('span', { textContent: name || t('Todos los agentes', 'Every agent') })
+        : el('button', { type: 'button', onclick: () => open('config', who()), innerHTML: svg('<path d="M15 5l-7 7 7 7"/>') }, name);
+      const cv = frame('config', t('Configuración', 'Settings'), back), my = turn;
+      stopArt = art(cv, 'config');
+      const lang = el('div', { className: 'seg', role: 'group', ariaLabel: t('Idioma', 'Language') }, ...[['es', 'Español'], ['en', 'English']].map(([code, label]) => {
+        const b = el('button', { type: 'button', textContent: label, lang: code }); b.setAttribute('aria-pressed', String((code === 'es') === es));
+        b.onclick = () => (code === 'es') === es || save(async () => { await api('/settings/lang', 'POST', { lang: code }); location.reload(); });
+        return b;
+      }));
+      const hush = el('button', { type: 'button', className: 'btn', innerHTML: SOUND }), word = hush.appendChild(el('span', {}));
+      const heard = off => { hush.setAttribute('aria-pressed', String(off)); word.textContent = off ? t('Todos en silencio', 'Everyone is muted') : t('Silenciar a todos', 'Mute everyone'); };
+      heard(false);
+      hush.onclick = () => { const off = hush.getAttribute('aria-pressed') !== 'true'; heard(off); save(() => api('/mute-all', off ? 'POST' : 'DELETE')).then(ok => ok || heard(!off)); };
+      const groups = el('div', { className: 'groups' });
+      box.append(el('div', { className: 'hand' }, lang, hush, el('span', { className: 'why', role: 'status' })), groups);
+
+      const get = path => api(path).catch(() => null);
+      const [all, p, view, sessions, voice, wake, speech, update] = await Promise.all([get('/mute-all'), shell?.prefs(name),
+        ...(general ? [null, null, null, null, get('/queue/settings'), get('/update/status')]
+          : [get(of(name) + '/config'), get(of(name) + '/sessions'), get(of(name) + '/reply-output'), get(of(name) + '/wake-enabled'), null, null])]);
+      if (my !== turn || kind !== 'config') return;
+      heard(!!all?.on);
+      const set = patch => shell.set(mine, patch), patch = body => api(of(mine) + '/config', 'PATCH', body);
+
+      // This window on the desktop. Growing when its desktop is left comes first: it is what makes a desktop recognizable.
+      const desk = p ? group(t('En el escritorio', 'On the desktop'),
+        p.grows && flip(t('Agrandarse al dejar el escritorio', 'Grow when you leave the desktop'), t('Cuando te vas a otro escritorio, llena este con su color y su nombre: lo reconocés desde Mission Control.', 'When you go to another desktop it fills this one with its color and name, so you can tell it apart in Mission Control.'), p.expandWhenHidden, on => set({ expandWhenHidden: on })),
+        row(t('Cómo se queda', 'How it stays'), '', stays(p.stay, stay => set({ stay })), true),
+        here && row(t('Forma', 'Shape'), '', el('div', { className: 'seg shapes' }, ...[['icon', 'Ícono', 'Icon'], ['title', 'Título', 'Title'], ['notice', 'Novedad', 'News'], ['glance', 'Vistazo', 'Glance'], ['page', 'Página', 'Page'], ['left', 'Mitad izq.', 'Left half'], ['right', 'Mitad der.', 'Right half'], ['full', 'Pantalla', 'Screen']]
+          .map(([id, a, b]) => el('button', { type: 'button', textContent: t(a, b), onclick: () => close(id) }))), true),
+        general ? null : row('Color', '', Object.assign(el('input', { type: 'color', value: p.color, ariaLabel: 'Color' }), { onchange: e => set({ color: e.target.value }), oninput: e => { box.style.setProperty('--agent', e.target.value); } })),
+        row(t('Transparencia', 'Transparency'), '', Object.assign(el('input', { type: 'range', min: 0, max: 70, step: 2, ariaLabel: t('Transparencia', 'Transparency') }), { value: Math.round(100 - p.opacity * 100), oninput: e => set({ opacity: 1 - e.target.value / 100 }) })))
+        : here && group(t('En el escritorio', 'On the desktop'), row(t('Convertir en widget', 'Make it a widget'), t('Flota en tu escritorio, del tamaño que quieras. Ahí se eligen el color, la transparencia y si se agranda al dejar el escritorio.', 'It floats on your desktop at any size. That is where its color, transparency and growing when you leave the desktop are chosen.'),
+          press(t('Abrir', 'Open'), () => save(() => api(name ? of(name) + '/page-widget' : '/society/page-widget', 'POST')))));
+
+      const rows = general ? [
+        desk,
+        group(t('Las voces', 'The voices'),
+          p && row(t('Volumen', 'Volume'), '', Object.assign(el('input', { type: 'range', min: 0, max: 100, step: 5, ariaLabel: t('Volumen', 'Volume') }), { value: Math.round((p.volume ?? 1) * 100), oninput: e => shell.set(null, { volume: e.target.value / 100 }) })),
+          speech && choose(t('Resumir cuando se juntan', 'Sum up when they pile up'), t('Si un agente tiene tantos mensajes de voz esperando, los cambia por uno solo.', 'An agent with this many voice messages waiting replaces them with a single one.'),
+            [...new Set([2, 3, 4, 5, 8, 12, speech.summarize_after])].sort((a, b) => a - b).map(n => [String(n), t(`${n} mensajes`, `${n} messages`)]), String(speech.summarize_after), v => api('/queue/settings', 'PUT', { summarize_after: +v }))),
+        group(t('Esta computadora', 'This computer'),
+          (() => { const say = u => !u ? '' : u.available ? t('Hay una versión nueva: corré las update.', 'There is a new version: run las update.') : t('LAS está al día.', 'LAS is up to date.');
+            const r = row(t('Actualizaciones', 'Updates'), say(update), press(t('Buscar', 'Check'), () => save(async () => { r.querySelector('.why').textContent = t('Buscando…', 'Checking…'); r.querySelector('.why').textContent = say(await api('/update/check', 'POST')); }))); return r; })(),
+          p && row(t('Teléfonos', 'Phones'), t('Vincular uno nuevo o sacar uno.', 'Pair a new one or remove one.'), press(t('Abrir', 'Open'), () => shell.phones()))),
+        group(t('Cada agente', 'Each agent'), el('div', { className: 'who' }, ...agents().map(a => {
+          const b = el('button', { type: 'button', textContent: a.name, title: a.name, onclick: () => open('config', a.name) });
+          b.style.setProperty('--c', a.color); b.style.setProperty('--on-c', a.on_color); return b; }))),
+        p && el('section', { className: 'end' }, row(t('Volver al navegador', 'Back to the browser'), '', press(t('Abrir', 'Open'), () => shell.toBrowser())), row(t('Cerrar este widget', 'Close this widget'), '', press(t('Cerrar', 'Close'), () => shell.close()))),
+      ] : [
+        desk,
+        group(t('Su voz', 'Its voice'),
+          p && flip(t('En silencio', 'Muted'), t('Solo este agente.', 'This agent only.'), p.mute, on => set({ mute: on })),
+          p && flip(t('Globos con lo que dice', 'Bubbles with what it says'), t('Aparecen en el borde cuando estás en otro escritorio.', 'They show at the edge while you are on another desktop.'), p.speechBubbles, on => set({ speechBubbles: on })),
+          voice && choose(t('Por dónde habla', 'Where it speaks'), '', [['auto', t('Donde le hablaste', 'Where you spoke')], ['mac', t('Esta computadora', 'This computer')], ...voice.phones.map(x => [x, x])], voice.mode, v => patch({ reply_output: v }))),
+        group(t('Tus mensajes', 'Your messages'),
+          sessions && choose(t('Van a', 'They go to'), '', [['default', t('La última sesión usada', 'The last session used')], ['all', t('Todas las sesiones', 'Every session')], ...sessions.sessions.map(s => [s.sid, s.runtime + (s.title ? ' · ' + s.title : '')]),
+            ...(['default', 'all', ...sessions.sessions.map(s => s.sid)].includes(sessions.target) ? [] : [[sessions.target, sessions.target]])], sessions.target, v => patch({ sessions: { target: v } })),
+          sessions && flip(t('Copia a la última sesión', 'Copy the last session'), t('Se entera de lo que le mandás a otra.', 'It is told what you send to another one.'), sessions.cc_default, on => patch({ sessions: { cc_default: on } })),
+          wake && flip(t('Despertarse con un mensaje', 'Wake up with a message'), t('Si está cerrado, abre su terminal solo.', 'If it is closed, it opens its own terminal.'), wake.wake_enabled, on => api(of(mine) + '/wake-enabled', on ? 'POST' : 'DELETE'))),
+        view && group(t('Permisos', 'Permissions'),
+          choose(t('Antes de algo destructivo', 'Before something destructive'), '', [['dangerous', t('Pregunta solo al borrar', 'Asks only to delete')], ['safe', t('Pregunta siempre', 'Always asks')]], view.security_mode, v => patch({ security_mode: v })),
+          flip(t('En la pantalla del teléfono', 'On the phone’s main screen'), t('Apagado: aparece solo dentro de otro agente.', 'Off: it only shows inside another agent.'), view.main_screen, on => patch({ main_screen: on }))),
+        el('section', { className: 'end' },
+          p && here && row(t('Volver al navegador', 'Back to the browser'), '', press(t('Abrir', 'Open'), () => shell.toBrowser())),
+          p && here && row(t('Cerrar este widget', 'Close this widget'), '', press(t('Cerrar', 'Close'), () => shell.close())),
+          farewell(mine, here)),
+      ];
+      groups.append(...rows.filter(Boolean));
+      const seen = kept()?.down; if (seen) groups.scrollTop = seen;
+      groups.onscroll = () => { const k = kept(); if (k) sessionStorage.lasPanel = JSON.stringify({ ...k, down: groups.scrollTop }); };
+    };
+    const stays = (value, change) => {
+      const list = el('div', { className: 'stays', role: 'radiogroup', ariaLabel: t('Cómo se queda', 'How it stays') });
+      for (const [id, a, b] of [['window', 'Como cualquier ventana', 'Like any window'], ['top', 'Encima de las demás', 'Above the others'], ['follow', 'Me sigue por los escritorios', 'It follows me across desktops']]) {
+        const o = list.appendChild(el('button', { type: 'button', textContent: t(a, b), onclick: () => { for (const x of list.children) x.setAttribute('aria-checked', String(x === o)); change(id); } }));
+        o.setAttribute('role', 'radio'); o.setAttribute('aria-checked', String(id === value));
+      }
+      return list;
+    };
+    // The last thing on the list, in red, and it asks first. The window closes itself.
+    const farewell = (agent, here) => {
+      const ask = press(t('Borrar agente', 'Delete agent'), () => {
+        const no = press(t('No', 'No'), () => { r.replaceWith(farewell(agent, here)); });
+        r.replaceChildren(el('div', { className: 'what' }, el('span', { textContent: t(`¿Borrar ${agent}?`, `Delete ${agent}?`) }), el('span', { className: 'why', textContent: t('Sale de LAS. Su carpeta y sus archivos quedan.', 'It leaves LAS. Its folder and files stay.') })),
+          el('div', { className: 'yesno' }, no, press(t('Sí, borrar', 'Yes, delete'), () => save(async () => {
+            if (shell) { if (!await shell.remove(agent)) throw new Error(t('el agente sigue ahí', 'the agent is still there')); } else await api(of(agent), 'DELETE');
+            if (!here) return open('config', who());
+            delete sessionStorage.lasPanel; if (!shell) location.href = '/';
+          }), 'delete')));
+        no.focus();
+      }, 'delete');
+      const r = row('', '', ask); return r;
+    };
+
+    // ── writing ──
+    const write = () => {
+      const people = agents(), target = name || to() || people[0]?.name;
+      if (!target) return;
+      let dest = target;
+      const pick = !name && people.length ? el('select', { ariaLabel: t('Para quién', 'To whom') }, ...people.map(a => el('option', { value: a.name, textContent: a.name }))) : null;
+      if (pick) pick.value = dest;
+      const cv = frame('write', t('Escribile', 'Write'), el('span', { textContent: pick ? t('Para', 'To') : t('Para ', 'To ') + dest })), my = turn;
+      if (pick) box.querySelector('.of').append(pick);
+      const ink = () => { const a = people.find(x => x.name === dest); if (a) { box.style.setProperty('--agent', a.color); box.style.setProperty('--on-agent', a.on_color); } };
+      const log = el('div', { className: 'log', ariaLive: 'polite' }), area = el('textarea', { rows: 1, value: draft, placeholder: t('Escribí acá', 'Write here'), ariaLabel: t('Tu mensaje', 'Your message') });
+      const note = el('p', { className: 'note' }), hint = t('Enter envía. Shift + Enter, otra línea. Esc vuelve.', 'Enter sends. Shift + Enter, a new line. Esc goes back.');
+      const go = el('button', { type: 'submit', className: 'go', title: t('Enviar', 'Send'), ariaLabel: t('Enviar', 'Send'), innerHTML: svg('<path d="M12 20V4M5 11l7-7 7 7"/>') });
+      const form = el('form', {}, area, go, note); note.textContent = hint;
+      box.append(log, form); ink();
+      const picture = art(cv, 'write'); stopArt = picture;
+      const big = () => area.style.setProperty('--big', (n => n < 24 ? 44 : n < 70 ? 34 : n < 180 ? 27 : 21)(area.value.length) + 'px');
+      big();
+      area.oninput = () => { draft = area.value; big(); const b = area.getBoundingClientRect(); picture.touch(b.left + Math.min(b.width, area.value.length * 17 % Math.max(60, b.width)), b.top); };
+      area.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } };
+
+      let shown = '', waiting = 0, sent = null;
+      const look = async () => {
+        const m = await api(of(dest) + '/chat?limit=14').catch(() => null);
+        if (!m || my !== turn) return;
+        const lines = m.messages.filter(x => x.text && (x.kind === 'speak' || x.source === 'human' || x.source === 'agent'));
+        const mine = x => x.source === 'human', its = x => x.kind === 'speak';
+        if (waiting && lines.some(x => its(x) && x.ts > waiting)) waiting = 0;
+        if (sent && lines.some(x => mine(x) && x.ts >= sent.ts - 2000 && x.text === sent.text)) sent = null;
+        const sig = dest + lines.map(x => x.id || x.ts).join() + !!waiting + (sent?.ts || '');
+        if (sig === shown) return;
+        shown = sig;
+        const plain = x => x.kind === 'audio' || x.audio ? 'Audio' + (/\((\d+ s)/.exec(x.text)?.[1] ? ', ' + /\((\d+ s)/.exec(x.text)[1] : '')
+          : its(x) ? x.text.replace(/^(Reportando|Reporting): /, '').replace(new RegExp(`\\s${dest.replace(/[^\w\s-]/g, '\\$&')}\\.$`), '') : x.text;
+        log.replaceChildren(...lines.map(x => mine(x) ? el('p', { className: 'me', textContent: plain(x) })
+          : el('p', {}, its(x) ? null : el('b', { textContent: x.from === dest ? t('A ', 'To ') + x.to : x.from }), plain(x))),
+          ...(sent ? [el('p', { className: 'me', textContent: sent.text })] : []),
+          ...(waiting ? [el('p', { className: 'doing', textContent: t(`${dest} está en eso…`, `${dest} is on it…`) })] : []));
+        for (const p of log.children) p.onclick = () => { if (!getSelection().toString()) p.classList.toggle('whole'); };
+        log.scrollTop = log.scrollHeight;
+      };
+      if (pick) pick.onchange = () => { dest = pick.value; waiting = 0; sent = null; ink(); look(); area.focus(); };
+      form.onsubmit = async e => {
+        e.preventDefault();
+        const text = area.value.trim(); if (!text) return;
+        area.value = draft = ''; big(); area.focus(); note.textContent = hint;
+        sent = { text, ts: Date.now() }; waiting = sent.ts; shown = ''; look();
+        try { await api('/agents/send', 'POST', { message: text, to: dest, source: 'human', from_agent: dest }); }
+        catch (err) { waiting = 0; sent = null; shown = ''; if (!area.value) { area.value = draft = text; big(); } note.textContent = t('No se envió: ', 'Not sent: ') + err.message; }
+        look();
+      };
+      look(); const timer = setInterval(look, 1000); stopLog = () => clearInterval(timer);
+    };
+
+    // ── the print behind: the halftone of the covers, here two gears in mesh, or the waves your keys send out ──
+    const art = (cv, what) => {
+      const g = cv.getContext('2d'), drops = []; let W = 0, H = 0, on = true, last = 0, t0 = performance.now();
+      const size = () => { const d = Math.min(devicePixelRatio, 2); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); };
+      const tooth = (x, y, cx, cy, R, n, a) => { const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy); if (d > R * 1.2 || d < R * .34) return 0;
+        const rim = R * (1 + .11 * Math.tanh(4 * Math.sin(Math.atan2(dy, dx) * n + a))); return Math.max(0, Math.min(1, (rim - d) / 14)) * Math.min(1, (d - R * .34) / 14); };
+      const paint = now => {
+        const step = Math.max(11, W / 100), s = (now - t0) / 1000, R = Math.min(W * .46, H * .34), r = R * 7 / 12, cx = W - R * .72, cy = H - R * .78, k = (R + r) * 1.02, bx = cx - k * .74, by = cy - k * .673;
+        g.clearRect(0, 0, W, H); g.fillStyle = getComputedStyle(cv).color; g.globalAlpha = what === 'config' ? .3 : .24; g.beginPath();
+        for (let i = 0, y = 0; y < H + step; y += step * .866, i++) for (let x = i % 2 * step / 2; x < W + step; x += step) {
+          let v = 0;
+          if (what === 'config') v = Math.max(tooth(x, y, cx, cy, R, 12, s * .9), tooth(x, y, bx, by, r, 7, -s * .9 + 1.2));
+          else {
+            v = .2 + .16 * Math.sin(Math.hypot(x - W * .9, y - H * .1) / 46 - s * .9) + .12 * Math.sin(Math.hypot(x - W * .1, y - H * .9) / 38 - s * .7);
+            for (const p of drops) { const age = (now - p.at) / 1000, d = Math.hypot(x - p.x, y - p.y) - age * 420; v += Math.exp(-d * d / 2600) * Math.exp(-age * 1.9); }
+          }
+          const rad = step * .52 * Math.min(1, v);
+          if (rad > .5) { g.moveTo(x + rad, y); g.arc(x, y, rad, 0, 7); }
+        }
+        g.fill();
+      };
+      const ro = new ResizeObserver(() => { size(); paint(last || t0); }); ro.observe(cv);
+      const loop = now => { if (!on) return; if (now - last > 33 && !('door' in root.dataset)) { last = now; while (drops[0] && now - drops[0].at > 2600) drops.shift(); paint(now); } requestAnimationFrame(loop); };
+      if (!still) requestAnimationFrame(loop);
+      const stop = () => { on = false; ro.disconnect(); };
+      stop.touch = (x, y) => { drops.push({ x, y, at: performance.now() }); if (drops.length > 14) drops.shift(); };
+      return stop;
+    };
+
+    // A reload with the panel open (the language, the color) comes back to it; the window is still grown.
+    const was = kept();
+    if (was?.kind) { open(was.kind, was.name); at = was.at || 0; }
+    return { open, close, toggle };
+  };

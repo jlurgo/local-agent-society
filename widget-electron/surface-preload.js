@@ -2,7 +2,8 @@
 
 // The bridge of an agent's page running as a desktop widget (surfaces.js).
 // Small on purpose: an agent writes its own page, so the page gets only what
-// its own window needs (move, resize, menu, leave), never the widget's API.
+// its own window and its own settings need, never the widget's API. Only the
+// LAS page may name another agent (surfaces.js checks it).
 const { contextBridge, ipcRenderer } = require('electron');
 
 const listen = (channel) => (cb) => { ipcRenderer.on(channel, (_event, value) => cb(value)); };
@@ -15,5 +16,13 @@ contextBridge.exposeInMainWorld('lasShell', {
   menu: (es) => ipcRenderer.send('surface:menu', !!es),
   next: (size) => ipcRenderer.send('surface:next', String(size)),
   mute: (on) => ipcRenderer.send('surface:mute', !!on),
+  // The panel (cli/panel.js): the window grows for it ('config' | 'write') and, with null, goes back to the bounds
+  // it had, or to one of its shapes. Resolves when it is there.
+  panel: (kind, glide, shape) => ipcRenderer.invoke('surface:panel', kind, !!glide, shape || null),
+  prefs: (name) => ipcRenderer.invoke('surface:prefs', name || null),
+  set: (name, patch) => ipcRenderer.send('surface:set', name || null, patch),
+  phones: () => ipcRenderer.send('surface:phones'),
+  remove: (name) => ipcRenderer.invoke('surface:remove', name),
+  close: () => ipcRenderer.send('surface:close'),
   toBrowser: () => ipcRenderer.send('surface:to-browser'),
 });

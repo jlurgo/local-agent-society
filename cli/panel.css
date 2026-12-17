@@ -1,0 +1,95 @@
+/* ── the panel: the whole surface turned into settings (the wheel) or into a sheet to write on (the keyboard). Printed in
+   the agent's ink, the same on every page; an agent only chooses its color. Opened and closed by cli/panel.js. ── */
+.dock .keys { grid-row: 1; grid-column: 2; align-self: end; justify-self: end; display: grid; place-items: center; width: 30px; height: 30px; border: solid var(--dock-ink); border-width: 2px 0 0 2px; background: var(--dock-bg); color: var(--dock-ink); z-index: 1; }
+.dock .keys svg { width: 19px; height: 19px; }
+.dock :is(.keys, .gear) svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dock :is(.keys, .gear):hover { background: color-mix(in oklab, var(--dock-ink) 22%, var(--dock-bg)); }
+.dock :is(.keys, .gear)[aria-pressed=true] { background: var(--dock-ink); color: var(--dock-bg); }
+.dock .lang:has(.gear) { grid-template-rows: 1fr 1fr 1fr; }
+.dock .lang .gear svg { width: 18px; height: 18px; }
+html:is([data-size=title], [data-size=notice], [data-size=glance]) .dock { z-index: 12; }
+html:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .keys { position: absolute; right: -5px; bottom: -3px; width: 24px; height: 24px; border: 2px solid var(--dock-ink); }
+html:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .keys svg { width: 14px; height: 14px; stroke-width: 2.4; }
+
+html[data-panel] { overflow: hidden; }
+html[data-panel]:not([data-door]) body > :not(.las-panel, .dock) { visibility: hidden; }
+html[data-panel] .dock { z-index: 61; }
+html[data-panel] .dock .float { display: none; }
+.las-panel { position: fixed; inset: 0; z-index: 60; display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; isolation: isolate;
+  background: color-mix(in srgb, var(--agent) max(var(--solid, 100%), 93%), transparent); color: var(--on-agent); font: 600 17px/1.35 var(--display); animation: panel-in .16s ease-out; }
+@keyframes panel-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .las-panel { animation: none; } }
+.las-panel .art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+.las-panel :is(button, select, input, textarea) { font: inherit; color: inherit; }
+.las-panel button { all: unset; box-sizing: border-box; cursor: pointer; }
+.las-panel :focus-visible { outline: 3px solid var(--on-agent); outline-offset: 2px; }
+.las-panel > header { min-height: 142px; padding: 18px 190px 18px 20px; display: grid; align-content: space-between; gap: 8px; -webkit-user-select: none; user-select: none; cursor: default; }
+.las-panel > header .of { font-size: 20px; font-weight: 750; display: flex; align-items: center; gap: 8px; min-height: 32px; overflow-wrap: anywhere; }
+.las-panel > header .of button { display: inline-flex; align-items: center; gap: 6px; }
+.las-panel > header .of button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.las-panel > header h2 { margin: 0; color: inherit; font: 900 clamp(34px, 8.4vw, 84px)/.9 var(--display); letter-spacing: -.035em; text-wrap: nowrap; }
+@media (max-width: 500px) { .las-panel > header h2 { font-size: 7.6vw; } }
+
+/* always at hand, whatever is being configured: the language and silence for all */
+.las-panel .hand { display: flex; flex-wrap: wrap; gap: 12px 20px; padding: 0 20px 16px; align-items: stretch; }
+.las-panel .seg { display: inline-flex; flex-wrap: wrap; border: 2px solid currentColor; }
+.las-panel .seg button { padding: 9px 14px; min-height: 40px; display: grid; place-items: center; font-weight: 750; }
+.las-panel .seg button + button { border-left: 2px solid currentColor; }
+.las-panel :is(.seg button, .btn):hover { background: color-mix(in srgb, var(--on-agent) 18%, transparent); }
+.las-panel .seg button[aria-pressed=true], .las-panel .btn[aria-pressed=true] { background: var(--on-agent); color: var(--agent); }
+.las-panel .seg.shapes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; background: currentColor; }
+.las-panel .seg.shapes button { border: 0; background: var(--agent); padding: 9px 4px; }
+.las-panel .seg.shapes button:hover { background: color-mix(in oklab, var(--on-agent) 18%, var(--agent)); }
+.las-panel .yesno { display: flex; gap: 10px; flex: none; }
+.las-panel .btn { border: 2px solid currentColor; padding: 9px 14px; min-height: 40px; font-weight: 750; display: inline-flex; align-items: center; gap: 9px; }
+.las-panel .btn svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.las-panel .btn[aria-pressed=false] .off, .las-panel .btn[aria-pressed=true] .on { display: none; }
+
+.las-panel .groups { overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 28px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 30px clamp(24px, 4vw, 56px); align-content: start; scrollbar-width: thin; scrollbar-color: currentColor transparent; }
+.las-panel section { align-self: start; border-top: 3px solid currentColor; background: color-mix(in srgb, var(--agent) var(--calm, 86%), transparent); }
+.las-panel section h3 { margin: 0; color: inherit; font: 800 24px/1.1 var(--display); letter-spacing: -.02em; padding: 12px 0 8px; }
+.las-panel .row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 11px 0; min-height: 56px; }
+.las-panel .row + .row { border-top: 1px solid color-mix(in srgb, currentColor 45%, transparent); }
+.las-panel .row.tall { display: grid; gap: 9px; justify-content: stretch; }
+.las-panel .row > .what { display: grid; gap: 2px; min-width: 0; }
+.las-panel .row .why { font-size: 15px; font-weight: 450; line-height: 1.35; }
+.las-panel .why:empty { display: none; }
+.las-panel .switch { flex: none; width: 58px; height: 32px; border: 2px solid currentColor; position: relative; }
+.las-panel .switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; background: currentColor; opacity: .55; transition: left .14s; }
+.las-panel .switch[aria-checked=true] { background: var(--on-agent); }
+.las-panel .switch[aria-checked=true]::after { left: 29px; background: var(--agent); opacity: 1; }
+.las-panel select { appearance: none; background: transparent; border: 2px solid currentColor; border-radius: 0; min-height: 40px; max-width: 230px; padding: 6px 34px 6px 11px; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%); background-size: 7px 7px; background-position: right 18px center, right 11px center; background-repeat: no-repeat; }
+.las-panel select option { color: #111; background: #fff; }
+.las-panel input[type=range] { flex: 0 1 190px; min-width: 110px; height: 32px; accent-color: var(--on-agent); }
+.las-panel input[type=color] { width: 64px; height: 40px; padding: 0; border: 2px solid currentColor; background: none; border-radius: 0; cursor: pointer; }
+.las-panel input[type=color]::-webkit-color-swatch-wrapper { padding: 3px; } .las-panel input[type=color]::-webkit-color-swatch { border: 0; border-radius: 0; }
+.las-panel .stays { display: grid; } .las-panel .stays button { display: flex; align-items: center; gap: 12px; padding: 9px 0; min-height: 40px; }
+.las-panel .stays button::before { content: ""; flex: none; width: 20px; height: 20px; border: 2px solid currentColor; border-radius: 50%; }
+.las-panel .stays button[aria-checked=true]::before { background: currentColor; box-shadow: inset 0 0 0 3px var(--agent); }
+.las-panel .stays button:hover { text-decoration: underline; text-underline-offset: .2em; }
+.las-panel .who { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 6px 0; }
+.las-panel .who button { background: var(--c); color: var(--on-c); padding: 11px 12px; min-height: 44px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-agent) 60%, transparent); }
+.las-panel section.end { grid-column: 1 / -1; }
+.las-panel .btn.delete { background: #c01f2e; color: #fff; border-color: #fff; }
+.las-panel .btn.delete:hover { background: #9c1522; }
+
+/* writing: the words are the picture */
+.las-panel.write { grid-template-rows: auto minmax(0, 1fr) auto; }
+.las-panel.write > header h2 { font-size: clamp(34px, 7vw, 64px); }
+.las-panel .log { overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 16px; display: flex; flex-direction: column; gap: 12px; scrollbar-width: none; }
+.las-panel .log > :first-child { margin-top: auto; }
+.las-panel .log p { margin: 0; max-width: min(88%, 60ch); font-weight: 550; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; padding-left: 12px; border-left: 3px solid currentColor; background: color-mix(in srgb, var(--agent) 86%, transparent); }
+.las-panel .log p:not(.whole) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 7; overflow: hidden; cursor: pointer; flex: none; }
+.las-panel .log p.me { align-self: end; background: var(--on-agent); color: var(--agent); border: 0; padding: 9px 13px; }
+.las-panel .log p b { display: block; font-size: 15px; font-weight: 800; }
+.las-panel .log p.doing { border-left-style: dotted; animation: doing 1.4s ease-in-out infinite alternate; }
+@keyframes doing { from { opacity: 1; } to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .las-panel .log p.doing { animation: none; } }
+.las-panel form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px 14px; padding: 14px 20px 18px; border-top: 3px solid currentColor; }
+.las-panel textarea { all: unset; box-sizing: border-box; display: block; width: 100%; min-height: 1.15em; max-height: 46svh; overflow-y: auto; field-sizing: content; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none;
+  font: 800 var(--big, 44px)/1.12 var(--display); letter-spacing: -.025em; caret-color: currentColor; cursor: text; transition: font-size .16s; }
+.las-panel textarea::placeholder { color: inherit; opacity: .6; }
+.las-panel form .go { width: 52px; height: 52px; display: grid; place-items: center; background: var(--on-agent); color: var(--agent); }
+.las-panel form .go svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.las-panel form .note { grid-column: 1 / -1; margin: 0; font-size: 15px; font-weight: 500; }

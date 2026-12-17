@@ -1129,6 +1129,9 @@ const surfaceWindows = createSurfaces({
     for (const w of [windows.get(name), popups.get(name), surfaces.get(name)]) if (w && !w.isDestroyed()) w.webContents.send('prefs:changed', next);
   },
   muteAll: { get: () => fetchMuteAll(REGISTRY_URL), set: (on) => setMuteAll(REGISTRY_URL, on) },
+  volume: { get: () => getAppVolume(), set: (v) => setAppVolume(v) },
+  openPhones: () => openPairingWindow(),
+  removeAgent: (name) => deleteAgent(name),
   isGrown: (win) => occlusionExpandedWindows.has(win),
   boundsOnScreen,
   onClosed: showTwin,
@@ -2175,7 +2178,8 @@ function getAppVolume() {
   return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
 }
 ipcMain.handle('app-volume:get', () => getAppVolume());
-ipcMain.handle('app-volume:set', (_event, v) => {
+ipcMain.handle('app-volume:set', (_event, v) => setAppVolume(v));
+function setAppVolume(v) {
   const clean = Math.max(0, Math.min(1, Number(v)));
   if (!Number.isFinite(clean)) return getAppVolume();
   store.set('appVolume', clean);
@@ -2183,7 +2187,7 @@ ipcMain.handle('app-volume:set', (_event, v) => {
   for (const win of windows.values()) if (!win.isDestroyed()) win.webContents.send('app-volume', clean);
   if (bubbles) bubbles.broadcast('app-volume', clean);
   return clean;
-});
+}
 
 // The speech queue's backlog digest (backend/speech_digest.py), set from the global ⚙.
 ipcMain.handle('speech-settings:get', async () => {
@@ -2248,23 +2252,24 @@ ipcMain.handle('society:tree', async () => {
 });
 
 /** ✕ → Delete: close the agent's widget and unregister it. Its folder and files are not touched. */
-ipcMain.handle('agent:delete', async (_event, name) => {
+ipcMain.handle('agent:delete', (_event, name) => deleteAgent(name));
+async function deleteAgent(name) {
   try {
-    const win = windows.get(name);
-    if (win && !win.isDestroyed()) win.destroy();
-    surfaceWindows.close(name);
     const res = await fetch(`${REGISTRY_URL}/agents/${encodeURIComponent(name)}`, { method: 'DELETE' });
     if (!res.ok && res.status !== 404) {
       log.error('agents', `delete ${name} failed: HTTP ${res.status}`);
       return null;
     }
+    const win = windows.get(name);
+    if (win && !win.isDestroyed()) win.destroy();
+    surfaceWindows.close(name);
     log.info('agents', `${name}: unregistered (its folder stays)`);
     return { ok: true };
   } catch (err) {
     log.error('agents', `delete ${name} failed: ${err && err.message ? err.message : err}`);
     return null;
   }
-});
+}
 
 ipcMain.handle('agent:map', async (_event, name) => {
   try {

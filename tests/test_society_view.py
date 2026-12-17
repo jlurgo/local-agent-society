@@ -381,3 +381,15 @@ def test_the_las_page_shares_the_widget_pieces_with_every_agent_page_and_is_told
     with client.websocket_connect("/live") as ws:
         session("Relay", "s1", "Fix the arm")
         assert ws.receive_text() == "changed"
+
+
+def test_settings_and_keyboard_are_one_panel_shared_by_every_page(app):
+    _main, client, _session = app
+    root = Path(__file__).parent.parent / "cli"
+    assert "const lasPanel" in client.get("/").text
+    for name in ("society_template.html", "page_template.html"):
+        text = (root / name).read_text(encoding="utf-8")
+        assert "lasPanel({" in text and "'panel' in root.dataset" in text, name   # open, the page keeps its whole layout
+    panel = (root / "panel.js").read_text(encoding="utf-8")
+    assert "{{" not in panel and "expandWhenHidden" in panel
+    assert panel.index("expandWhenHidden: on") < panel.index("stays(p.stay") and panel.rindex("farewell(mine, here))") > panel.index("toBrowser")

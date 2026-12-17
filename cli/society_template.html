@@ -203,14 +203,14 @@ html[data-size=icon] .mast .icon { font-size: 31vw; }
    language on its left (EN over ES), the mic on its right, and its top-right corner folded down: the float triangle.
    The agent page has the same dock (page_template.html). Flat ink, the border in the contrasting color. ── */
 .dock { --dock-bg: #1f2050; --dock-ink: #fff; position: fixed; right: max(16px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); z-index: 41;
-  display: grid; grid-template-columns: 42px 90px; height: 80px; box-sizing: border-box; background: var(--dock-bg); color: var(--dock-ink); border: 2px solid var(--dock-ink); box-shadow: 0 0 0 2px var(--dock-bg); }
+  display: grid; grid-template-columns: 42px 104px; height: 80px; box-sizing: border-box; background: var(--dock-bg); color: var(--dock-ink); border: 2px solid var(--dock-ink); box-shadow: 0 0 0 2px var(--dock-bg); }
 .dock .lang { grid-column: 1; display: grid; grid-template-rows: 1fr 1fr; border-right: 2px solid var(--dock-ink); }
 .dock .lang button { font: 800 14px/1 var(--display); letter-spacing: .04em; }
 .dock .lang button + button { border-top: 2px solid var(--dock-ink); }
 .dock .lang button[aria-pressed=true] { background: var(--dock-ink); color: var(--dock-bg); cursor: default; }
 .dock .lang button[aria-pressed=false]:hover { background: color-mix(in oklab, var(--dock-ink) 22%, var(--dock-bg)); }
 .dock button:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
-.dock .mic { grid-column: 2; grid-row: 1; place-self: center; width: 56px; height: 56px; background: var(--agent); color: var(--on-agent); box-shadow: 0 0 0 3px var(--on-agent), 0 0 0 5px var(--agent);
+.dock .mic { grid-column: 2; grid-row: 1; place-self: center start; margin-left: 12px; width: 56px; height: 56px; background: var(--agent); color: var(--on-agent); box-shadow: 0 0 0 3px var(--on-agent), 0 0 0 5px var(--agent);
   transition: background-color .7s ease, color .7s ease, box-shadow .7s ease; }   /* white → the agent's ink, gradually; dragged onto another agent, into its ink */
 @media (prefers-reduced-motion: reduce) { .dock .mic { transition: none; } }
 /* At rest the mic is neutral, in the page's own colors, with no name: it takes an agent's ink only while you hold it. */
@@ -881,17 +881,20 @@ html[data-size=icon] .talking { display: none; }
     };
     const loop = ms => { if (!current && !('door' in root.dataset) && (ms - last > 33 || scrollY !== shown)) { if (ms - last > 33) last = ms; draw(last / 1400); } requestAnimationFrame(loop); };
     const layout = () => {
-      if (!device) root.dataset.size = 'door' in root.dataset ? 'page' : lasSize(innerWidth, innerHeight);
+      if (!device) root.dataset.size = 'door' in root.dataset || 'panel' in root.dataset ? 'page' : lasSize(innerWidth, innerHeight);
       root.title = root.dataset.size === 'icon' ? 'Local Agent Society' : '';
       head.style.fontSize = ''; if (!device) lasFitSmall(head, cover, !!shell);
       size(); draw(last / 1400); };
     layout(); document.fonts.ready.then(layout); addEventListener('resize', layout);
-    if (shell) lasSurface({ es, shell, cover, layout, dock: oneMic, carry: '.mast, .hero, .band > h2', muteLabel: es ? 'Silenciar a todos los agentes' : 'Mute every agent' });
+    if (shell) lasSurface({ es, shell, cover, layout, dock: oneMic, carry: '.mast, .hero, .band > h2, .las-panel > header', muteLabel: es ? 'Silenciar a todos los agentes' : 'Mute every agent' });
     new ResizeObserver(() => layout()).observe(cover);   // the cover's text arrives with the state
     // still: drawn once, and again on every scroll (it is the page's print, it must move with it)
     if (still) addEventListener('scroll', () => draw(last / 1400), { passive: true });
     else requestAnimationFrame(loop);
   }
+
+  // ── the wheel and the keyboard (cli/panel.js): every agent, or the one you are inside ──
+  const panel = () => { if (!device && /^https?:$/.test(location.protocol)) lasPanel({ es, shell, dock: oneMic, layout: () => dispatchEvent(new Event('resize')), who: () => current, to: () => micTarget()?.name, agents: () => S.agents }); };
 
   // ── state: one call, polled; a 304 (or the same body) changes nothing on screen ──
   const load = async () => {
@@ -934,6 +937,7 @@ html[data-size=icon] .talking { display: none; }
     const n = hashName();
     if (!history.state) history.replaceState({ agent: n }, '', location.href);
     if (n) await show(n, false);
+    panel();
     // Pushed by the backend the moment something changes; the slow look below is for what it doesn't watch.
     const live = () => { const ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/live'); ws.onmessage = load; ws.onclose = () => setTimeout(live, 2000); };
     if (!device && /^https?:$/.test(location.protocol)) live();

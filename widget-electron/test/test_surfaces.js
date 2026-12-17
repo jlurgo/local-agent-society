@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { boundsFor, gestureBounds, nextSize, underCursor, SIZES, MIN_SIZE } = require('../surfaces');
+const { boundsFor, panelBounds, cleanPrefs, gestureBounds, nextSize, underCursor, SIZES, MIN_SIZE } = require('../surfaces');
 
 const area = { x: 0, y: 33, width: 1728, height: 1005 };
 const page = fs.readFileSync(path.join(__dirname, '..', '..', 'cli', 'surface.js'), 'utf8');
@@ -46,6 +46,22 @@ test('the corner never shrinks the window to nothing, and a move keeps its size'
   const start = { x: 10, y: 10, width: 300, height: 84 };
   assert.deepEqual(gestureBounds('resize', start, -900, -900), { ...start, width: MIN_SIZE, height: MIN_SIZE });
   assert.deepEqual(gestureBounds('move', start, 5.4, -3), { x: 15, y: 7, width: 300, height: 84 });
+});
+
+test('a panel grows from the corner the wheel is in, never off the screen, never smaller than the window was', () => {
+  const icon = { x: 1500, y: 60, width: 72, height: 72 };
+  const b = panelBounds('config', icon, area);
+  assert.equal(b.x + b.width, icon.x + icon.width);
+  assert.equal(b.y, icon.y);
+  assert.ok(b.width >= 500 && b.height >= 480, 'the page layout, so the dock is whole');
+  const low = panelBounds('write', { x: 0, y: 1000, width: 300, height: 84 }, area);
+  assert.ok(low.x >= area.x && low.y + low.height <= area.y + area.height);
+  assert.deepEqual(panelBounds('config', area, area), area, 'a whole screen stays whole');
+});
+
+test('a page changes only known settings, with sane values', () => {
+  assert.deepEqual(cleanPrefs({ mute: true, opacity: 9, color: '#ABCDEF', expandWhenHidden: 'yes', wander: 1 }), { mute: true, opacity: 1, color: '#abcdef' });
+  assert.deepEqual(cleanPrefs(null), {});
 });
 
 test('the page window ships in the app', () => {

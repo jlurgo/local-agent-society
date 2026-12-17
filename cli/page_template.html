@@ -176,7 +176,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
    ink with the language on its left (EN over ES), the mic on its right (hold to talk, release to send; only when served
    by the backend) and its top-right corner folded down: the float triangle. The LAS home page has the same dock. ── */
 .dock { --dock-bg: var(--agent); --dock-ink: var(--on-agent); position: fixed; right: max(16px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); z-index: 10;
-  display: grid; grid-template-columns: 42px 90px; height: 80px; box-sizing: border-box; background: var(--dock-bg); color: var(--dock-ink); border: 2px solid var(--dock-ink); box-shadow: 0 0 0 2px var(--dock-bg); }
+  display: grid; grid-template-columns: 42px 104px; height: 80px; box-sizing: border-box; background: var(--dock-bg); color: var(--dock-ink); border: 2px solid var(--dock-ink); box-shadow: 0 0 0 2px var(--dock-bg); }
 .dock:not(:has(.mic)) { grid-template-columns: 42px 40px; }
 .dock button { all: unset; box-sizing: border-box; cursor: pointer; }
 /* its bottom row, under the language and the mic: LAS, the society's page (every agent; in the float it stays in the float) */
@@ -192,7 +192,7 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 .dock .lang button[aria-pressed=true] { background: var(--dock-ink); color: var(--dock-bg); cursor: default; }
 .dock .lang button[aria-pressed=false]:hover { background: color-mix(in oklab, var(--dock-ink) 22%, var(--dock-bg)); }
 .dock button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.dock .mic { grid-column: 2; grid-row: 1; place-self: center; text-decoration: none; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--dock-ink); color: var(--dock-bg);
+.dock .mic { grid-column: 2; grid-row: 1; place-self: center start; margin-left: 12px; text-decoration: none; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--dock-ink); color: var(--dock-bg);
   box-shadow: 0 0 0 3px var(--dock-bg), 0 0 0 5px var(--dock-ink); touch-action: none; -webkit-user-select: none; user-select: none; position: relative; }
 .dock .mic svg { width: 26px; height: 26px; fill: currentColor; }
 .dock button.mic::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 3px solid var(--bad); opacity: 0; transform: scale(calc(1 + var(--level, 0) * .5)); transition: transform .08s linear; }
@@ -293,12 +293,12 @@ html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-sel
   const fit = () => {
     if (archive) return;
     const door = 'door' in root.dataset;
-    root.dataset.size = door ? 'page' : lasSize(innerWidth, innerHeight);
+    root.dataset.size = door || 'panel' in root.dataset ? 'page' : lasSize(innerWidth, innerHeight);
     root.title = root.dataset.size === 'icon' ? head.textContent.trim() : '';
     if (lasFitSmall(head, cover, !!shell)) { cover.style.setProperty('--clear', '0px'); return; }
     head.style.fontSize = '100px'; head.style.width = 'max-content';
-    // the dock sits at the top right: the name's right edge stops short of it (~136px dock + its margin + a gap)
-    const s = getComputedStyle(head), pad = parseFloat(s.paddingLeft) * 2, text = head.offsetWidth - pad, dock = 176 - parseFloat(s.paddingLeft);
+    // the dock sits at the top right: the name's right edge stops short of it (~150px dock + its margin + a gap)
+    const s = getComputedStyle(head), pad = parseFloat(s.paddingLeft) * 2, text = head.offsetWidth - pad, dock = 190 - parseFloat(s.paddingLeft);
     head.style.width = '';
     // as wide as the cover, but never taller than ~a third of the screen: a short, wide window (a monitor zoomed out,
     // a phone on its side) keeps the deck and the first cards in sight
@@ -437,7 +437,7 @@ html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-sel
     }
     dock().append(sw);
   }
-  if (shell) lasSurface({ es, shell, cover, layout, dock: dock(), carry: '.cover, .card > header' });
+  if (shell) lasSurface({ es, shell, cover, layout, dock: dock(), carry: '.cover, .card > header, .las-panel > header' });
   // Pins: the backend keeps them (/agents/<name>/pins), so the Mac's tab and the phone show the same cards on top.
   const pinBase = (location.pathname.startsWith('/device/') ? '/device' : '') + `/agents/${encodeURIComponent(pageAgentName)}/pins`;
   let pins = [];
@@ -628,6 +628,10 @@ html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-sel
     home.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>LAS';
     home.setAttribute('aria-label', home.title);
   }
+
+  // The wheel and the keyboard: this whole surface as settings, or as a sheet to write on (cli/panel.js).
+  if (served && pageAgent && !archive && !single && (window.top === window || new URLSearchParams(location.search).has('float')))
+    lasPanel({ es, shell, dock: dock(), layout, who: () => pageAgent, to: () => pageAgent });
 
   // The dock's fold (its top-right corner): this page in a small always-on-top window of its own (Document
   // Picture-in-Picture: Chrome/Edge 116+, macOS, Windows, Linux) — an iframe of this same address with ?float=1, the
