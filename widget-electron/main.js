@@ -333,8 +333,10 @@ function openWidget(name) {
   clearInactiveRemote(name);
   const existing = windows.get(name);
   if (existing && !existing.isDestroyed()) {
-    existing.show();
-    existing.focus();
+    const page = surfaces.get(name);
+    const face = page && !page.isDestroyed() ? page : existing;
+    face.show();
+    face.focus();
     return existing;
   }
   return createWidgetWindow(name);
@@ -353,7 +355,10 @@ function reopenWidget(name) {
     existing.destroy();
     windows.delete(name);
   }
-  return createWidgetWindow(name, { forgetPosition: true });
+  const fresh = createWidgetWindow(name, { forgetPosition: true });
+  const page = surfaces.get(name);
+  if (page && !page.isDestroyed()) surfaceWindows.open(name);   // the agent's face is its page: that is what comes here
+  return fresh;
 }
 
 /**
@@ -1134,7 +1139,12 @@ const surfaceWindows = createSurfaces({
   removeAgent: (name) => deleteAgent(name),
   isGrown: (win) => occlusionExpandedWindows.has(win),
   boundsOnScreen,
-  onClosed: showTwin,
+  onOpened: (name) => {
+    if (name !== HOME && !windows.has(name)) { clearInactiveRemote(name); createWidgetWindow(name); }   // its voice
+    hideUnderPages();
+  },
+  onClosed: () => hideUnderPages(),
+  dismiss: (name) => closeWidget(name),
 });
 
 // Deterministic: the same group always gets the same layout. The Swift
@@ -1277,19 +1287,34 @@ function mosaicKeyFor(win, spaceId = spaces.getSpaceForWindow(win)) {
   return `${displayId}:${spaceId != null ? spaceId.toString() : 'u'}`;
 }
 
-/** The agent's page, open as a widget on this widget's Space: the page is the desktop's sign, not both. */
+/** The agent's page, open as a widget: the page is its sign, on its own desktop, and the classic widget has none. */
 function pageBeside(win) {
   if (win.isSurface) return null;
   const page = surfaces.get(win.agentName);
-  if (!page || page.isDestroyed() || page.follows) return null;
-  const space = spaces.getSpaceForWindow(win);
-  return space === spaces.getSpaceForWindow(page) ? page : null;
+  return page && !page.isDestroyed() && !page.follows ? page : null;
+}
+
+const underPage = new WeakSet();
+/**
+ * One face per agent: while its page is open its classic widget runs unseen (the agent's voice still plays there,
+ * docs/adr/0010 step 5), unless it is the sign of a desktop its page does not stay on.
+ */
+function hideUnderPages() {
+  for (const win of windows.values()) {
+    if (win.isDestroyed()) continue;
+    const page = surfaces.get(win.agentName);
+    const hide = Boolean(page && !page.isDestroyed()) && !occlusionExpandedWindows.has(win);
+    if (hide === underPage.has(win)) continue;
+    if (hide) underPage.add(win); else underPage.delete(win);
+    win.setOpacity(hide ? 0 : 1);
+    if (!occlusionExpandedWindows.has(win)) win.setIgnoreMouseEvents(hide);
+  }
 }
 
 /** Should this widget be grown right now, and why (for the audit). */
 function desiredTileState(win, st) {
   if (win.follows) return { want: false, why: 'follows the user from Space to Space', space: null, mode: 'follow' };
-  if (pageBeside(win)) return { want: false, why: 'its page is the sign of this desktop', space: null, mode: 'page' };
+  if (pageBeside(win)) return { want: false, why: 'its page is its sign', space: null, mode: 'page' };
   if (!st.allowed || (win.isSurface && getPrefs(win.agentName).expandWhenHidden === false)) return { want: false, why: 'expandWhenHidden off', space: null, mode: 'pref' };
   // Growing exists only for Mission Control's Space thumbnails — macOS only.
   // Elsewhere (Windows, Linux) the visibility fallback grew a widget that was
@@ -1320,16 +1345,8 @@ function expandToTile(win, st) {
   // Let the banner paint while off-Space (throttling would freeze it compact).
   win.webContents.setBackgroundThrottling(false);
   win.webContents.send('window:occlusion-state', true);
-  const twin = win.isSurface ? windows.get(win.agentName) : null;
-  if (twin && !twin.isDestroyed() && pageBeside(twin) === win) twin.setOpacity(0); // not a small widget over its own door
   st.retries = 0;
   log.info('tiles', `${win.agentName}: grow — ${st.why}`);
-}
-
-/** The agent's widget, seen again once its page is no longer the door (or is closed). */
-function showTwin(name) {
-  const twin = windows.get(name);
-  if (twin && !twin.isDestroyed()) twin.setOpacity(1);
 }
 
 function collapseFromTile(win, st) {
@@ -1339,7 +1356,6 @@ function collapseFromTile(win, st) {
   const prev = collapsedBounds.get(win);
   if (prev) win.setBounds(iconSafe(win, prev));
   win.webContents.send('window:occlusion-state', false);
-  if (win.isSurface) showTwin(win.agentName);
   st.target = null;
   st.retries = 0;
   log.info('tiles', `${win.agentName}: shrink — ${st.why}`);
@@ -1460,6 +1476,7 @@ function reconcileTiles(now = Date.now()) {
     }
   }
   layoutGrownWidgets();
+  hideUnderPages();
   writeTilesStatus(now);
   if (pending) kickTiles(Math.min(400, tileSettings.tickMs));
 }

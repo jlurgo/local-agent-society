@@ -15,6 +15,14 @@ test('each size of the menu is the layout of the same name on the page', () => {
   assert.equal(sizeOf(844, 390), 'page', 'a phone on its side keeps the page');
 });
 
+test('see-through only in between: solid when tiny and from half the screen on', () => {
+  const code = page.match(/const lasSize = .*;/)[0] + page.match(/const lasSeeThrough = .*;/)[0];
+  const see = new Function(`${code} return lasSeeThrough`)();
+  const on = (w, h) => see(w, h, 1728, 1005);
+  assert.deepEqual([[72, 72], [300, 84], [340, 190], [360, 420], [440, 680], [864, 1005], [1728, 1005]].map(([w, h]) => on(w, h)),
+    [false, false, true, true, true, false, false]);
+});
+
 test('double-click goes round every size, the whole screen, and back to the icon', () => {
   const seen = [];
   let at = 'icon';

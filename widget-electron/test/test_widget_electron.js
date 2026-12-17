@@ -914,6 +914,7 @@ function loadReconciler({ platform = 'darwin' } = {}) {
       getBounds: () => ({ ...bounds }),
       setBounds: (b) => { if (!stubborn) bounds = { ...b }; },
       setIgnoreMouseEvents: () => {},
+      setOpacity: () => {},
       webContents: { setBackgroundThrottling: () => {}, send: () => {} },
     };
     env.windows.set(name, win);
@@ -958,7 +959,7 @@ test('reconciler: every widget of an off-Space group gets its tile — late ones
   assert.equal(new Set(tiles).size, 4, 'four distinct tiles, no stacking');
 });
 
-test('reconciler: the agent\'s page is the sign of its desktop; its widget steps aside, and is back when the page shrinks', () => {
+test('reconciler: the agent\'s page is the sign of its desktop; its widget steps aside, and is back when the page closes', () => {
   const r = loadReconciler();
   const widget = r.env.add('Pulpo', 2n);
   const page = r.env.add('Pulpo', 2n);                // same fake, moved to the surfaces map
@@ -974,6 +975,9 @@ test('reconciler: the agent\'s page is the sign of its desktop; its widget steps
   r.env.current = 2n;
   runFor(r, t, 3000);
   assert.ok(!r.env.occlusionExpandedWindows.has(page));
+  assert.equal(widget.opacity, 0, 'one face per agent: unseen while its page is open');
+  r.env.surfaces.delete('Pulpo');
+  runFor(r, t + 4000, 1000);
   assert.equal(widget.opacity, 1);
 });
 

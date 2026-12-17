@@ -233,6 +233,14 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
 
 /* ── the LAS page as a widget and at the small sizes (surface.css has what it shares with an agent's page) ── */
 html[data-shell]:not([data-door]) #society { background: color-mix(in srgb, var(--agent) var(--solid), transparent); }
+/* an agent opened here is as see-through as the window it opened in */
+html[data-shell].zoomed #society { visibility: hidden; }
+html[data-shell] :is(.zoom, .frame) { background: none; }
+html[data-shell] .hero { background: color-mix(in srgb, var(--agent) var(--solid), transparent); }
+html[data-shell] .zoom .rest > section { margin: 0 calc(-1 * var(--gutter)); padding-left: var(--gutter); padding-right: var(--gutter); }
+html[data-shell] .zoom .rest > section:not(.pagebox) { background: color-mix(in srgb, var(--paper) var(--read), transparent); }
+html[data-shell] .zoom .rest > .pagebox { padding-top: 0; }
+html[data-shell] .zoom .pagebox h2 { margin: 0 calc(-1 * var(--gutter)); padding: 18px var(--gutter) 10px; background: color-mix(in srgb, var(--paper) var(--read), transparent); }
 html[data-shell] .mast { cursor: default; -webkit-user-select: none; user-select: none; }
 html:is([data-size=icon], [data-size=title], [data-size=notice], [data-door]) :is(.society, .zoom, .talkwire) { display: none !important; }
 html[data-door] :is(.talking, .grip) { display: none; }

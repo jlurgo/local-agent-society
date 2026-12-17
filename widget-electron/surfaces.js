@@ -105,7 +105,7 @@ function gestureBounds(kind, start, dx, dy) {
   return { ...start, x: Math.round(start.x + dx), y: Math.round(start.y + dy) };
 }
 
-function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, volume, openPhones, removeAgent, isGrown, boundsOnScreen, onClosed }) {
+function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, volume, openPhones, removeAgent, isGrown, boundsOnScreen, onOpened = () => {}, onClosed, dismiss = () => {} }) {
   const { BrowserWindow, Menu, app, ipcMain, screen, shell } = electron;
   const origin = new URL(registryUrl).origin;
   let quitting = false;
@@ -198,6 +198,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     win.on('close', () => { if (!quitting) save(name, { open: false }); });
     win.on('closed', () => { if (surfaces.get(name) === win) surfaces.delete(name); onClosed(name); });
     load();
+    if (!restore) onOpened(name);
     log.info('surface', `${name}: page opened as a widget (${bounds.width}×${bounds.height})`);
     return win;
   }
@@ -206,6 +207,12 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     const win = surfaces.get(name);
     save(name, { open: false });
     if (win && !win.isDestroyed()) win.destroy();
+  }
+
+  /** Closed for good by its own Close: the agent has no other face to fall back to. */
+  function quit(name) {
+    close(name);
+    if (name !== HOME) dismiss(name);
   }
 
   function rename(from, to) {
@@ -298,7 +305,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   });
 
   ipcMain.on('surface:phones', (event) => { const win = ofSender(event); if (win && win.agentName === HOME) openPhones(); });
-  ipcMain.on('surface:close', (event) => { const win = ofSender(event); if (win) close(win.agentName); });
+  ipcMain.on('surface:close', (event) => { const win = ofSender(event); if (win) quit(win.agentName); });
   ipcMain.handle('surface:remove', async (event, name) => {
     const win = ofSender(event);
     if (!win || typeof name !== 'string' || name === HOME || subject(win, name) !== name) return false;
@@ -358,7 +365,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
       go('full', es ? 'Pantalla entera' : 'Whole screen'),
       { type: 'separator' },
       { label: es ? 'Volver al navegador' : 'Back to the browser', click: () => toBrowser(win.agentName) },
-      { label: es ? 'Cerrar' : 'Close', click: () => close(win.agentName) },
+      { label: es ? 'Cerrar' : 'Close', click: () => quit(win.agentName) },
     ]).popup({ window: win });
   });
 

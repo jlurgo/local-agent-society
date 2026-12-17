@@ -51,6 +51,13 @@ It cannot navigate away from that page; a site embedded in a card gets no mic.
    exact bounds it had; that borrowed size is never saved. Pages may only touch
    their own agent's settings; the LAS page, anyone's (`surfaces.js`).
 
+10. **See-through only in between.** Solid as an icon or a title, and from about
+    half the screen on; what is opened inside a window keeps that window's
+    criterion (`lasSeeThrough`, `cli/surface.js`).
+11. **One face per agent.** While its page is open its classic widget runs
+    unseen, because the voice still plays there (step 5); `las widget` then
+    brings the page. Closing the page closes both.
+
 ## Steps
 
 1. *(done)* The page as a widget: every size, transparency, the door, how it

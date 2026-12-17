@@ -2,6 +2,7 @@
   const lasMake = (tag, props = {}) => Object.assign(document.createElement(tag), props);
   // One page for every size of window: its name goes in html[data-size] and surface.css does the rest.
   const lasSize = (w, h) => w <= 140 && h <= 140 ? 'icon' : h < 130 ? 'title' : h < 280 ? 'notice' : h < 480 && w <= 600 ? 'glance' : 'page';
+  const lasSeeThrough = (w, h, W, H) => !['icon', 'title'].includes(lasSize(w, h)) && w * h < W * H * .45;
   // The name at the small sizes and on the door, as big as the window takes. False on a whole page: it fits its own.
   const lasFitSmall = (head, cover, shell) => {
     const root = document.documentElement, size = root.dataset.size, door = 'door' in root.dataset;
@@ -18,7 +19,16 @@
   const lasSurface = ({ es, shell, cover, layout, dock, carry, muteLabel }) => {
     const root = document.documentElement;
     root.dataset.shell = '';
-    const solid = p => { if (p && p.opacity != null) root.style.setProperty('--solid', Math.round(p.opacity * 100) + '%'); };
+    // See-through only at the sizes in between: tiny it must be found at a glance, and from half the screen on it is
+    // what you are reading. An agent opened inside the LAS page (its frame) keeps the criterion of the window it is in.
+    let wanted = .72;
+    const solid = p => {
+      if (p && p.opacity != null) wanted = p.opacity;
+      const value = lasSeeThrough(innerWidth, innerHeight, screen.availWidth, screen.availHeight) ? Math.round(wanted * 100) + '%' : '100%';
+      for (const r of [root, ...[...document.querySelectorAll('iframe.frame')].map(f => f.contentDocument?.documentElement)]) if (r) { r.dataset.shell = ''; r.style.setProperty('--solid', value); }
+    };
+    addEventListener('resize', () => solid());
+    document.addEventListener('load', e => { if (e.target.matches?.('iframe.frame')) solid(); }, true);
     let at = 0;
     const door = on => {   // the reader comes back to the line they left
       if (on === 'door' in root.dataset) return;
