@@ -239,16 +239,19 @@ def turn_prompt(transcript: Path) -> tuple[int, str] | None:
             e = json.loads(line)
         except ValueError:
             continue
-        if e.get("type") != "user" or e.get("isMeta"):
+        if e.get("type") != "user":
             continue
         text = _text_of((e.get("message") or {}).get("content"))
-        if text is None:
+        # A LAS channel event (the page, the mic, another agent) is a prompt too: Claude Code writes it as a
+        # meta entry, and skipping it left every answer to one unspoken (2026-12-17).
+        if text is None or (e.get("isMeta") and not text.lstrip().startswith('<channel source="las"')):
             continue
         try:
             ts = int(datetime.fromisoformat(str(e.get("timestamp")).replace("Z", "+00:00")).timestamp() * 1000)
         except ValueError:
             continue
-        last = (ts, text)
+        if last is None or ts >= last[0]:   # the newest one: a compacted conversation appends an older summary
+            last = (ts, text)
     return last
 
 

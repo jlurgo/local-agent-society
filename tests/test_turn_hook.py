@@ -171,3 +171,19 @@ def test_the_report_is_the_opening_paragraph_up_to_the_length_hint():
 def test_a_silent_reaction_counts_as_the_turns_report():
     fetch = lambda u: {"messages": [{"kind": "react", "text": "👍"}]} if "/chat" in u else {"count": 0}
     assert th.spoke_since("Alpha", 1000, fetch) is True
+
+
+def test_a_message_from_the_page_or_another_agent_starts_a_turn_too(tmp_path):
+    """Claude Code writes a channel event as a meta entry; it is still the prompt the turn answers."""
+    d = agent_dir(tmp_path)
+    t = transcript(tmp_path, "an earlier typed prompt")
+    rows = [{"type": "user", "isMeta": True, "timestamp": "2026-11-27T10:06:00Z", "message": {"content": "Base directory for this skill"}},
+            {"type": "user", "isMeta": True, "timestamp": "2026-11-27T10:07:00Z",
+             "message": {"content": '<channel source="las" kind="message" origin="human">¿me leés?</channel>'}},
+            {"type": "assistant", "timestamp": "2026-11-27T10:07:30Z", "message": {"content": [{"type": "text", "text": "Sí, te leo entero."}]}}]
+    t.write_text(t.read_text() + "\n" + "\n".join(json.dumps(r) for r in rows))
+    assert th.turn_prompt(t)[1].startswith('<channel source="las" kind="message"')
+    spoken, seen = [], []
+    th.claude_stop({"cwd": str(d), "transcript_path": str(t)}, fetch=lambda u: seen.append(u) or {"messages": []}, speak_post=spoken.append)
+    assert "after=1795774020000" in seen[0]
+    assert spoken == [{"text": "Reportando: Sí, te leo entero. Alpha.", "name": "Alpha"}]

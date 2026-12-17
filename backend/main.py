@@ -441,8 +441,6 @@ def tts_drainer():
             time.sleep(0.4)
 
 
-threading.Thread(target=tts_drainer, daemon=True).start()
-
 import updates
 if not os.environ.get("LAS_NO_UPDATE_CHECK"):
     updates.start()
@@ -3879,3 +3877,9 @@ def front_agent_page(short: str, request: Request, rel: str = ""):
     if not name:
         raise HTTPException(404, f"no agent named {short} — the society is at /")
     return _one_address(request, f"/{_short_name(name)}/{rel}") or _page_response(name, rel, request)
+
+
+# Started once everything above exists: started where tts_drainer is defined, the
+# thread ran before helpers defined further down (_all_muted) and dropped every
+# clip queued while the backend restarted (2026-12-17, twice).
+threading.Thread(target=tts_drainer, daemon=True).start()
