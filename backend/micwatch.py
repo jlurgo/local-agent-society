@@ -158,15 +158,50 @@ def capturing() -> list[tuple[int, str]]:
 OPEN_MIC_APPS = {"codex-voice-host"}
 OPEN_MIC_MAX_S = 600.0
 _open_since: dict[tuple[int, str], float] = {}
+# Where each open mic's start is kept (wall clock), so a backend restart (every `las update`) doesn't count its
+# 10 minutes again from zero and silence the Macs once more (uy-mac, 2026-12-17). Set by the backend.
+STATE_FILE = None
+_loaded = False
+
+
+def _load(clock) -> None:
+    global _loaded
+    _loaded = True
+    try:
+        import json
+        saved = json.loads(STATE_FILE.read_text()) if STATE_FILE else {}
+        wall, now = time.time(), clock()
+        for key, since in saved.items():
+            pid, _, app = key.partition(":")
+            _open_since[(int(pid), app)] = now - max(0.0, wall - float(since))
+    except Exception:
+        pass
+
+
+def _save(clock) -> None:
+    if not STATE_FILE:
+        return
+    try:
+        import json
+        wall, now = time.time(), clock()
+        STATE_FILE.write_text(json.dumps({f"{pid}:{app}": wall - (now - since) for (pid, app), since in _open_since.items()
+                                          if app in OPEN_MIC_APPS}))
+    except Exception:
+        pass
 
 
 def talking_apps(extra_ignored: set[str] | None = None, clock=time.monotonic) -> list[str]:
     """Names of the apps whose mic use means "the user is talking"."""
+    if not _loaded:
+        _load(clock)
     now = clock()
     on = {(pid, _basename(name)) for pid, name in capturing() if counts(name, extra_ignored)}
+    before = {k for k in _open_since if k[1] in OPEN_MIC_APPS}
     for gone in set(_open_since) - on:
         del _open_since[gone]
     for key in on:
         _open_since.setdefault(key, now)
+    if {k for k in _open_since if k[1] in OPEN_MIC_APPS} != before:
+        _save(clock)
     return sorted({app for pid, app in on
                    if app not in OPEN_MIC_APPS or now - _open_since[(pid, app)] < OPEN_MIC_MAX_S})

@@ -40,6 +40,7 @@ def test_a_voice_mode_left_on_stops_silencing_everyone(monkeypatch):
     on = [(1, "/x/codex-voice-host"), (2, "/x/zoom.us")]
     monkeypatch.setattr(mw, "capturing", lambda: list(on))
     monkeypatch.setattr(mw, "_open_since", {})
+    monkeypatch.setattr(mw, "_loaded", True)
     apps = lambda: mw.talking_apps(clock=lambda: now[0])
     assert apps() == ["codex-voice-host", "zoom.us"]
     now[0] = mw.OPEN_MIC_MAX_S - 1
@@ -52,3 +53,22 @@ def test_a_voice_mode_left_on_stops_silencing_everyone(monkeypatch):
     apps()
     on.append((1, "/x/codex-voice-host"))
     assert "codex-voice-host" in apps(), "closed and opened again: it counts again"
+
+
+def test_an_open_mic_keeps_its_count_across_a_restart(monkeypatch, tmp_path):
+    # uy-mac, 2026-12-17: every `las update` restarted the 10 minutes and silenced the Mac again
+    state = tmp_path / "open.json"
+    on = [(7, "/x/codex-voice-host")]
+    monkeypatch.setattr(mw, "capturing", lambda: list(on))
+    monkeypatch.setattr(mw, "STATE_FILE", state)
+    monkeypatch.setattr(mw, "_open_since", {})
+    monkeypatch.setattr(mw, "_loaded", False)
+    wall = [1000.0]
+    monkeypatch.setattr(mw.time, "time", lambda: wall[0])
+    assert mw.talking_apps(clock=lambda: 50.0) == ["codex-voice-host"]
+    assert state.exists()
+    # the backend restarts 11 minutes later: a new monotonic clock, the same open mic
+    wall[0] += mw.OPEN_MIC_MAX_S + 60
+    monkeypatch.setattr(mw, "_open_since", {})
+    monkeypatch.setattr(mw, "_loaded", False)
+    assert mw.talking_apps(clock=lambda: 3.0) == []

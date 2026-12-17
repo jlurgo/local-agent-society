@@ -2820,6 +2820,7 @@ def _watch_own_speech() -> None:
 threading.Thread(target=_watch_own_speech, daemon=True).start()
 
 
+micwatch.STATE_FILE = DATA_DIR / "micwatch-open.json"   # an open mic's 10 minutes survive a restart
 MICWATCH_POLL_S = 0.3
 MICWATCH_RENEW_S = 10.0
 
