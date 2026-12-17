@@ -6,10 +6,10 @@ const path = require('node:path');
 const { boundsFor, gestureBounds, nextSize, underCursor, SIZES, MIN_SIZE } = require('../surfaces');
 
 const area = { x: 0, y: 33, width: 1728, height: 1005 };
-const page = fs.readFileSync(path.join(__dirname, '..', '..', 'cli', 'page_template.html'), 'utf8');
+const page = fs.readFileSync(path.join(__dirname, '..', '..', 'cli', 'surface.js'), 'utf8');
 
 test('each size of the menu is the layout of the same name on the page', () => {
-  const sizeOf = new Function(`return ${page.match(/const sizeOf = (.*);/)[1]}`)();
+  const sizeOf = new Function(`return ${page.match(/const lasSize = (.*);/)[1]}`)();
   for (const s of SIZES) assert.equal(sizeOf(s.width, s.height), s.id);
   assert.equal(sizeOf(1728, 1005), 'page');
   assert.equal(sizeOf(844, 390), 'page', 'a phone on its side keeps the page');

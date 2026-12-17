@@ -631,6 +631,7 @@ This society is not for agents that work hidden. It is for humans and agents bui
 ```bash
 las page                      # create it if missing, then open it as a widget on this desktop (--no-open: don't open; --tab: a browser tab)
 las page --size title         # ... at a size: icon, title, notice, glance, page, left, right, full (--agent NAME: another agent's)
+las page --home              # the LAS page, every agent, as a widget (also: las page outside an agent's folder)
 las page list                 # every card: id, dates, file:lines, title (archived ones too)
 las page card ID "Title"      # THE card about ID: found, brought back from the archive, or created (ID: mic-routing)
 las page done ID [--open]     # after every edit: checks it, dates it, tells the open tab

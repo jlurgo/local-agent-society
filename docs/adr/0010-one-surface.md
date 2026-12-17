@@ -1,6 +1,6 @@
 # ADR 0010 — One surface: an agent's page is also its widget
 
-- Status: accepted, 2026-12-17; step 1 shipped in v1.6.0
+- Status: accepted, 2026-12-17; step 1 shipped in v1.6.0, the LAS page as a widget in v1.7.0
 - Decided by: José (dictated, 2026-12-17)
 
 ## Context
@@ -40,6 +40,13 @@ A page is written by its agent, so its window gets a small bridge of its own
 (`surface-preload.js`: move, resize, menu, mute, leave), never the widget's API.
 It cannot navigate away from that page; a site embedded in a card gets no mic.
 
+7. **One address per page.** `https://las.<machine>/` is LAS, `/<agent>/` is an
+   agent. A browser tab opened at any other one (`las.localhost:8700`,
+   `/agents/<Name>/page/`) is redirected there; scripts, iframes and the widget's
+   window keep using the internal ones.
+8. **What the pages share lives once**, in `cli/surface.css` and `cli/surface.js`,
+   put inside each page when it is rendered (`cli/surface.py`).
+
 ## Steps
 
 1. *(done)* The page as a widget: every size, transparency, the door, how it
@@ -48,8 +55,9 @@ It cannot navigate away from that page; a site embedded in a card gets no mic.
    watch the page answer.
 3. Settings as a card that opens inside the page (language first, "delete this
    agent" last, in red), replacing the window's native menu.
-4. The LAS home as the central widget, with everything that belongs to all.
-   Children and friends as cards; the map and global panels retire.
+4. *(started)* The LAS home is the central widget (`las page --home`, or `las page`
+   outside an agent's folder): same sizes, door and live updates. Still to come in
+   it: everything that belongs to all (phones, updates, archive). Children and friends as cards; the map and global panels retire.
 5. Voice playback, the mailbox connection and speech bubbles move out of the
    classic widget's renderer; `las widget` becomes `las page`, the old renderer
    is deleted.

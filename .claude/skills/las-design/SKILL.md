@@ -77,6 +77,8 @@ An agent's page is also its widget: `las page` puts it on the desktop, transpare
 | `glance` | under 480 high, up to 600 wide | name, deck, news, and one chart or button |
 | `page` | anything larger | the whole page: cover, contents, cards |
 
+The LAS home page is a widget in the same way; what both pages share is `cli/surface.css` and `cli/surface.js` (change it there, never in one template). Its `glance` is the list of who is working and on what.
+
 You write the content of the small ones once, in the cover between `<!-- cover:` and `<!-- /cover -->`, all optional:
 
 - `<div class="icon">`: your mark, an SVG in `currentColor` with a `viewBox`, or one to three letters. Without it, your initials.

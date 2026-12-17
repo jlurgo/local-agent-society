@@ -210,73 +210,14 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
 /* opened as a file: the hint only while on the mic, never parked over the name (the dock is at the top) */
 .dock .say.hint { pointer-events: none; }
 .dock:not(:has(.mic:is(:hover, :focus-visible))) .say.hint { display: none; }
-/* ── one page, every size: data-size is set by the script from the window (icon | title | notice | glance | page) ──
-   The cover carries the small ones: .icon (a mark), .now (one line of news) and .glance (a chart, a button) are
-   optional, written by the agent between the cover's marks. ── */
-.cover .now { font: 600 clamp(17px, 1.6vw, 22px)/1.3 var(--display); text-wrap: balance; }
-.cover .icon, .cover .door { display: none; }
-html:is([data-size=icon], [data-size=title]) { overflow: hidden; }
-html:is([data-size=icon], [data-size=title]) body > :not(.cover, .dock, .grip) { display: none; }
-html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .cover { min-height: 100svh; }
-html[data-size=icon] :is(.masthead, .cover-text) { display: none; }
-html[data-size=icon] .dock { opacity: 0; } html[data-size=icon]:hover .dock, html[data-size=icon] .dock:is([data-state=rec], [data-state=send], :focus-within) { opacity: 1; }
-html[data-size=icon]:hover .cover .icon { opacity: .25; }
-html[data-size=icon] .cover { place-content: center; grid-template-rows: none; }
-html[data-size=icon] .cover .icon { display: grid; place-items: center; width: 100vw; height: 100svh; font: 900 min(52vw, 52svh)/1 var(--display); letter-spacing: -.05em; }
-html[data-size=icon] .cover .icon > :is(svg, img) { width: 68vmin; height: 68vmin; object-fit: contain; }
-html[data-size=title] .cover-text { display: none; }
-html[data-size=title] .cover { align-content: center; grid-template-rows: none; }
-html:is([data-size=title], [data-size=notice], [data-size=glance]) .masthead { padding: 0 16px; }
-html:is([data-size=notice], [data-size=glance]) .masthead { padding-top: 16px; }
-html:is([data-size=notice], [data-size=glance]) .cover-text { padding: 10px 16px 14px; gap: 10px; }
-html:is([data-size=notice], [data-size=glance]) .cover-text > :not(.deck, .now, .glance) { display: none; }
-html:is([data-size=notice], [data-size=glance]) .cover-text .deck { font-size: 18px; line-height: 1.2; letter-spacing: -.01em; }
-html[data-size=notice] .cover-text .glance, html[data-size=notice] .cover-text:has(.now) .deck { display: none; }
-html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock { grid-template: 44px / 44px; width: 44px; height: 44px; right: 10px; top: 10px; background: none; border: 0; box-shadow: none; }
-html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock > :not(.mic, .say, .set) { display: none; }
-html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock { grid-template: 56px / 28px 44px; width: 76px; height: 56px; gap: 4px; }
-html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .set { border: 0; }
-html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .mic { grid-area: 1 / 2; }
-html[data-shell][data-size=title] .dock { top: calc(50% - 28px); }
-html[data-shell][data-size=icon] .dock { grid-template: 36px / 26px 34px; width: 60px; height: 36px; inset: auto auto 4px calc(50% - 30px); }
-html[data-shell][data-size=icon] .dock .set { grid-template-rows: 1fr; border: 0; } html[data-size=icon] .dock :is(.mute, .say) { display: none; }
-html[data-shell][data-size=icon] .dock .mic { grid-area: 1 / 2; width: 32px; height: 32px; box-shadow: none; } html[data-size=icon] .dock .mic svg { width: 17px; height: 17px; }
-/* the settings wheel over the speaker, where a browser tab has its language (which, here, is the wheel's first line) */
-.dock .set { grid-row: 1; grid-column: 1; display: grid; grid-template-rows: 1fr 1fr; border-right: 2px solid var(--dock-ink); }
-.dock .set button { display: grid; place-items: center; min-width: 0; }
-.dock .set svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-html[data-size=page] .dock .set button + button { border-top: 2px solid var(--dock-ink); }
-.dock .set button:hover { background: color-mix(in oklab, var(--dock-ink) 22%, transparent); }
-.dock .set .mute[aria-pressed=false] .off, .dock .set .mute[aria-pressed=true] .on { display: none; }
-html:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .mic { grid-area: 1 / 1; width: 40px; height: 40px; box-shadow: none; }
-html:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .mic svg { width: 20px; height: 20px; }
-html:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .say { position: fixed; right: 10px; left: 10px; top: auto; bottom: 10px; width: auto; padding: 6px 10px; }
-html[data-size=title]:not([data-shell]) .dock { top: calc(50% - 22px); }
-html[data-size=title] .dock .say { right: 92px; }
-
-/* ── as a desktop widget (data-shell: the Electron window, widget-electron/surfaces.js): the desktop shows through.
-   --solid is the agent's opacity; what is read (cards, contents) never goes below 88%. ── */
-html[data-shell] { --solid: 72%; --read: max(var(--solid), 88%); background: transparent; scrollbar-width: none; }
-html[data-shell] body { background: transparent; }
-html[data-shell] .cover, html[data-shell] .card > header { background: color-mix(in srgb, var(--agent) var(--solid), transparent); }
+{{surface_css}}
+/* what of this page the desktop shows through */
+html[data-shell]:not([data-door]) .cover, html[data-shell] .card > header { background: color-mix(in srgb, var(--agent) var(--solid), transparent); }
 html[data-shell] .contents { background: color-mix(in srgb, var(--paper) var(--read), transparent); }
 html[data-shell] .card { background: none; }
 html[data-shell] .card > .body { background: color-mix(in srgb, var(--sheet) var(--read), transparent); }
 html[data-shell] .cards { padding-bottom: 0; }
 html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-select: none; user-select: none; }
-.grip { position: fixed; right: 0; bottom: 0; z-index: 11; width: 24px; height: 24px; cursor: nwse-resize; touch-action: none; color: var(--on-agent); opacity: .5; }
-.grip::before { content: ""; position: absolute; inset: 8px 4px 4px 8px; background: currentColor; clip-path: polygon(100% 0, 100% 100%, 0 100%); box-shadow: none; }
-.grip:hover { opacity: 1; }
-html[data-size=page] .grip { color: var(--accent); }
-
-/* ── the door: the widget's desktop is not the one on screen. The window fills that desktop and is seen from afar, in
-   Mission Control, the size of a stamp: the color, the name, and .door if the agent wrote one. Nothing else. ── */
-html[data-door], html[data-door] body { overflow: hidden; }
-html[data-door] body > :not(.cover) { display: none; }
-html[data-door] .cover { min-height: 100svh; height: 100svh; background: var(--agent); grid-template-rows: auto 1fr; align-content: start; }
-html[data-door] .cover .masthead { display: block; padding: 6vmin 4vw 0; }
-html[data-door] .cover :is(.cover-text, .icon) { display: none; }
-html[data-door] .cover .door { display: block; align-self: end; padding: 0 4vw 6vmin; font: 800 9vmin/1 var(--display); letter-spacing: -.03em; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; } }
 </style>
 <!-- /las:head -->
@@ -300,6 +241,7 @@ html[data-door] .cover .door { display: block; align-self: end; padding: 0 4vw 6
 <!-- las:script — rewritten by `las page` -->
 <script>
 (() => {
+{{surface_js}}
   // kind: page | archive | card (one card exported to share: no live parts, no navigation)
   // root.lang is the cards' language (the agent's); LAS's own labels and dates follow las-ui-lang (`las lang`).
   const root = document.documentElement, ui = document.querySelector('meta[name=las-ui-lang]')?.content || root.lang;
@@ -343,7 +285,6 @@ html[data-door] .cover .door { display: block; align-self: end; padding: 0 4vw 6
 
   // One page for every size of window: its name goes in data-size and the style does the rest.
   const shell = !archive && window.lasShell || null;   // the desktop widget's window (widget-electron/surface-preload.js)
-  const sizeOf = (w, h) => w <= 140 && h <= 140 ? 'icon' : h < 130 ? 'title' : h < 280 ? 'notice' : h < 480 && w <= 600 ? 'glance' : 'page';
 
   // The name fills the cover, whatever its length.
   const head = $('.masthead'), cover = $('.cover');
@@ -352,19 +293,19 @@ html[data-door] .cover .door { display: block; align-self: end; padding: 0 4vw 6
   const fit = () => {
     if (archive) return;
     const door = 'door' in root.dataset;
-    root.dataset.size = door ? 'page' : sizeOf(innerWidth, innerHeight);
+    root.dataset.size = door ? 'page' : lasSize(innerWidth, innerHeight);
     root.title = root.dataset.size === 'icon' ? head.textContent.trim() : '';
+    if (lasFitSmall(head, cover, !!shell)) { cover.style.setProperty('--clear', '0px'); return; }
     head.style.fontSize = '100px'; head.style.width = 'max-content';
     // the dock sits at the top right: the name's right edge stops short of it (~136px dock + its margin + a gap)
-    const s = getComputedStyle(head), pad = parseFloat(s.paddingLeft) * 2, text = head.offsetWidth - pad, size = root.dataset.size, small = size !== 'page';
-    const dock = door ? 0 : (small ? (shell ? 94 : 62) : 176) - parseFloat(s.paddingLeft);
+    const s = getComputedStyle(head), pad = parseFloat(s.paddingLeft) * 2, text = head.offsetWidth - pad, dock = 176 - parseFloat(s.paddingLeft);
     head.style.width = '';
     // as wide as the cover, but never taller than ~a third of the screen: a short, wide window (a monitor zoomed out,
     // a phone on its side) keeps the deck and the first cards in sight
-    head.style.fontSize = Math.min(100 * (cover.clientWidth - pad - Math.max(0, dock)) / text, innerHeight * (door ? .6 : size === 'title' ? .7 : size === 'notice' ? .36 : innerWidth > innerHeight * 1.4 ? .3 : .5)) + 'px';
+    head.style.fontSize = Math.min(100 * (cover.clientWidth - pad - Math.max(0, dock)) / text, innerHeight * (innerWidth > innerHeight * 1.4 ? .3 : .5)) + 'px';
     // a narrow cover: the text starts below the dock, not behind it
     const under = dockEl?.offsetTop + dockEl?.offsetHeight + 14 - head.offsetTop - head.offsetHeight;
-    cover.style.setProperty('--clear', size === 'page' && innerWidth < 900 && under > 0 ? under + 'px' : '0px');
+    cover.style.setProperty('--clear', innerWidth < 900 && under > 0 ? under + 'px' : '0px');
   };
 
   // Cover art: a halftone of sound waves, printed in the agent's ink. The name seeds it, so every agent has its own.
@@ -393,36 +334,6 @@ html[data-door] .cover .door { display: block; align-self: end; padding: 0 4vw 6
     layout(); document.fonts.ready.then(layout); addEventListener('resize', layout);
     new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(cover);
     if (!still) requestAnimationFrame(loop);
-  }
-
-  if (shell) {
-    root.dataset.shell = '';
-    const solid = p => { if (p && p.opacity != null) root.style.setProperty('--solid', Math.round(p.opacity * 100) + '%'); };
-    let at = 0;
-    const door = on => {   // the reader comes back to the line they left
-      if (on === 'door' in root.dataset) return;
-      if (on) { at = scrollY; root.dataset.door = ''; } else delete root.dataset.door;
-      layout();
-      if (!on) { scrollTo({ top: at, behavior: 'instant' }); document.dispatchEvent(new CustomEvent('las:look')); }
-    };
-    shell.onDoor(door); shell.onPrefs(solid);
-    shell.state().then(s => { solid(s); if (s) door(s.door); });
-    // The cover and the cards' headers carry the window; the corner sizes it. Screen pixels: the page moves under the hand.
-    const gesture = (el, kind, skip) => el.addEventListener('pointerdown', e => {
-      if (e.button || e.ctrlKey || (skip && e.target.closest(skip))) return;
-      const from = kind === 'resize' ? el : e.target.closest('.cover, .card > header');
-      if (!from) return;
-      from.setPointerCapture(e.pointerId);
-      const x = e.screenX, y = e.screenY, tell = phase => ev => shell.gesture(phase, kind, ev.screenX - x, ev.screenY - y);
-      const move = tell('move'), end = ev => { for (const [t, f] of on) from.removeEventListener(t, f); shell.gesture('end', kind, 0, 0); };
-      const on = [['pointermove', move], ['pointerup', end], ['pointercancel', end]];
-      for (const [t, f] of on) from.addEventListener(t, f);
-      shell.gesture('start', kind, 0, 0);
-    });
-    gesture(document.body, 'move', 'button, a, input, select, textarea, summary, .glance, .share-menu, .dock, .grip');
-    gesture(document.body.appendChild(make('div', { className: 'grip', title: es ? 'Tamaño' : 'Size' })), 'resize');
-    cover.addEventListener('dblclick', e => { if (!e.target.closest('button, a, input, select, textarea, .glance')) shell.next(root.dataset.size); });
-    addEventListener('contextmenu', e => { e.preventDefault(); shell.menu(es); });
   }
 
   // Copy: a button on every block, on the card, on each table, row and column. What lands on the clipboard is the
@@ -526,20 +437,7 @@ html[data-door] .cover .door { display: block; align-self: end; padding: 0 4vw 6
     }
     dock().append(sw);
   }
-  // On the desktop the wheel takes the language's place (it opens the window's menu: language, how it stays, sizes),
-  // with the agent's voice under it: one press silences it, the same setting as the classic widget's.
-  if (shell) {
-    const set = dock().appendChild(make('div', { className: 'set' }));
-    const gear = set.appendChild(make('button', { type: 'button', title: es ? 'Configuración' : 'Settings',
-      innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/><circle cx="12" cy="12" r="6.4"/></svg>' }));
-    const mute = set.appendChild(make('button', { type: 'button', className: 'mute',
-      innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500z"/><path class="on" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="off" d="M16 9.500l5 5M21 9.500l-5 5"/></svg>' }));
-    const heard = p => { if (!p || p.mute == null) return; mute.setAttribute('aria-pressed', String(!!p.mute)); mute.title = p.mute ? (es ? 'En silencio: tocá para que hable' : 'Muted: press to let it speak') : (es ? 'Silenciar a este agente' : 'Mute this agent'); mute.setAttribute('aria-label', mute.title); };
-    gear.setAttribute('aria-label', gear.title); heard({ mute: false });
-    gear.addEventListener('click', () => shell.menu(es));
-    mute.addEventListener('click', () => { const on = mute.getAttribute('aria-pressed') !== 'true'; heard({ mute: on }); shell.mute(on); });
-    shell.onPrefs(heard); shell.state().then(heard);
-  }
+  if (shell) lasSurface({ es, shell, cover, layout, dock: dock(), carry: '.cover, .card > header' });
   // Pins: the backend keeps them (/agents/<name>/pins), so the Mac's tab and the phone show the same cards on top.
   const pinBase = (location.pathname.startsWith('/device/') ? '/device' : '') + `/agents/${encodeURIComponent(pageAgentName)}/pins`;
   let pins = [];
@@ -768,7 +666,7 @@ html[data-door] .cover .door { display: block; align-self: end; padding: 0 4vw 6
 
   // One live tab per view (an agent: this page or its zoom on the LAS page): a newer copy (opened by `las page` where the browser can't be asked for its tabs)
   // takes over, and this older one closes itself if it can, or steps aside with a way back.
-  if ('BroadcastChannel' in window && !single && window.top === window) {   // an iframe (the society view's zoom) is not a tab
+  if ('BroadcastChannel' in window && !single && !shell && window.top === window) {   // an iframe (the society view's zoom) is not a tab
     // the same channel as the LAS page: this agent's page and its zoom there are one view
     const bc = new BroadcastChannel('las-tabs'), born = Date.now(), view = named && !archive ? 'agent:' + named.toLowerCase() : 'page:' + location.pathname;
     bc.postMessage({ view, hello: born });

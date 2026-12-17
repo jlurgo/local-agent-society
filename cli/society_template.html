@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&display=swap">
 <style>
+{{surface_css}}
 /* The page itself is printed in a neutral ink; every card re-inks itself with its agent's color (.ink). */
 :root {
   --agent: #1f2050; /* the app icon's navy (widget-electron/build/icon.png): the LAS page is printed in it like an agent page in its color */
@@ -59,6 +60,7 @@ html.zoomed { overflow: hidden; }
 .mast .kicker { font: 800 clamp(22px, 2.2vw, 30px)/1.1 var(--display); letter-spacing: -.01em; padding-bottom: 12px; border-bottom: 3px solid currentColor; }
 .mast .deck { font: 700 clamp(24px, 2.6vw, 38px)/1.12 var(--display); letter-spacing: -.02em; text-wrap: balance; }
 .mast .sum { font: 500 17px/1.4 var(--display); opacity: .9; } .mast .sum b { font-weight: 800; }
+html[data-size=icon] .mast .icon { font-size: 31vw; }
 /* Wide (a big monitor, or a corner of one zoomed out): the text sits beside LAS, so the cover is one strip and the
    agents start higher; the cards then take the whole width, as many columns as fit. */
 @media (min-width: 1500px) {
@@ -229,6 +231,22 @@ svg.talkwire path { fill: none; stroke: var(--agent); stroke-width: 4; stroke-li
 svg.talkwire circle { fill: var(--agent); }
 svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
 
+/* ── the LAS page as a widget and at the small sizes (surface.css has what it shares with an agent's page) ── */
+html[data-shell]:not([data-door]) #society { background: color-mix(in srgb, var(--agent) var(--solid), transparent); }
+html[data-shell] .mast { cursor: default; -webkit-user-select: none; user-select: none; }
+html:is([data-size=icon], [data-size=title], [data-size=notice], [data-door]) :is(.society, .zoom, .talkwire) { display: none !important; }
+html[data-door] :is(.talking, .grip) { display: none; }
+html[data-door] .mast.cover { background: none; }   /* the halftone is the sheet's, behind it */
+html:is([data-size=title], [data-size=notice], [data-size=glance], [data-door]) .mast { grid-template-columns: minmax(0, 1fr); align-items: start; }
+html[data-size=title] .mast { align-items: center; }
+html[data-size=glance] .mast .deck { display: none; }
+.mast .glance { display: none; }
+html[data-size=glance] .mast .glance { display: grid; gap: 2px; }
+.mast .glance a { display: grid; grid-template-columns: 12px auto minmax(0, 1fr); gap: 9px; align-items: center; padding: 7px 0; border-top: 2px solid oklch(1 0 0 / .3); font: 700 17px/1.2 var(--display); }
+.mast .glance a::before { content: ""; width: 12px; height: 12px; background: var(--agent); box-shadow: 0 0 0 1.5px oklch(1 0 0 / .6); }
+.mast .glance span { font-weight: 450; font-size: 15px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .talking { inset: auto 6px 6px; max-width: none; padding: 6px 10px; font-size: 14px; box-shadow: none; }
+html[data-size=icon] .talking { display: none; }
 .empty-society { font: 700 clamp(24px, 3vw, 36px)/1.2 var(--display); max-width: 30ch; padding: 40px 0; }
 
 @media (max-width: 520px) {
@@ -245,12 +263,14 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
 <body>
 <main id="society">
   <canvas class="art" aria-hidden="true"></canvas>
-  <header class="mast">
-    <h1>LAS</h1>
+  <header class="mast cover">
+    <h1 class="masthead">LAS</h1>
+    <div class="icon" aria-hidden="true">LAS</div>
     <div class="cover-text">
       <p class="kicker">Local Agent Society</p>
       <p class="deck"></p>
-      <p class="sum"></p>
+      <p class="sum now"></p>
+      <div class="glance"></div>
     </div>
   </header>
   <div class="society">
@@ -273,6 +293,8 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
 </div>
 <script>
 (() => {
+{{surface_js}}
+  const shell = window.lasShell || null;   // the desktop widget's window (widget-electron/surfaces.js)
   const root = document.documentElement, es = root.lang.startsWith('es');
   const T = es ? {
     deck: 'Todos los agentes de esta Mac en un solo lugar: quién está trabajando, en qué, y un micrófono para hablarle a cualquiera.',
@@ -290,7 +312,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     noMic: 'El navegador no dio el micrófono. Permitilo en el candado de la barra de direcciones.',
     empty: 'Todavía no hay agentes en esta Mac. Creá uno con las agent new.', idle: 'en reposo', away: 'en otra máquina',
     focusNote: t => `Tocá #${t} de nuevo para ver a todos.`,
-    everyone: 'Todos los agentes', float: 'Flotar', unfloat: 'Volver a la ventana grande', floatHint: 'Flotar: esta página en una ventanita siempre encima',
+    everyone: 'Todos los agentes', float: 'Flotar', unfloat: 'Volver a la ventana grande', floatHint: 'Convertir en widget: LAS en tu escritorio',
   } : {
     deck: 'Every agent on this Mac in one place: who is working, on what, and one mic to talk to any of them.',
     pins: 'Pinned',
@@ -307,7 +329,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     noMic: 'The browser gave no microphone. Allow it from the lock in the address bar.',
     empty: 'No agents on this Mac yet. Make one with las agent new.', idle: 'idle', away: 'on another machine',
     focusNote: t => `Tap #${t} again to see everyone.`,
-    everyone: 'Every agent', float: 'Float', unfloat: 'Back to the big window', floatHint: 'Float: this page in a small always-on-top window',
+    everyone: 'Every agent', float: 'Float', unfloat: 'Back to the big window', floatHint: 'Make it a widget: LAS on your desktop',
   };
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -438,13 +460,17 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   // window is open (a press closes it); inside the floating window it folds back: back to the big window.
   const floatBtn = oneMic.appendChild(make('button', { type: 'button', className: 'float' }));
   const syncFloat = () => {
-    floatBtn.hidden = !floating && !('documentPictureInPicture' in window);
-    floatBtn.classList.toggle('back', !!(floating || pipWin));
-    floatBtn.title = floating || pipWin ? T.unfloat : T.floatHint; floatBtn.setAttribute('aria-label', floatBtn.title);
+    floatBtn.hidden = device && !floating;
+    floatBtn.classList.toggle('back', !!(floating || shell || pipWin));
+    floatBtn.title = shell ? (es ? 'Volver al navegador' : 'Back to the browser') : floating || pipWin ? T.unfloat : T.floatHint; floatBtn.setAttribute('aria-label', floatBtn.title);
   };
   floatBtn.addEventListener('click', async () => {
+    if (shell) return shell.toBrowser();
     if (floating) { try { top.close(); } catch {} return; }
     if (pipWin) return pipWin.close();
+    // The desktop widget when this machine runs it; else the browser's own small window.
+    try { if ((await fetch('/society/page-widget', { method: 'POST' })).ok) return; } catch {}
+    if (!('documentPictureInPicture' in window)) return;
     try {
       const w = await documentPictureInPicture.requestWindow({ width: 420, height: 640 });
       w.document.title = 'LAS';
@@ -511,6 +537,9 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     const awake = all.filter(a => !isWorking(a) && !shelf(a)), asleep = all.filter(a => !isWorking(a) && shelf(a));
     const sum = $('.sum'); sum.replaceChildren(make('b', { textContent: T.agents(all.length) }), T.on(S.env) + '. ',
       working.length ? T.busy(working.length) + (awake.length ? ', ' : '.') : '', awake.length ? T.open(awake.length) + '.' : '');
+    $('.mast .glance').replaceChildren(...working.map(a => {
+      const l = inked(make('a', { href: urlOf(a.name) }, a.name, make('span', { textContent: a.sessions.map(s => s.title).filter(Boolean).join(', ') })), a);
+      l.dataset.open = a.name; return l; }));
     renderPins();
     // Two kinds of friendship: peers (chosen, shown inside an agent) and containment (folders). On the general
     // view containment is the layout: a container's card is followed by the cards of the agents inside it.
@@ -793,7 +822,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   bindMic(document, window);
 
   // ── LAS's language: EN | ES on the cover; writes `las lang` (POST /settings/lang) and reloads ──
-  if (/^https?:$/.test(location.protocol)) {
+  if (!shell && /^https?:$/.test(location.protocol)) {
     const sw = make('div', { className: 'lang', role: 'group', ariaLabel: es ? 'Idioma de LAS' : 'LAS language' });
     for (const [code, label, name] of [['en', 'EN', 'English'], ['es', 'ES', 'Español']]) {
       const b = sw.appendChild(make('button', { type: 'button', textContent: label, title: name, lang: code }));
@@ -824,7 +853,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     const size = () => {
       const d = Math.min(devicePixelRatio, 2); W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
       CW = cover.clientWidth; CH = cover.clientHeight;
-      quiet = CW < 900 ? 0 : Math.max(head.offsetLeft + head.offsetWidth * .9, text.offsetTop < head.offsetTop + head.offsetHeight * .5 ? text.offsetLeft + text.offsetWidth : 0, CW * .42);
+      quiet = 'door' in root.dataset || CW < 900 ? 0 : Math.max(head.offsetLeft + head.offsetWidth * .9, text.offsetTop < head.offsetTop + head.offsetHeight * .5 ? text.offsetLeft + text.offsetWidth : 0, CW * .42);
     };
     const draw = t => {
       // The halftone owns the right of the sheet, from the top of the cover to the end of the agents; the left
@@ -832,8 +861,8 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
       const box = sheet.getBoundingClientRect(), top = Math.max(0, box.top), bottom = Math.min(H, box.bottom);
       g.clearRect(0, 0, W, H);
       if (bottom <= top) return;
-      const step = Math.max(12, CW / 90), m = Math.max(CW, CH), narrow = CW < 900;
-      g.fillStyle = MINT; g.globalAlpha = narrow ? .2 : .95; g.beginPath();
+      const step = Math.max(12, CW / 90), m = Math.max(CW, CH), door = 'door' in root.dataset, narrow = CW < 900, name = head.offsetTop + head.offsetHeight + step;
+      g.fillStyle = MINT; g.globalAlpha = door ? .95 : narrow ? .2 : .95; g.beginPath();
       const row = step * .866, r0 = Math.max(0, Math.floor((top - box.top) / row) - 1);
       for (let r = r0, py = r0 * row; py + box.top < bottom + step; py += row, r++) {
         const y = py + box.top;
@@ -842,7 +871,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
           // the cover keeps its quiet zone for LAS and its text; below it the field opens to the right ~58% of the
           // sheet (behind the cards), easing over 400px so it never starts at a hard edge
           const k = Math.min(1, Math.max(0, (py - CH) / 400)), q = quiet + (CW * .42 - quiet) * k;
-          const edge = narrow ? 1 : Math.min(1, Math.max(0, (x - q) / (CW * .2)));
+          const edge = door ? Math.min(1, Math.max(0, (py - name) / 160)) : narrow ? 1 : Math.min(1, Math.max(0, (x - q) / (CW * .2)));
           const rad = step * .6 * edge * Math.max(0, (a / 3 + .85) / 1.85);
           if (rad > .5) { g.moveTo(x + rad, y); g.arc(x, y, rad, 0, 7); }
         }
@@ -850,9 +879,14 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
       g.fill();
       shown = scrollY;
     };
-    const loop = ms => { if (!current && (ms - last > 33 || scrollY !== shown)) { if (ms - last > 33) last = ms; draw(last / 1400); } requestAnimationFrame(loop); };
-    const layout = () => { size(); draw(last / 1400); };
+    const loop = ms => { if (!current && !('door' in root.dataset) && (ms - last > 33 || scrollY !== shown)) { if (ms - last > 33) last = ms; draw(last / 1400); } requestAnimationFrame(loop); };
+    const layout = () => {
+      if (!device) root.dataset.size = 'door' in root.dataset ? 'page' : lasSize(innerWidth, innerHeight);
+      root.title = root.dataset.size === 'icon' ? 'Local Agent Society' : '';
+      head.style.fontSize = ''; if (!device) lasFitSmall(head, cover, !!shell);
+      size(); draw(last / 1400); };
     layout(); document.fonts.ready.then(layout); addEventListener('resize', layout);
+    if (shell) lasSurface({ es, shell, cover, layout, dock: oneMic, carry: '.mast, .hero, .band > h2', muteLabel: es ? 'Silenciar a todos los agentes' : 'Mute every agent' });
     new ResizeObserver(() => layout()).observe(cover);   // the cover's text arrives with the state
     // still: drawn once, and again on every scroll (it is the page's print, it must move with it)
     if (still) addEventListener('scroll', () => draw(last / 1400), { passive: true });
@@ -861,12 +895,14 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
 
   // ── state: one call, polled; a 304 (or the same body) changes nothing on screen ──
   const load = async () => {
-    if ((document.hidden && !floating) || rec) return;
+    if ((document.hidden && !floating && !shell) || rec) return;
     try {
       const res = await fetch(`${base}/society/state`, { cache: 'no-store', headers: etag ? { 'If-None-Match': etag } : {} });
       if (res.status === 304 || !res.ok) return;
       etag = res.headers.get('ETag') || '';
-      S = await res.json(); byName = new Map(S.agents.map(a => [a.name, a]));
+      const spoke = S.locale; S = await res.json();
+      if (spoke && S.locale !== spoke) return location.reload();   // `las lang` changed
+      byName = new Map(S.agents.map(a => [a.name, a]));
     } catch { return; }
     if (current && !byName.has(current)) { history.replaceState({}, '', urlOf(null)); return show(null, false); }
     if (current) renderAgent(current); else renderSociety();
@@ -875,7 +911,7 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
   // agents live in different tabs side by side; the same one opened again takes over, and the older tab closes or
   // steps aside — never the same agent in two places unnoticed. A tab that moves to another agent re-announces.
   window.lasView = null;
-  if ('BroadcastChannel' in window && window.top === window) {
+  if ('BroadcastChannel' in window && !shell && window.top === window) {
     const bc = new BroadcastChannel('las-tabs');
     let view = null, born = 0;
     window.lasView = v => { if (v === view) return; view = v; born = Date.now(); bc.postMessage({ view, hello: born }); };
@@ -898,8 +934,10 @@ svg.talkwire { filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #000); }
     const n = hashName();
     if (!history.state) history.replaceState({ agent: n }, '', location.href);
     if (n) await show(n, false);
-    document.fonts?.ready.then(() => requestAnimationFrame(wire));
-    setInterval(() => { load(); if (!current) requestAnimationFrame(wire); }, 4000);
+    // Pushed by the backend the moment something changes; the slow look below is for what it doesn't watch.
+    const live = () => { const ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/live'); ws.onmessage = load; ws.onclose = () => setTimeout(live, 2000); };
+    if (!device && /^https?:$/.test(location.protocol)) live();
+    setInterval(() => { load(); }, 4000);
     document.addEventListener('visibilitychange', load);
   })();
 })();

@@ -67,6 +67,15 @@ def test_las_page_opens_the_widget_and_a_tab_only_when_asked_or_without_the_app(
     assert opened == [("widget", "Test <Agent>", "icon"), ("tab", mod.PAGE), ("tab", mod.PAGE)]
 
 
+def test_outside_an_agent_folder_or_with_home_it_is_the_las_page(agent, tmp_path_factory, monkeypatch):
+    opened = []
+    monkeypatch.setattr(mod, "_open_widget", lambda name, size=None: opened.append((name, size)) or True)
+    las("--home", "--size", "glance")
+    monkeypatch.chdir(tmp_path_factory.mktemp("nobody"))
+    las()
+    assert opened == [(None, "glance"), (None, None)]
+
+
 def test_the_cli_sizes_are_the_windows_own():
     from pathlib import Path
     js = (Path(mod.__file__).resolve().parents[2] / "widget-electron" / "surfaces.js").read_text()
@@ -128,7 +137,7 @@ def test_newest_first_and_a_card_returns_from_the_archive_to_its_place(agent):
 def test_outside_an_agent_folder_it_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "find_nearest_agent_dir", lambda _cwd: None)
     monkeypatch.chdir(tmp_path)
-    assert ".las-agent.json" in las("--no-open", ok=False)
+    assert ".las-agent.json" in las("list", ok=False)
 
 
 def test_the_first_days_names_are_renamed_with_their_cards_and_images(agent):

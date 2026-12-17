@@ -159,7 +159,7 @@ def test_the_page_frames_only_agent_pages(app):
 def test_the_template_has_no_unfilled_placeholders_but_lang():
     text = (Path(__file__).parent.parent / "cli" / "society_template.html").read_text(encoding="utf-8")
     import re
-    assert set(re.findall(r"\{\{(\w+)\}\}", text)) == {"lang"}
+    assert set(re.findall(r"\{\{(\w+)\}\}", text)) == {"lang", "surface_css", "surface_js"}
 
 
 # ── las society ──
@@ -372,3 +372,12 @@ def test_a_page_has_one_address_for_a_browser_tab(app, monkeypatch):
     monkeypatch.setattr(main, "_door_answers", lambda url: False)
     assert at("/agents/Relay/page/", "las.localhost:8700").headers["location"] == "http://las.localhost:8700/relay/"
     assert at("/relay/", "las.localhost:8700").status_code == 200
+
+
+def test_the_las_page_shares_the_widget_pieces_with_every_agent_page_and_is_told_of_changes(app):
+    main, client, session = app
+    home = client.get("/").text
+    assert "{{" not in home and "const lasSurface" in home and "html[data-door]" in home
+    with client.websocket_connect("/live") as ws:
+        session("Relay", "s1", "Fix the arm")
+        assert ws.receive_text() == "changed"

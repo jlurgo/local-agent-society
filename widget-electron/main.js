@@ -48,7 +48,7 @@ const { spawn, execFile } = require('node:child_process');
 const Store = require('electron-store');
 const { createTray, fetchMuteAll, setMuteAll } = require('./tray');
 const { createBubbles } = require('./bubbles');
-const { createSurfaces } = require('./surfaces');
+const { createSurfaces, HOME } = require('./surfaces');
 const spaces = require('./lib/spaces');
 
 // Real protocol scheme, claimed by this Electron app as of the full cutover
@@ -284,6 +284,11 @@ function handleProtocolUrl(rawUrl) {
   // `las map global` — every agent of the Mac; no agent behind it.
   if (action === 'global') {
     openGlobalMapWindow();
+    return;
+  }
+  // `las page --home`: the LAS page, every agent, as a widget.
+  if (action === 'page-home') {
+    surfaceWindows.open(HOME, { size: parsed.searchParams.get('size') });
     return;
   }
   if (!name) return;
@@ -1123,6 +1128,7 @@ const surfaceWindows = createSurfaces({
     const next = setPrefs(name, patch);
     for (const w of [windows.get(name), popups.get(name), surfaces.get(name)]) if (w && !w.isDestroyed()) w.webContents.send('prefs:changed', next);
   },
+  muteAll: { get: () => fetchMuteAll(REGISTRY_URL), set: (on) => setMuteAll(REGISTRY_URL, on) },
   isGrown: (win) => occlusionExpandedWindows.has(win),
   boundsOnScreen,
   onClosed: showTwin,

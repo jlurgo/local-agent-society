@@ -1999,7 +1999,8 @@ def society_page():
     from cli.society import las_locale
     registry = load_json(REGISTRY_FILE, {})
     lang = las_locale([_agent_config(n, registry).get("locale") for n in registry])
-    page = SOCIETY_TEMPLATE.read_text(encoding="utf-8").replace("{{lang}}", lang)
+    from cli.surface import with_surface
+    page = with_surface(SOCIETY_TEMPLATE.read_text(encoding="utf-8")).replace("{{lang}}", lang)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 
@@ -2375,20 +2376,24 @@ LIVE_LOOK_S = 0.02   # a stat() per file: microseconds, the same on macOS, Windo
 
 
 @app.websocket("/live")
-async def live(ws: WebSocket, page: str):
+async def live(ws: WebSocket, page: Optional[str] = None):
     """Push, not poll: an open page is told the moment its file changes (docs/adr/0010).
-    It then asks for the page with its ETag and repaints only what is different."""
+    It then asks for the page with its ETag and repaints only what is different.
+    Without `page`, the LAS page: told when an agent, a session, a pin or who is speaking changes."""
     origin = ws.headers.get("origin")
     if origin and not re.fullmatch(LOCAL_ORIGIN, origin):   # a WebSocket has no CORS: any site could open one
         await ws.close(1008)
         return
     from cli.society import SETTINGS_FILE
-    try:
-        file = _page_file(page, "")
-    except HTTPException:
-        await ws.close(1008)
-        return
-    watched = (file, file.parent / ".las-agent.json", SETTINGS_FILE)   # the last two decide its language
+    if page is None:
+        watched = (REGISTRY_FILE, SESSIONS_FILE, INACTIVE_FILE, ARCHIVED_AGENTS_FILE, SETTINGS_FILE)
+    else:
+        try:
+            file = _page_file(page, "")
+        except HTTPException:
+            await ws.close(1008)
+            return
+        watched = (file, file.parent / ".las-agent.json", SETTINGS_FILE)   # the last two decide its language
 
     def version():
         seen = []
@@ -2398,7 +2403,7 @@ async def live(ws: WebSocket, page: str):
                 seen.append((st.st_mtime_ns, st.st_size))
             except OSError:   # between the delete and the rename of an atomic save
                 seen.append(None)
-        return seen
+        return seen if page is not None else [*seen, *sorted(_speaking_now())]
 
     await ws.accept()
     last = version()
@@ -2411,7 +2416,7 @@ async def live(ws: WebSocket, page: str):
                     return
                 gone = asyncio.create_task(ws.receive())
             now = version()
-            if now != last and now[0] is not None:
+            if now != last and (page is None or now[0] is not None):
                 last = now
                 await ws.send_text("changed")
     except Exception:   # the tab went away mid-send
@@ -2427,9 +2432,22 @@ def agent_page_widget(name: str, request: Request):
     if origin and not re.fullmatch(LOCAL_ORIGIN, origin):
         raise HTTPException(403, "only this machine can open a widget")
     _page_file(name, "")
-    if sys.platform != "darwin":   # elsewhere the backend may run without a desktop: the page floats in the browser
+    return _open_page_widget(f"{urllib.parse.quote(name, safe='')}?action=page")
+
+
+@app.post("/society/page-widget")
+def society_page_widget(request: Request):
+    """Turn the LAS page into a widget on the desktop on screen (the fold of its dock, `las page --home`)."""
+    origin = request.headers.get("origin")
+    if origin and not re.fullmatch(LOCAL_ORIGIN, origin):
+        raise HTTPException(403, "only this machine can open a widget")
+    return _open_page_widget("society?action=page-home")
+
+
+def _open_page_widget(target: str) -> dict:
+    if _sys.platform != "darwin":   # elsewhere the backend may run without a desktop: the page floats in the browser
         raise HTTPException(501, "not from the backend on this system")
-    done = subprocess.run(["open", f"localagentsociety://{urllib.parse.quote(name, safe='')}?action=page"], capture_output=True, timeout=10)
+    done = subprocess.run(["open", f"localagentsociety://{target}"], capture_output=True, timeout=10)
     if done.returncode:
         raise HTTPException(503, "the widget app is not installed")
     return {"ok": True}

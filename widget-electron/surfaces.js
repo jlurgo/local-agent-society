@@ -10,6 +10,9 @@
  * reconciler, which treats a surface like any other widget.
  */
 
+// The LAS page itself (every agent), open as a widget: not an agent, so a key no agent's name can be.
+const HOME = '~las';
+
 const MIN_SIZE = 64;
 const DEFAULT_SIZE = { width: 440, height: 680 };
 const RETRY_MS = 3000;
@@ -25,6 +28,8 @@ const SIZES = [
 
 // Double-click on the top goes round them, small to large: each one, then the whole screen, then the icon again.
 const ROUND = [...SIZES.map((s) => s.id), 'full'];
+
+const OPACITIES = [100, 85, 70, 55, 40];
 
 // How it stays on the desktop.
 const STAYS = [
@@ -75,7 +80,7 @@ function gestureBounds(kind, start, dx, dy) {
   return { ...start, x: Math.round(start.x + dx), y: Math.round(start.y + dy) };
 }
 
-function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, isGrown, boundsOnScreen, onClosed }) {
+function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, isGrown, boundsOnScreen, onClosed }) {
   const { BrowserWindow, Menu, app, ipcMain, screen, shell } = electron;
   const origin = new URL(registryUrl).origin;
   let quitting = false;
@@ -84,7 +89,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   // One object for all of them: an agent's name may hold a dot, which electron-store reads as a path.
   const all = () => store.get('surfaces') || {};
   const save = (name, patch) => { const next = all(); next[name] = { ...next[name], ...patch }; store.set('surfaces', next); };
-  const pagePath = (name) => `/agents/${encodeURIComponent(name)}/page/`;
+  const pagePath = (name) => name === HOME ? '/' : `/agents/${encodeURIComponent(name)}/page/`;
   const ofSender = (event) => [...surfaces.values()].find((w) => !w.isDestroyed() && w.webContents === event.sender);
 
   const stayOf = (name) => (all()[name] || {}).stay || (getPrefs(name).alwaysOnTop === false ? 'window' : 'top');
@@ -119,7 +124,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
       hasShadow: false,          // macOS draws a transparent window's shadow from a stale outline of its content
       fullscreenable: false,     // full screen would be a Space of its own; "whole screen" is the work area
       skipTaskbar: process.platform !== 'win32',
-      title: name,
+      title: name === HOME ? 'LAS' : name,
       webPreferences: { preload: preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
     win.agentName = name;
@@ -150,8 +155,9 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     // This window shows this agent's page and nothing else: any other address is for the browser.
     win.webContents.on('will-navigate', (event, to) => {
       const u = new URL(to);
-      if (u.origin === origin && u.pathname.startsWith(pagePath(name))) return;
+      if (u.origin === origin && (name === HOME ? u.pathname === '/' : u.pathname.startsWith(pagePath(name)))) return;
       event.preventDefault();
+      if (u.origin === origin && u.pathname === '/') { open(HOME); return; }   // ‹ LAS: every agent, as a widget too
       external(to);
     });
     win.webContents.setWindowOpenHandler(({ url: to }) => { external(to); return { action: 'deny' }; });
@@ -191,14 +197,14 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   /** At launch: the ones left open, each on its own Space. */
   function restoreAll(agents) {
     for (const [name, s] of Object.entries(all())) {
-      if (s.open && agents[name] && !agents[name].inactive) open(name, { restore: true });
+      if (s.open && (name === HOME || (agents[name] && !agents[name].inactive))) open(name, { restore: true });
     }
   }
 
   function toBrowser(name) {
     // The one address a human sees (https://las.<machine>/<agent>/), the same `las page --tab` opens.
     fetch(`${origin}/front`).then((r) => r.json()).then((f) => f.url, () => origin)
-      .then((base) => external(`${base}/${encodeURIComponent(name.toLowerCase().replace(/ /g, '-'))}/`));
+      .then((base) => external(`${base}/${name === HOME ? '' : encodeURIComponent(name.toLowerCase().replace(/ /g, '-')) + '/'}`));
     close(name);
   }
 
@@ -207,11 +213,11 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     if (target) win.setBounds(target);
   }
 
-  ipcMain.handle('surface:state', (event) => {
+  ipcMain.handle('surface:state', async (event) => {
     const win = ofSender(event);
     if (!win) return null;
     const { opacity, mute } = getPrefs(win.agentName);
-    return { opacity, mute: !!mute, door: isGrown(win) };
+    return { opacity, mute: win.agentName === HOME ? await muteAll.get() : !!mute, door: isGrown(win) };
   });
 
   ipcMain.on('surface:gesture', (event, phase, kind, dx, dy) => {
@@ -232,7 +238,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     if (target) win.setBounds(underCursor(target, cursor, area));
   });
 
-  ipcMain.on('surface:mute', (event, on) => { const win = ofSender(event); if (win) setPrefs(win.agentName, { mute: on }); });
+  ipcMain.on('surface:mute', (event, on) => { const win = ofSender(event); if (!win) return; if (win.agentName === HOME) muteAll.set(on); else setPrefs(win.agentName, { mute: on }); });
 
   const setLang = (lang) => fetch(`${origin}/settings/lang`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lang }) })
     .catch((err) => log.warn('surface', `language not changed: ${err && err.message}`));
@@ -242,9 +248,13 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     if (!win) return;
     const go = (id, label) => ({ label, click: () => { if (!win.isDestroyed()) resizeTo(win, id); } });
     const stay = stayOf(win.agentName);
+    const solid = Math.round(getPrefs(win.agentName).opacity * 100);
+    const near = OPACITIES.reduce((a, b) => (Math.abs(b - solid) < Math.abs(a - solid) ? b : a));
     Menu.buildFromTemplate([
       { label: es ? 'Idioma' : 'Language', submenu: [['es', 'Español'], ['en', 'English']].map(([code, label]) => (
         { label, type: 'radio', checked: (code === 'es') === es, click: () => { if ((code === 'es') !== es) setLang(code); } })) },
+      { label: es ? 'Transparencia' : 'Transparency', submenu: OPACITIES.map((o) => (
+        { label: o === 100 ? (es ? 'Sin transparencia' : 'None') : `${100 - o} %`, type: 'radio', checked: o === near, click: () => setPrefs(win.agentName, { opacity: o / 100 }) })) },
       { type: 'separator' },
       ...STAYS.map((s) => ({ label: es ? s.es : s.en, type: 'radio', checked: s.id === stay,
         click: () => { if (win.isDestroyed()) return; save(win.agentName, { stay: s.id }); applyStay(win, s.id); } })),
@@ -269,4 +279,4 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   return { open, close, rename, restoreAll, mayUseMic };
 }
 
-module.exports = { createSurfaces, boundsFor, gestureBounds, nextSize, underCursor, SIZES, STAYS, MIN_SIZE };
+module.exports = { createSurfaces, boundsFor, gestureBounds, nextSize, underCursor, SIZES, STAYS, MIN_SIZE, HOME };

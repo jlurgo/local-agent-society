@@ -24,6 +24,7 @@ import click
 
 from cli import society
 from cli.path_utils import agent_config_path, find_nearest_agent_dir
+from cli.surface import with_surface
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "page_template.html"
 PAGE, ARCHIVE, FILES = "communication.html", "communication-archive.html", "communication-files"
@@ -81,7 +82,7 @@ def _render(config: dict, kind: str, archived: int) -> str:
                  else config.get("short_description") or "",
         "long": "" if kind in ("archive", "card") else config.get("long_description") or "",
     }
-    return re.sub(r"\{\{(\w+)\}\}", lambda m: html.escape(values[m[1]]), _read(TEMPLATE))
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: html.escape(values[m[1]]), with_surface(_read(TEMPLATE)))
 
 
 def _region(name: str) -> re.Pattern:
@@ -235,11 +236,11 @@ def _open(path: Path, card_id: str = "") -> None:
 SIZES = ("icon", "title", "notice", "glance", "page", "left", "right", "full")   # widget-electron/surfaces.js
 
 
-def _open_widget(name: str, size: str | None = None) -> bool:
-    """NAME's page as a widget on the desktop on screen. False when this machine has no widget app to ask."""
+def _open_widget(name: str | None, size: str | None = None) -> bool:
+    """NAME's page (None: the LAS page) as a widget on the desktop on screen. False when this machine has no widget app to ask."""
     import sys
     import urllib.parse
-    url = f"localagentsociety://{urllib.parse.quote(name, safe='')}?action=page" + (f"&size={size}" if size else "")
+    url = (f"localagentsociety://{urllib.parse.quote(name, safe='')}?action=page" if name else "localagentsociety://society?action=page-home") + (f"&size={size}" if size else "")
     if sys.platform == "darwin":
         return subprocess.run(["open", url], capture_output=True).returncode == 0
     if sys.platform == "win32":
@@ -256,9 +257,10 @@ def _open_widget(name: str, size: str | None = None) -> bool:
 @click.option("--no-open", is_flag=True, help="Create or refresh it without opening it.")
 @click.option("--tab", is_flag=True, help="Open it as a browser tab instead of a widget on the desktop.")
 @click.option("--size", type=click.Choice(SIZES), help="The widget's size (default: the one it had).")
+@click.option("--home", is_flag=True, help="The LAS page, every agent of this machine (the default outside an agent's folder).")
 @click.option("--agent", "other", help="Another agent's page (default: the agent of this folder).")
 @click.pass_context
-def page(ctx, no_open, tab, size, other):
+def page(ctx, no_open, tab, size, home, other):
     """This agent's visual page (communication.html): create it, take the widget's color, open it on this desktop.
 
     \b
@@ -266,6 +268,7 @@ def page(ctx, no_open, tab, size, other):
       las page --size icon            ... at a size: icon, title, notice, glance, page, left, right, full
       las page --tab                  ... as a browser tab
       las page --agent NAME           ... another agent's
+      las page --home                 the LAS page: every agent (also: las page outside any agent's folder)
       las page list                   the cards: id, dates, where each one is
       las page card ID "Title"        the card about ID: found, brought back from the archive, or created
       las page done ID [--open]       after editing: check it, date it, tell the open tab
@@ -273,6 +276,13 @@ def page(ctx, no_open, tab, size, other):
       las page sync [--all]           give existing pages the current look (las update does --all)
     """
     if ctx.invoked_subcommand:
+        return
+    if home or not (other or find_nearest_agent_dir(Path.cwd())):
+        if tab or not _open_widget(None, size):
+            from cli.commands.open_cmd import target
+            browser.open_once(*target(None))
+        else:
+            click.echo("LAS on this desktop. Double-click its top to change size; the wheel (or a right-click) has the rest.")
         return
     if other:
         from cli import api
