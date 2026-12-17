@@ -236,11 +236,11 @@ def _open(path: Path, card_id: str = "") -> None:
 SIZES = ("icon", "title", "notice", "glance", "page", "left", "right", "full")   # widget-electron/surfaces.js
 
 
-def _open_widget(name: str | None, size: str | None = None) -> bool:
+def _open_widget(name: str | None, size: str | None = None, action: str = "page") -> bool:
     """NAME's page (None: the LAS page) as a widget on the desktop on screen. False when this machine has no widget app to ask."""
     import sys
     import urllib.parse
-    url = (f"localagentsociety://{urllib.parse.quote(name, safe='')}?action=page" if name else "localagentsociety://society?action=page-home") + (f"&size={size}" if size else "")
+    url = (f"localagentsociety://{urllib.parse.quote(name, safe='')}?action={action}" if name else "localagentsociety://society?action=page-home") + (f"&size={size}" if size else "")
     if sys.platform == "darwin":
         return subprocess.run(["open", url], capture_output=True).returncode == 0
     if sys.platform == "win32":
@@ -258,9 +258,11 @@ def _open_widget(name: str | None, size: str | None = None) -> bool:
 @click.option("--tab", is_flag=True, help="Open it as a browser tab instead of a widget on the desktop.")
 @click.option("--size", type=click.Choice(SIZES), help="The widget's size (default: the one it had).")
 @click.option("--home", is_flag=True, help="The LAS page, every agent of this machine (the default outside an agent's folder).")
+@click.option("--replace", is_flag=True, help="Put it where the agent's classic widget is: same desktop, spot and size; that one hides.")
+@click.option("--all", "every", is_flag=True, help="With --replace: every active agent of this machine.")
 @click.option("--agent", "other", help="Another agent's page (default: the agent of this folder).")
 @click.pass_context
-def page(ctx, no_open, tab, size, home, other):
+def page(ctx, no_open, tab, size, home, replace, every, other):
     """This agent's visual page (communication.html): create it, take the widget's color, open it on this desktop.
 
     \b
@@ -268,6 +270,7 @@ def page(ctx, no_open, tab, size, home, other):
       las page --size icon            ... at a size: icon, title, notice, glance, page, left, right, full
       las page --tab                  ... as a browser tab
       las page --agent NAME           ... another agent's
+      las page --replace [--all]      ... in the place of the classic widget, on its own desktop
       las page --home                 the LAS page: every agent (also: las page outside any agent's folder)
       las page list                   the cards: id, dates, where each one is
       las page card ID "Title"        the card about ID: found, brought back from the archive, or created
@@ -277,6 +280,10 @@ def page(ctx, no_open, tab, size, home, other):
     """
     if ctx.invoked_subcommand:
         return
+    if every:
+        if not replace:
+            raise click.ClickException("--all goes with --replace")
+        return _replace_all()
     if home or not (other or find_nearest_agent_dir(Path.cwd())):
         if tab or not _open_widget(None, size):
             from cli.commands.open_cmd import target
@@ -300,10 +307,35 @@ def page(ctx, no_open, tab, size, home, other):
         click.echo("Created. Now fill the welcome slide: the goals list (3 or 4 <li>) between <!-- cover: and <!-- /cover -->.")
     if no_open:
         return
-    if tab or not _open_widget(name, size):
+    if replace:
+        click.echo("In its classic widget's place." if _open_widget(name, action="page-replace") else "This machine has no widget app running.")
+    elif tab or not _open_widget(name, size):
         _open(folder / PAGE)
     else:
         click.echo("On this desktop. Double-click its top to change size; the wheel (or a right-click) has the rest.")
+
+
+def _replace_all() -> None:
+    """Every active agent's classic widget gives its place to the agent's page (created when missing)."""
+    import os
+    import time
+    from cli import api
+    agents = api.get("/agents") or {}
+    put_away = {a.get("name") for a in (api.get("/agents/archived") or {}).get("archived", [])}
+    for name, a in sorted(agents.items()):
+        folder = Path(a.get("path") or "/-none-")
+        if a.get("inactive") or name in put_away or not folder.is_dir():
+            continue
+        try:
+            os.chdir(folder)
+            if _agent()[1].get("name") != name:
+                raise click.ClickException("its folder has no config of its own")
+            created = _ensure()[2]
+            ok = _open_widget(name, action="page-replace")
+            click.echo(f"  {name}: {'page created, ' if created else ''}{'in place' if ok else 'no widget app'}")
+            time.sleep(1.2)   # one window at a time
+        except (click.ClickException, OSError) as e:
+            click.echo(f"  {name}: skipped — {getattr(e, 'message', e)}")
 
 
 @page.command("list")

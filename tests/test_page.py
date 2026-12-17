@@ -76,6 +76,14 @@ def test_outside_an_agent_folder_or_with_home_it_is_the_las_page(agent, tmp_path
     assert opened == [(None, "glance"), (None, None)]
 
 
+def test_replace_asks_for_the_classic_widgets_place(agent, monkeypatch):
+    asked = []
+    monkeypatch.setattr(mod, "_open_widget", lambda name, size=None, action="page": asked.append(action) or True)
+    assert "place" in las("--replace")
+    assert asked == ["page-replace"]
+    las("--all", ok=False)
+
+
 def test_the_cli_sizes_are_the_windows_own():
     from pathlib import Path
     js = (Path(mod.__file__).resolve().parents[2] / "widget-electron" / "surfaces.js").read_text()

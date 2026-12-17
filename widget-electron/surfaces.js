@@ -112,7 +112,7 @@ function gestureBounds(kind, start, dx, dy) {
   return { ...start, x: Math.round(start.x + dx), y: Math.round(start.y + dy) };
 }
 
-function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, volume, openPhones, removeAgent, isGrown, boundsOnScreen, onOpened = () => {}, onClosed, dismiss = () => {} }) {
+function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, volume, openPhones, removeAgent, isGrown, boundsOnScreen, classicPlace = () => null, onOpened = () => {}, onClosed, dismiss = () => {} }) {
   const { BrowserWindow, Menu, app, ipcMain, screen, shell } = electron;
   const origin = new URL(registryUrl).origin;
   let quitting = false;
@@ -135,9 +135,10 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   const external = (url) => { if (/^https?:/.test(url)) shell.openExternal(url); };
 
   /** Open NAME's page as a widget on the current Space (a fresh window: focusing one never moves it between Spaces). */
-  function open(name, { restore = false, size = null } = {}) {
+  function open(name, { restore = false, size = null, place = null } = {}) {
     const old = surfaces.get(name);
     if (old && !old.isDestroyed()) old.destroy();
+    if (place) save(name, { bounds: place.bounds, space: place.space });
     const saved = all()[name] || {};
     const area = screen.getPrimaryDisplay().workArea;
     const bounds = saved.bounds && boundsOnScreen(saved.bounds) ? saved.bounds : {
@@ -149,6 +150,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     if (!saved.bounds) Object.assign(bounds, freeSpot(bounds, [...surfaces.values()].filter((w) => !w.isDestroyed()).map((w) => w.getBounds()), area));
     const win = new BrowserWindow({
       ...bounds,
+      show: !place,
       minWidth: MIN_SIZE,
       minHeight: MIN_SIZE,
       frame: false,
@@ -167,8 +169,13 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     applyStay(win, stayOf(name));
     if (size) resizeTo(win, size);
 
-    if (restore && saved.space != null && !win.follows) {
+    if ((restore || place) && saved.space != null && !win.follows) {
       win.once('show', () => setTimeout(() => spaces.moveWindowToSpace(win, BigInt(saved.space)), 150));
+    }
+    if (place) {   // it lands on another desktop: never seen passing through this one, never taking the keyboard
+      win.setOpacity(0);
+      win.showInactive();
+      setTimeout(() => { if (!win.isDestroyed()) win.setOpacity(1); }, 600);
     }
 
     const url = origin + pagePath(name);
@@ -215,6 +222,15 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     const win = surfaces.get(name);
     save(name, { open: false });
     if (win && !win.isDestroyed()) win.destroy();
+  }
+
+  /** The classic widget's place taken by the page: same desktop, same spot, same size. Nothing to replace: nothing done. */
+  function replace(name) {
+    const page = surfaces.get(name);
+    if (page && !page.isDestroyed()) return;
+    const at = classicPlace(name);
+    if (!at) return;
+    open(name, { place: { bounds: at.bounds, space: at.space != null ? at.space.toString() : null } });
   }
 
   /** Closed for good by its own Close: the agent has no other face to fall back to. */
@@ -383,7 +399,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   const mayUseMic = (webContents, requestingUrl) =>
     ![...surfaces.values()].some((w) => !w.isDestroyed() && w.webContents === webContents) || String(requestingUrl || '').startsWith(origin + '/');
 
-  return { open, close, rename, restoreAll, mayUseMic };
+  return { open, replace, close, rename, restoreAll, mayUseMic };
 }
 
 module.exports = { createSurfaces, boundsFor, freeSpot, panelBounds, cleanPrefs, gestureBounds, nextSize, underCursor, SIZES, STAYS, MIN_SIZE, HOME };

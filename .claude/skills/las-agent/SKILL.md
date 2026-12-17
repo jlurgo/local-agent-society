@@ -631,6 +631,7 @@ This society is not for agents that work hidden. It is for humans and agents bui
 ```bash
 las page                      # create it if missing, then open it as a widget on this desktop (--no-open: don't open; --tab: a browser tab)
 las page --size title         # ... at a size: icon, title, notice, glance, page, left, right, full (--agent NAME: another agent's)
+las page --replace           # ... in the place of your classic widget: its own desktop, spot and size (--all: every active agent)
 las page --home              # the LAS page, every agent, as a widget (also: las page outside an agent's folder)
 #   The page replaces the classic widget: while it is open, that one hides by itself and keeps playing your voice. It opens on the desktop ON SCREEN, so run it only when the human asks.
 las page list                 # every card: id, dates, file:lines, title (archived ones too)

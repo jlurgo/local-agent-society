@@ -297,6 +297,8 @@ function handleProtocolUrl(rawUrl) {
     openMapWindow(name);
   } else if (action === 'page') {
     surfaceWindows.open(name, { size: parsed.searchParams.get('size') });
+  } else if (action === 'page-replace') {
+    surfaceWindows.replace(name);
   } else if (action === 'page-close') {
     surfaceWindows.close(name);
   } else if (action === 'reopen') {
@@ -1139,6 +1141,11 @@ const surfaceWindows = createSurfaces({
   removeAgent: (name) => deleteAgent(name),
   isGrown: (win) => occlusionExpandedWindows.has(win),
   boundsOnScreen,
+  classicPlace: (name) => {
+    const win = windows.get(name);
+    if (!win || win.isDestroyed()) return null;
+    return { bounds: collapsedBounds.get(win) && occlusionExpandedWindows.has(win) ? collapsedBounds.get(win) : win.getBounds(), space: spaces.getSpaceForWindow(win) };
+  },
   onOpened: (name) => {
     if (name !== HOME) {
       // Opened on purpose: not put away any more (the classic widget's ⤓ archives the whole agent, off the LAS page).
