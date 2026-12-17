@@ -3516,6 +3516,8 @@ def _route_send(*, to: str | None, scope: str | None, message: str, source: str,
 
     if not env_name:
         raise HTTPException(status_code=404, detail="Agent not found (and vortex-relay not configured on this machine)")
+    if (refusal := _machine_refusal(sender, to)):
+        raise HTTPException(status_code=403, detail=refusal)
     envelope = {"from": sender, "to": to, "source": source, "text": message, "kind": "vortex-relay-direct", "ts": ts}
     delivered, rejection, notice = _relay_direct_send(env_name, envelope)
     if rejection:
@@ -3523,6 +3525,167 @@ def _route_send(*, to: str | None, scope: str | None, message: str, source: str,
         # straight away — say so now instead of a "sent" that never lands.
         raise HTTPException(status_code=404, detail=f"vortex-relay rejected {to!r}: {rejection}")
     return {"ok": True, "injected": delivered, "mode": "direct", "relayed": True, **({"notice": notice} if notice else {})}
+
+
+# ── trusted machines (docs/adr/0011): one invitation code, and which agent talks with which ──────────────
+
+import machines as _machines
+_machine_rules = _machines.RuleStore(DATA_DIR / "machine-rules.json", load_json, save_json)
+_machine_control = _machines.Control(_vortexia_mqtt_port, _machine_rules, logger)
+threading.Thread(target=_machine_control.start, daemon=True).start()
+VXPAIR_RE = re.compile(r"vxpair:1\?[^\s\"'`<>]+")
+
+
+def _loopback_only(request: Request) -> None:
+    host = request.client.host if request.client else ""
+    if host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+        raise HTTPException(403, "only this computer manages its trusted computers")
+
+
+def _me() -> dict:
+    from cli.commands.pair import my_code
+    code = my_code() or ""
+    _, name, pk = (code.split(":") + ["", "", ""])[:3]
+    return {"name": name or os.environ.get("VORTEXIA_ENV_NAME", ""), "fingerprint": _machines_fingerprint(pk)}
+
+
+def _machines_fingerprint(pk: str) -> str:
+    return "·".join(pk[i:i + 4].upper() for i in range(0, 16, 4)) if len(pk) >= 16 else ""
+
+
+def _parse_invite(text: str) -> dict:
+    """What a pasted invitation says, before joining: whose machine, its fingerprint, until when."""
+    m = VXPAIR_RE.search(text or "")
+    if not m:
+        raise HTTPException(400, "that is not an invitation code — it starts with vxpair:1?")
+    q = urllib.parse.parse_qs(m.group(0).split("?", 1)[1])
+    one = lambda k: (q.get(k) or [""])[0]
+    if one("role") != "env":
+        raise HTTPException(400, "that code is for pairing a phone, not a computer")
+    return {"uri": m.group(0), "name": one("env"), "fingerprint": _machines_fingerprint(one("pk"))}
+
+
+def _remote_agents(env: str) -> list[str]:
+    return sorted({e["agentName"] for e in _relay_directory() if isinstance(e, dict) and e.get("envName") == env and e.get("agentName")}, key=str.casefold)
+
+
+def _machine_view(f: dict) -> dict:
+    env = f.get("envName", "")
+    rules = _machine_rules.rules(env)
+    return {"name": env, "label": f.get("label") or env, "addedAt": f.get("addedAt"), "lastSeen": f.get("lastSeen"),
+            "rules": rules, "everyone": rules == _machines.EVERYONE, "summary": _machines.describe(rules), "agents": _remote_agents(env)}
+
+
+@app.get("/machines")
+def list_machines(request: Request):
+    """This computer, its trusted computers with the rules of each, the template for new ones, live invitations."""
+    _loopback_only(request)
+    _machine_control.start()
+    return {"me": _me(), "machines": [_machine_view(f) for f in _machine_control.machines()],
+            "defaults": _machine_rules.defaults(), "local_agents": sorted(load_json(REGISTRY_FILE, {}), key=str.casefold),
+            "invites": [{"sessionId": k, **v} for k, v in _machine_rules.invites().items()]}
+
+
+class MachineRules(BaseModel):
+    rules: list[dict] = []
+
+
+class InviteRequest(BaseModel):
+    rules: Optional[list[dict]] = None   # None: this machine's template (defaults)
+    label: str = ""
+
+
+class JoinRequest(BaseModel):
+    code: str
+    rules: Optional[list[dict]] = None
+
+
+@app.post("/machines/invite")
+def invite_machine(body: InviteRequest, request: Request):
+    """A single-use code to send by chat; the computer that enters it joins (ADR 0011 §1)."""
+    _loopback_only(request)
+    rules = _machines.clean_rules(body.rules) if body.rules is not None else _machine_rules.defaults()
+    res = _machine_control.request(_machines.PAIR_START, {"role": "env", "label": body.label[:64], "ttlMs": _machines.INVITE_TTL_MS, "autoAccept": True})
+    if not res:
+        raise HTTPException(503, "vortexia did not answer — is it running? (las status)")
+    if not res.get("ok"):
+        raise HTTPException(409, f"vortexia: {res.get('error') or 'could not make an invitation'}")
+    _machine_rules.remember_invite(res["sessionId"], rules, int(res.get("expiresAt") or 0))
+    return {"code": res["uri"], "expiresAt": res.get("expiresAt"), "sessionId": res["sessionId"], "rules": rules, "summary": _machines.describe(rules)}
+
+
+@app.delete("/machines/invites/{session_id}")
+def cancel_invite(session_id: str, request: Request):
+    _loopback_only(request)
+    _machine_control.request(_machines.PAIR_CANCEL, {"sessionId": session_id}, 3.0)
+    _machine_rules.drop_invite(session_id)
+    return {"ok": True}
+
+
+@app.post("/machines/peek")
+def peek_invite(body: JoinRequest, request: Request):
+    _loopback_only(request)
+    info = _parse_invite(body.code)
+    return {"name": info["name"], "fingerprint": info["fingerprint"], "known": any(f.get("envName") == info["name"] for f in _machine_control.machines())}
+
+
+@app.post("/machines/join")
+def join_machine(body: JoinRequest, request: Request):
+    """Join the computer that sent this code. This side's rules for it: the ones given, else the template."""
+    _loopback_only(request)
+    info = _parse_invite(body.code)
+    res = _machine_control.request(_machines.PAIR_REDEEM, {"uri": info["uri"], "label": info["name"]}, 45.0)
+    if not res:
+        raise HTTPException(503, "vortexia on this computer can't join with a code yet (it needs its update) — or the other computer did not answer in time")
+    if not res.get("ok"):
+        raise HTTPException(409, f"{info['name']}: {res.get('error') or 'the invitation was refused'}")
+    env = res.get("envName") or info["name"]
+    rules = _machine_rules.set_rules(env, body.rules if body.rules is not None else _machine_rules.defaults())
+    _machine_control.push_rules(env)
+    return {"ok": True, "name": env, "rules": rules, "summary": _machines.describe(rules)}
+
+
+@app.put("/machines/defaults")
+def set_machine_defaults(body: MachineRules, request: Request):
+    _loopback_only(request)
+    return {"defaults": _machine_rules.set_defaults(body.rules)}
+
+
+@app.put("/machines/{env}/rules")
+def set_machine_rules(env: str, body: MachineRules, request: Request):
+    """Which agent of this computer talks with which agent of `env` — this side's half of the agreement."""
+    _loopback_only(request)
+    if not any(f.get("envName") == env for f in _machine_control.machines()):
+        raise HTTPException(404, f"{env} is not a trusted computer here")
+    rules = _machine_rules.set_rules(env, body.rules)
+    _machine_control.push_rules(env)
+    return {"name": env, "rules": rules, "everyone": rules == _machines.EVERYONE, "summary": _machines.describe(rules)}
+
+
+@app.delete("/machines/{env}")
+def remove_machine(env: str, request: Request):
+    """Unpair: either side can, at once, without the other's help."""
+    _loopback_only(request)
+    res = _machine_control.request(_machines.FRIENDS_REVOKE, {"envName": env})
+    if not res:
+        raise HTTPException(503, "vortexia did not answer — is it running? (las status)")
+    if not res.get("ok"):
+        raise HTTPException(404, f"vortexia: {res.get('error') or 'unknown computer'}")
+    _machine_rules.forget(env)
+    return {"ok": True, "name": env}
+
+
+def _machine_refusal(sender: str, to: str) -> str | None:
+    """This side's rules for a send to `Name@env` (ADR 0011 §2): None = allowed, else why not."""
+    remote, _, env = to.partition("@")
+    env = env.split("/", 1)[0]
+    if not env or not _machine_rules.has(env):
+        return None   # not a computer with rules (a phone, or one linked before rules: everyone with everyone)
+    local = sender.split("@", 1)[0]
+    if _machines.allows(_machine_rules.rules(env), local, remote):
+        return None
+    return (f"this computer's rules for {env} don't let {local} talk with {remote} "
+            f"(las machines allow {env} {local} {remote}, or the LAS page → settings → Trusted computers)")
 
 
 RELAY_REJECT_WAIT_S = 1.5  # the gateway's name resolution is local: a rejection comes back in milliseconds

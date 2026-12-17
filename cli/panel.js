@@ -34,7 +34,7 @@
       sessionStorage.lasPanel = JSON.stringify({ kind, name, at });
       gear.setAttribute('aria-pressed', String(k === 'config')); keys.setAttribute('aria-pressed', String(k === 'write'));
       draw(); layout();
-      await shell?.panel(k, !still);
+      await shell?.panel(k === 'machines' ? 'config' : k, !still);
       box?.querySelector('textarea')?.focus();
     };
     const close = async shape => {
@@ -64,7 +64,7 @@
       box.style.setProperty('--calm', (Math.max(x, y) + .05) / (Math.min(x, y) + .05) > 6.5 ? '45%' : '88%');
       return cv;
     };
-    const draw = () => kind === 'write' ? write() : config();
+    const draw = () => kind === 'write' ? write() : kind === 'machines' ? machines() : config();
 
     // ── the settings ──
     const toggler = (on, label, change) => {
@@ -132,6 +132,7 @@
         group(t('Esta computadora', 'This computer'),
           (() => { const say = u => !u ? '' : u.available ? t('Hay una versión nueva: corré las update.', 'There is a new version: run las update.') : t('LAS está al día.', 'LAS is up to date.');
             const r = row(t('Actualizaciones', 'Updates'), say(update), press(t('Buscar', 'Check'), () => save(async () => { r.querySelector('.why').textContent = t('Buscando…', 'Checking…'); r.querySelector('.why').textContent = say(await api('/update/check', 'POST')); }))); return r; })(),
+          row(t('Computadoras de confianza', 'Trusted computers'), t('Conectar otra con un código, y elegir qué agente habla con cuál.', 'Connect another one with a code, and choose which agent talks with which.'), press(t('Abrir', 'Open'), () => open('machines', null))),
           p && row(t('Teléfonos', 'Phones'), t('Vincular uno nuevo o sacar uno.', 'Pair a new one or remove one.'), press(t('Abrir', 'Open'), () => shell.phones()))),
         group(t('Cada agente', 'Each agent'), el('div', { className: 'who' }, ...agents().map(a => {
           const b = el('button', { type: 'button', textContent: a.name, title: a.name, onclick: () => open('config', a.name) });
@@ -160,6 +161,84 @@
       groups.append(...rows.filter(Boolean));
       const seen = kept()?.down; if (seen) groups.scrollTop = seen;
       groups.onscroll = () => { const k = kept(); if (k) sessionStorage.lasPanel = JSON.stringify({ ...k, down: groups.scrollTop }); };
+    };
+    // ── trusted computers (docs/adr/0011): one code to connect, and which agent of here talks with which of there ──
+    const ANY = '*', EVERYONE = [{ local: ANY, remote: ANY }];
+    const everyone = rules => rules.length === 1 && rules[0].local === ANY && rules[0].remote === ANY;
+    const anyone = n => n === ANY ? t('cualquiera', 'anyone') : n;
+    const machines = async () => {
+      const back = el('button', { type: 'button', onclick: () => open('config', null), innerHTML: svg('<path d="M15 5l-7 7 7 7"/>') }, t('Configuración', 'Settings'));
+      const cv = frame('config machines', t('Computadoras', 'Computers'), back), my = turn;
+      stopArt = art(cv, 'config');
+      const status = el('span', { className: 'why', role: 'status' });
+      const groups = el('div', { className: 'groups' });
+      box.append(el('div', { className: 'hand' }, status), groups);
+      const say = text => { status.textContent = text; };
+      let data;
+      try { data = await api('/machines'); } catch (e) { say(t('No se pudo leer: ', 'Could not read: ') + e.message); return; }
+      if (my !== turn || kind !== 'machines') return;
+      const redraw = () => { const at = groups.scrollTop; machines().then(() => { const g = box?.querySelector('.groups'); if (g) g.scrollTop = at; }); };
+      // A list of rules, editable: "everyone with everyone", or rows "Monkey ↔ anyone" with a ✕, and a row to add one.
+      const ruleEditor = (rules, theirs, store) => {
+        const list = el('div', { className: 'rules' });
+        const keep = async next => { if (await save(() => store(next)) !== false) redraw(); };
+        list.append(flip(t('Todos con todos', 'Everyone with everyone'), everyone(rules) ? t('Cualquier agente de acá con cualquiera de allá.', 'Any agent here with any agent there.') : t('Solo estas parejas, en los dos sentidos:', 'Only these pairs, both ways:'), everyone(rules), on => store(on ? EVERYONE : []).then(redraw)));
+        if (everyone(rules)) return list;
+        if (!rules.length) list.append(row(t('Nadie todavía', 'No one yet'), t('Conectadas, pero ningún agente habla con la otra.', 'Linked, but no agent talks with the other one.'), null));
+        for (const r of rules) list.append(row(`${anyone(r.local)} ↔ ${anyone(r.remote)}`, '', press('✕', () => keep(rules.filter(x => x !== r)))));
+        const pick = (label, names) => { const s = el('select', { ariaLabel: label }, el('option', { value: ANY, textContent: t('Cualquiera', 'Anyone') }), ...names.map(n => el('option', { value: n, textContent: n }))); return s; };
+        const mine = pick(t('Agente de esta computadora', 'Agent of this computer'), data.local_agents), other = pick(t('Agente de la otra', 'Agent of the other one'), theirs);
+        list.append(el('div', { className: 'row add' }, el('div', { className: 'pair' }, mine, el('span', { textContent: '↔' }), other),
+          press(t('Agregar', 'Add'), () => keep([...rules, { local: mine.value, remote: other.value }]))));
+        return list;
+      };
+
+      // This computer, and the two ways in: invite, or join with a code.
+      const offer = el('div', { className: 'offer' });
+      const inviting = async () => {
+        const res = await api('/machines/invite', 'POST', {});
+        const until = new Date(res.expiresAt).toLocaleString(es ? 'es' : 'en', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+        const code = el('textarea', { className: 'code', readOnly: true, value: res.code, ariaLabel: t('Código de invitación', 'Invitation code') });
+        const copy = press(t('Copiar', 'Copy'), async () => { await navigator.clipboard.writeText(res.code).catch(() => { code.select(); document.execCommand('copy'); }); copy.textContent = t('Copiado', 'Copied'); });
+        offer.replaceChildren(el('div', { className: 'row tall' }, el('div', { className: 'what' },
+          el('span', { textContent: t('Mandale este código', 'Send this code') }),
+          el('span', { className: 'why', textContent: t(`Por WhatsApp, mail o Slack. Sirve una sola vez, hasta el ${until}. Del otro lado: Configuración → Computadoras de confianza → Unirme, o las machines join. Empieza con: `, `By WhatsApp, mail or Slack. One use only, until ${until}. On the other side: Settings → Trusted computers → Join, or las machines join. It starts with: `) + summary(res.rules) + '.' })),
+          code, el('div', { className: 'yesno' }, copy, press(t('Cancelar', 'Cancel'), () => save(async () => { await api('/machines/invites/' + encodeURIComponent(res.sessionId), 'DELETE'); offer.replaceChildren(); })))));
+        code.select();
+      };
+      const joining = () => {
+        const code = el('textarea', { className: 'code', placeholder: t('Pegá acá el código que te mandaron', 'Paste the code you were sent'), ariaLabel: t('Código', 'Code') });
+        const who = el('span', { className: 'why' });
+        const go = press(t('Unirme', 'Join'), () => save(async () => {
+          const peek = await api('/machines/peek', 'POST', { code: code.value });
+          who.textContent = t(`Conectando con ${peek.name} (huella ${peek.fingerprint})…`, `Connecting to ${peek.name} (fingerprint ${peek.fingerprint})…`);
+          const res = await api('/machines/join', 'POST', { code: code.value });
+          say(t(`Conectada con ${res.name}. Acá: `, `Connected to ${res.name}. Here: `) + summary(res.rules) + '.');
+          redraw();
+        }));
+        offer.replaceChildren(el('div', { className: 'row tall' }, el('div', { className: 'what' }, el('span', { textContent: t('Unirme con un código', 'Join with a code') }), who), code, el('div', { className: 'yesno' }, go, press(t('Cancelar', 'Cancel'), () => offer.replaceChildren()))));
+        code.focus();
+      };
+      const summary = rules => everyone(rules) ? t('todos con todos', 'everyone with everyone') : !rules.length ? t('nadie', 'no one') : rules.map(r => `${anyone(r.local)} ↔ ${anyone(r.remote)}`).join(', ');
+      const head = group(t('Esta computadora', 'This computer'),
+        row(data.me.name, data.me.fingerprint ? t('Huella ', 'Fingerprint ') + data.me.fingerprint : ''),
+        el('div', { className: 'row' }, el('div', { className: 'yesno' }, press(t('Invitar una computadora', 'Invite a computer'), () => save(inviting)), press(t('Unirme con un código', 'Join with a code'), joining))),
+        offer);
+      head.classList.add('end');
+
+      const each = data.machines.map(m => {
+        const g = group(m.label && m.label !== m.name ? `${m.name} · ${m.label}` : m.name,
+          ruleEditor(m.rules, m.agents, rules => api('/machines/' + encodeURIComponent(m.name) + '/rules', 'PUT', { rules })),
+          (() => {
+            const r = row('', '', press(t('Quitar esta computadora', 'Remove this computer'), () => {
+              r.replaceChildren(el('div', { className: 'what' }, el('span', { textContent: t(`¿Quitar ${m.name}?`, `Remove ${m.name}?`) }), el('span', { className: 'why', textContent: t('Sus agentes dejan de llegar a esta. Para volver, otro código.', 'Its agents stop reaching this one. To come back, a new code.') })),
+                el('div', { className: 'yesno' }, press(t('No', 'No'), redraw), press(t('Sí, quitar', 'Yes, remove'), () => save(async () => { await api('/machines/' + encodeURIComponent(m.name), 'DELETE'); redraw(); }), 'delete')));
+            }, 'delete'));
+            return r; })());
+        return g;
+      });
+      const template = group(t('Una computadora nueva empieza con', 'A new computer starts with'), ruleEditor(data.defaults, [], rules => api('/machines/defaults', 'PUT', { rules })));
+      groups.append(head, ...(each.length ? each : [group(t('Ninguna todavía', 'None yet'), row(t('Invitá una con el botón de arriba.', 'Invite one with the button above.'), ''))]), template);
     };
     const stays = (value, change) => {
       const list = el('div', { className: 'stays', role: 'radiogroup', ariaLabel: t('Cómo se queda', 'How it stays') });

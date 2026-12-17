@@ -40,7 +40,7 @@ html[data-panel] .dock .float { display: none; }
 .las-panel .seg.shapes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; background: currentColor; }
 .las-panel .seg.shapes button { border: 0; background: var(--agent); padding: 9px 4px; }
 .las-panel .seg.shapes button:hover { background: color-mix(in oklab, var(--on-agent) 18%, var(--agent)); }
-.las-panel .yesno { display: flex; gap: 10px; flex: none; }
+.las-panel .yesno { display: flex; flex-wrap: wrap; gap: 10px; flex: none; max-width: 100%; }
 .las-panel .btn { border: 2px solid currentColor; padding: 9px 14px; min-height: 40px; font-weight: 750; display: inline-flex; align-items: center; gap: 9px; }
 .las-panel .btn svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .las-panel .btn[aria-pressed=false] .off, .las-panel .btn[aria-pressed=true] .on { display: none; }
@@ -73,6 +73,13 @@ html[data-panel] .dock .float { display: none; }
 .las-panel section.end { grid-column: 1 / -1; }
 .las-panel .btn.delete { background: #c01f2e; color: #fff; border-color: #fff; }
 .las-panel .btn.delete:hover { background: #9c1522; }
+
+/* trusted computers: a code to send or paste, and the pairs of agents that may talk */
+.las-panel textarea.code { font: 600 15px/1.35 ui-monospace, Menlo, monospace; letter-spacing: 0; min-height: 4.2em; padding: 10px 12px; border: 2px solid currentColor; word-break: break-all; }
+.las-panel .rules .row .what span:first-child { font-variant-numeric: tabular-nums; }
+.las-panel .row.add { flex-wrap: wrap; }
+.las-panel .row.add .pair { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.las-panel .row.add select { max-width: 190px; }
 
 /* writing: the words are the picture */
 .las-panel.write { grid-template-rows: auto minmax(0, 1fr) auto; }

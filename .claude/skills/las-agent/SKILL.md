@@ -236,6 +236,20 @@ Under the hood, each Mac runs its own local vortexia broker, and vortex-relay br
 2. **Direct LAN** — mDNS-discovered peer on the same network, a live MQTT connection straight into the peer's broker. This is what you want on the same Wi-Fi/LAN.
 3. **Relay** — Nostr (preferred: free, self-issued keypair, no shared rate limit) or Gist, store-and-forward, for when there's no direct path (different networks, one machine asleep, etc.). Falls back automatically; no code needs to know which one carried a given message.
 
+**Connecting a computer — one code, and rules** (docs/adr/0011). From the LAS page: ⚙ → **Trusted computers** → *Invite a computer* makes a single-use code (24 h) to send by WhatsApp, mail or Slack; the other person pastes it in *Join with a code* (or `las machines join '<code>'`), and nothing has to be sent back. Each computer then decides, for its own agents, **which agent talks with which** of the other one: *Everyone with everyone*, or pairs like `Monkey ↔ anyone`, `dev-LAS ↔ System`. A send your computer's rules don't allow is refused with the command that allows it; never work around it — ask the human. From a terminal:
+
+```bash
+las machines                                  # trusted computers and their rules
+las machines invite [--all | --rule Monkey:*] # the code to send (copied)
+las machines join '<code>'
+las machines allow|deny <machine> <local> <remote>   # * = anyone
+las machines open|close <machine>             # everyone with everyone / no one
+las machines defaults --rule System:* …       # what a new computer starts with
+las machines remove <machine>
+```
+
+Never hand-edit `vortexia.env` or `friends.json` to link machines anymore. The old two-way `las pair` still works. Underneath (for debugging only):
+
 **What each machine needs configured** (in `vortexia/vortexia.env`, gitignored):
 ```
 VORTEXIA_ENV_NAME=<this machine's unique name>

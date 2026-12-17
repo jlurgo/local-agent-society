@@ -18,6 +18,7 @@ from cli.commands.lang_cmd import lang
 from cli.commands.audio import audio
 from cli.commands.hook import hook
 from cli.commands.pair import pair
+from cli.commands.machines import machines
 from cli.commands.mute import mute_cmd, unmute_cmd
 from cli.commands.nearby import nearby
 from cli.commands.bridge import attach_cmd, bridge, claude_cmd, claude_relay_cmd, codex_cmd, shell_cmd, voice_turn_cmd
@@ -96,6 +97,7 @@ cli.add_command(completion)
 cli.add_command(bridge)
 cli.add_command(hook)
 cli.add_command(pair)
+cli.add_command(machines)
 cli.add_command(mute_cmd, name="mute")
 cli.add_command(unmute_cmd, name="unmute")
 cli.add_command(nearby)
