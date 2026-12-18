@@ -619,9 +619,12 @@ On every `cd` (and at shell start) the hook finds the nearest `.las-agent.json` 
 | tmux | enabled, not yet verified | wrapped as `\ePtmux;\e…\e\\`; needs `set -g allow-passthrough on` |
 | Terminal.app | off | no known OSC 11 support — a profile switch via AppleScript is the likely route |
 | Zellij | unknown | may swallow OSC 11 |
+| Windows Terminal (PowerShell) | enabled 2026-12-18, not yet verified on Windows | `shell/las-shell-init.ps1`, OSC 11/111, detected by `WT_SESSION` |
 | bash, fish | not covered | the snippet is zsh; a port needs `PROMPT_COMMAND` / `--on-variable PWD` |
 
 A terminal that ignores OSC 11 simply stays as it was — the hook is safe to leave on everywhere.
+
+**Windows — PowerShell + Windows Terminal, no manual step.** `shell/las-shell-init.ps1` is the same hook for PowerShell 5.1 and 7: it wraps the `prompt` (keeping whatever prompt was there), and when the folder changed it takes the agent's `color` from its `.las-agent.json` and sends OSC 11 / OSC 111. `las update` on Windows installs it into every PowerShell profile (`las shell-init --install`, asking each PowerShell for its `$PROFILE`, so a Documents folder in OneDrive is found). And `las claude` / `las codex` on Windows tint Windows Terminal themselves as the session opens, profile or not. If a Windows terminal stays untinted: is it Windows Terminal (`$env:WT_SESSION` set; the old console window ignores OSC 11)? Is `las shell-init --install` there (it prints the profile paths)? Does `Get-ExecutionPolicy` allow profiles (else, once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`)? Ghostty does not run on Windows: Windows Terminal is the terminal there.
 
 ---
 

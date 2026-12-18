@@ -397,6 +397,9 @@ def phase_install(old: str, log_path: Path) -> int:
     Step("Refreshing the agents' pages", log).run([las, "page", "sync", "--all"])
     # The end-of-turn hooks (cli/turn_hook.py): every agent speaks its closing report.
     Step("Installing the end-of-turn hooks", log).run([las, "hook", "install"])
+    if sys.platform == "win32":
+        # The terminal tint (shell/las-shell-init.ps1) in every PowerShell profile: each agent's folder in its color.
+        Step("Tinting PowerShell with the agents' colors", log).run([las, "shell-init", "--install"])
     log.close()
 
     new = head()

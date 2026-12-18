@@ -627,6 +627,13 @@ def _sign_terminal(name: str | None, runtime: str) -> None:
     fd = terminal.stdout_fd()
     if name and fd is not None and las_owns_terminal_title():
         terminal.set_terminal_title(terminal.session_title_text(name, "", runtime), fd=fd)
+    if name and fd is not None and sys.platform == "win32":
+        d = os.environ.get(SESSION_AGENT_DIR) or os.getcwd()
+        cfg = agent_config_path(Path(d))
+        try:
+            terminal.tint_terminal(str(json.loads(cfg.read_text(encoding="utf-8")).get("color") or ""), fd=fd) if cfg else None
+        except (OSError, ValueError):
+            pass
 
 
 SESSION_AGENT_DIR = "LAS_SESSION_AGENT_DIR"

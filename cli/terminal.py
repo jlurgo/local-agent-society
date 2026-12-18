@@ -134,3 +134,37 @@ def hangup_tty(tty: str) -> bool:
         except (OSError, ValueError):
             pass
     return hung
+
+
+def tint_color(color: str, mix: int | None = None, base: str | None = None) -> str | None:
+    """The agent's color mixed over a dark base, as shell/las-shell-init.* do (LAS_BG_MIX, LAS_BG_BASE)."""
+    c = (color or "").lstrip("#")
+    if len(c) != 6 or any(ch not in "0123456789abcdefABCDEF" for ch in c):
+        return None
+    mix = mix if mix is not None else int(os.environ.get("LAS_BG_MIX", "15") or 15)
+    base = base or os.environ.get("LAS_BG_BASE", "101010")
+    out = ""
+    for i in (0, 2, 4):
+        a, b = int(c[i:i + 2], 16), int(base[i:i + 2], 16)
+        out += f"{b + int((a - b) * mix / 100):02x}"
+    return "#" + out
+
+
+def tint_terminal(color: str, fd: int | None = None) -> bool:
+    """Windows Terminal: tint its background with the agent's color when a session opens, profile or not.
+    Elsewhere the shell snippet does it on cd. Best effort."""
+    if sys.platform != "win32" or os.environ.get("LAS_TINT") == "0" or not os.environ.get("WT_SESSION"):
+        return False
+    hexed = tint_color(color)
+    if not hexed or fd is None:
+        return False
+    try:
+        import ctypes
+        import msvcrt
+        handle = msvcrt.get_osfhandle(fd)
+        mode = ctypes.c_uint32()
+        if ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            ctypes.windll.kernel32.SetConsoleMode(handle, mode.value | 0x0004)   # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    except Exception:
+        pass
+    return _write(f"\033]11;{hexed}\007".encode(), None, fd)
