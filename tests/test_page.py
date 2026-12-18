@@ -253,3 +253,53 @@ def test_sync_brings_las_lang_into_an_existing_page(agent):
 def test_the_backend_makes_a_missing_page_for_an_agent_opened_on_the_desktop(agent):
     assert mod.ensure_page(agent) is True and (agent / mod.PAGE).exists()
     assert mod.ensure_page(agent) is False
+
+
+def _other_agent(root, name):
+    d = root / name
+    d.mkdir()
+    subprocess.run(["git", "init", "-q", str(d)], check=True)
+    (d / ".las-agent.json").write_text(json.dumps({"name": name, "locale": "es-ES", "color": "#3366ff"}), encoding="utf-8")
+    return d
+
+
+def test_a_card_goes_to_a_sibling_on_another_machine_and_comes_back_as_an_update(agent, tmp_path_factory):
+    write_card(agent, "ventas-q4", "<p>versión de José</p>")
+    msg = mod.card_message(agent, "ventas-q4", "DataLake", "ba-mac")
+    payload = mod.parse_card_message(msg)
+    assert payload and payload["origin"] == "DataLake@ba-mac"
+    there = _other_agent(tmp_path_factory.mktemp("joel"), "DataLake")
+    used, what = mod.install_card(there, payload, "DataLake", "joel-win", "la compu de José")
+    copy = html_of(there)
+    assert (used, what) == ("ventas-q4", "added")
+    assert 'data-origin="DataLake@ba-mac"' in copy and "Viene de DataLake en la compu de José" in copy
+    # Joel's DataLake edits the copy and sends it back: the original is replaced, the old version archived.
+    (there / mod.PAGE).write_text(copy.replace("versión de José", "versión de Joel"), encoding="utf-8")
+    back = mod.parse_card_message(mod.card_message(there, "ventas-q4", "DataLake", "joel-win"))
+    assert back["origin"] == "DataLake@ba-mac" and 'class="origin"' not in back["html"]
+    used, what = mod.install_card(agent, back, "DataLake", "ba-mac")
+    home = html_of(agent)
+    assert used == "ventas-q4" and what.startswith("replaced") and "versión de Joel" in home
+    assert "data-origin" not in home and 'class="origin"' not in home
+    assert "versión de José" in html_of(agent, mod.ARCHIVE)
+    # A second send from ba-mac updates the copy there in place.
+    used, what = mod.install_card(there, mod.parse_card_message(mod.card_message(agent, "ventas-q4", "DataLake", "ba-mac")), "DataLake", "joel-win")
+    assert what == "updated" and html_of(there).count('id="ventas-q4"') == 1
+
+
+def test_a_received_card_never_overwrites_a_local_one_with_the_same_id(agent, tmp_path_factory):
+    write_card(agent, "resumen", "<p>de acá</p>")
+    there = _other_agent(tmp_path_factory.mktemp("joel"), "Helicopter")
+    mod.ensure_page(there)
+    text = html_of(there)
+    payload = mod.parse_card_message(mod.card_message(agent, "resumen", "DataLake", "ba-mac"))
+    local = payload["html"].replace("de acá", "local de Joel")
+    (there / mod.PAGE).write_text(mod._insert(text, local), encoding="utf-8")
+    used, what = mod.install_card(there, payload, "Helicopter", "joel-win")
+    assert used == "resumen-ba-mac" and "local de Joel" in html_of(there) and "de acá" in html_of(there)
+
+
+def test_a_card_too_big_for_one_message_is_refused_with_the_way_out(agent):
+    write_card(agent, "fotos", "<p>" + "x" * (70 * 1024) + "</p>")
+    with pytest.raises(Exception, match="las page share"):
+        mod.card_message(agent, "fotos", "DataLake", "ba-mac")

@@ -1201,10 +1201,43 @@ def _on_chat_message(topic: str, payload: bytes) -> None:
         logger.warning(f"[reply-route] {topic}: {exc}")
     parts = topic.split("/")
     session = parts[4] if len(parts) == 6 and parts[3] == "sessions" else None
+    if isinstance(envelope, dict) and "[las-card] " in str(envelope.get("text") or ""):
+        threading.Thread(target=_receive_card, args=(envelope,), daemon=True).start()
     try:
         _chat.record(envelope, session)
     except Exception as exc:  # a bad envelope must never stop the observer
         logger.warning(f"[chat-history] {topic}: {exc}")
+
+
+_cards_seen: dict[str, float] = {}
+_cards_lock = threading.Lock()
+
+
+def _receive_card(envelope: dict) -> None:
+    """A card sent with `las page send` reached an agent of this machine: put it in its page (cli/commands/page.py
+    install_card). Seen once per message, though it passes by the agent's inbox and a session's."""
+    from cli.commands import page as _page
+    payload = _page.parse_card_message(envelope.get("text"))
+    to = envelope.get("to")
+    if not payload or not isinstance(to, str) or "@" in to:
+        return
+    key = str(envelope.get("id") or "") + payload["id"] + str(payload.get("at"))
+    with _cards_lock:
+        if key in _cards_seen:
+            return
+        _cards_seen[key] = time.time()
+        for k in [k for k, t in _cards_seen.items() if time.time() - t > 3600]:
+            _cards_seen.pop(k, None)
+    entry = load_json(REGISTRY_FILE, {}).get(to) or {}
+    if not entry.get("path") or not Path(entry["path"]).is_dir():
+        return
+    sender_env = str(payload.get("sender") or "").partition("@")[2]
+    label = next((f.get("label") for f in _machine_control.machines() if f.get("envName") == sender_env and f.get("label")), "")
+    try:
+        used, what = _page.install_card(Path(entry["path"]), payload, to, _me().get("name") or "local", label)
+        logger.info(f"[cards] {to}: «{payload['id']}» from {payload.get('sender')} — {what} ({used})")
+    except Exception as exc:
+        logger.warning(f"[cards] {to}: could not install «{payload.get('id')}» from {payload.get('sender')}: {exc}")
 
 
 def _watch_chat() -> None:

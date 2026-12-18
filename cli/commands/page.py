@@ -556,3 +556,130 @@ def pin_cmd(card_id, off):
     folder, _config = _agent()
     pins = set_pin(folder, card_id, not off)
     click.echo("pinned: " + (", ".join(pins) if pins else "(none)"))
+
+
+# ── a card mirrored to an agent on another machine (or this one) ─────────────
+#
+# `las page send ID --to Name@env` sends the card itself as one message: a line a person (or the receiving session)
+# can read, then `[las-card] {json}`. The receiving backend sees it go by (it watches every inbox) and puts the card
+# in that agent's page, marked with where it was born. Both ways: the copy can be edited there and sent back, and it
+# comes home as an update of the original. Nothing local is ever overwritten without a trace (install_card).
+
+CARD_MARK = "[las-card] "
+CARD_MAX_BYTES = 60 * 1024   # a Nostr relay refuses big events; a card with photos goes as a file (`las page share`)
+_ORIGIN_P = re.compile(r'\n?<p class="origin"[^>]*>.*?</p>', re.S)
+
+
+def _inline_files(folder: Path, block: str) -> str:
+    import base64
+    import mimetypes
+
+    def inline(m: re.Match) -> str:
+        file = (folder / FILES / m["rel"]).resolve()
+        if not file.is_relative_to((folder / FILES).resolve()) or not file.is_file():
+            return m[0]
+        mime = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+        return f"{m['pre']}data:{mime};base64,{base64.b64encode(file.read_bytes()).decode()}"
+    return _FILE_REF.sub(inline, block)
+
+
+def card_message(folder: Path, card_id: str, me: str, env: str) -> str:
+    """The message that carries one card. `me@env` sends it; its origin is where it was first written."""
+    card = _find(folder / PAGE, card_id) or _find(folder / ARCHIVE, card_id)
+    if not card:
+        raise click.ClickException(f"no card {card_id} in {folder / PAGE}")
+    block = _ORIGIN_P.sub("", card["block"])
+    origin = (re.search(r'data-origin="([^"]*)"', block) or [None, ""])[1] or f"{me}@{env}"
+    payload = {"v": 1, "id": card_id, "title": card["title"], "origin": origin, "sender": f"{me}@{env}",
+               "at": _now(), "html": _inline_files(folder, block)}
+    text = f"Tarjeta «{card['title']}» de {me}@{env} — LAS la pone en tu página sola.\n{CARD_MARK}{json.dumps(payload, ensure_ascii=False)}"
+    if len(text.encode()) > CARD_MAX_BYTES:
+        raise click.ClickException(f"the card is {len(text.encode()) // 1024} KB with its images: too big for one message "
+                                   f"(max {CARD_MAX_BYTES // 1024} KB). Send it as a file: las page share {card_id} --to …")
+    return text
+
+
+def parse_card_message(text: str) -> dict | None:
+    at = text.find(CARD_MARK) if isinstance(text, str) else -1
+    if at < 0:
+        return None
+    try:
+        p = json.loads(text[at + len(CARD_MARK):])
+    except ValueError:
+        return None
+    ok = isinstance(p, dict) and p.get("v") == 1 and _ID.fullmatch(str(p.get("id") or "")) and isinstance(p.get("html"), str)
+    return p if ok and _CARD.fullmatch(p["html"]) else None
+
+
+def _origin_line(origin: str, label: str, at: str) -> str:
+    agent, _, env = origin.partition("@")
+    when = at[:16].replace("T", " ")
+    where = html.escape(label or env)
+    return (f'<p class="origin" style="font: 600 15px/1.3 var(--display); opacity: .85">'
+            f'<span data-l="es">Viene de {html.escape(agent)} en {where} · {when}</span>'
+            f'<span data-l="en">From {html.escape(agent)} on {where} · {when}</span></p>')
+
+
+def install_card(folder: Path, payload: dict, me: str, env: str, label: str = "") -> tuple[str, str]:
+    """Put a received card in this agent's page. Returns (card id used, what happened):
+    - its own card coming home (origin is me@env): the original is replaced, the version it had goes to the archive;
+    - a copy of a remote card already here (same origin): updated in place;
+    - a different card with the same id: the received one gets its own id (`<id>-<env>`), the local one is untouched;
+    - else: added."""
+    folder, config, _ = _ensure(Path(folder))
+    path, archive = folder / PAGE, folder / ARCHIVE
+    text = _read(path)
+    card_id, origin, at = payload["id"], str(payload.get("origin") or ""), str(payload.get("at") or _now())
+    home = origin == f"{me}@{env}"
+    block = _ORIGIN_P.sub("", payload["html"])
+    block = re.sub(r'\sdata-origin="[^"]*"', "", block)
+    block = re.sub(r'data-updated="[^"]*"', f'data-updated="{_now()}"', block, count=1)
+    if not home:
+        sender_env = origin.partition("@")[2]
+        block = re.sub(r'(<article class="card"[^>]*?)>', lambda m: f'{m[1]} data-origin="{html.escape(origin)}">', block, count=1)
+        block = re.sub(r"(<header>\n?)", lambda m: m[1] + _origin_line(origin, label if sender_env == payload.get("sender", "").partition("@")[2] else "", at) + "\n", block, count=1)
+    current = _find(path, card_id)
+    current_origin = (re.search(r'data-origin="([^"]*)"', current["block"]) or [None, ""])[1] if current else ""
+    if current and ((home and not current_origin) or (not home and current_origin == origin)):
+        if home:   # someone edited my card over there: keep what it said here
+            stamp = _now()[:16].replace(":", "").replace("-", "").replace("T", "-")
+            old_id = f"{card_id}-{stamp}"
+            kept = current["block"].replace(f"card:{card_id} -->", f"card:{old_id} -->").replace(f'id="{card_id}"', f'id="{old_id}"', 1)
+            if not archive.exists():
+                _write(archive, _render(config, "archive", 0))
+            _write(archive, _insert(_read(archive), kept))
+        _write(path, text.replace(current["block"], block, 1))
+        _sync(folder, config)
+        return card_id, "updated" if not home else f"replaced (the previous version is in the archive as {old_id})"
+    if current:
+        new_id = f"{card_id}-{re.sub(r'[^a-z0-9]+', '-', (origin.partition('@')[2] or 'remote').lower()).strip('-')}"
+        block = block.replace(f"card:{card_id} -->", f"card:{new_id} -->").replace(f'id="{card_id}"', f'id="{new_id}"', 1)
+        if _find(path, new_id):
+            _write(path, text.replace(_find(path, new_id)["block"], block, 1))
+            _sync(folder, config)
+            return new_id, f"updated (kept apart: a card of yours is already called {card_id})"
+        _write(path, _insert(text, block))
+        _sync(folder, config)
+        return new_id, f"added as {new_id} (a card of yours is already called {card_id})"
+    _write(path, _insert(text, block))
+    _sync(folder, config)
+    return card_id, "added"
+
+
+@page.command("send")
+@click.argument("card_id")
+@click.option("--to", "to", required=True, help="Name, or Name@env for an agent on another machine.")
+def send_cmd(card_id, to):
+    """Send a card to another agent's page — on this machine or another one — marked with where it came from.
+
+    \b
+      las page send ventas-q4 --to DataLake@joel-win
+    The copy over there can be edited and sent back the same way: it comes home as an update of this card
+    (the version it replaces goes to the archive). A card of theirs with the same id is never overwritten."""
+    from cli import api
+    folder, config = _agent()
+    me = config.get("name") or folder.name
+    env = ((api.get("/machines") or {}).get("me") or {}).get("name") or "local"
+    text = card_message(folder, card_id, me, env)
+    res = api.post("/agents/send", {"to": to, "message": text, "source": "agent", "from_agent": me})
+    click.echo(f"Sent «{card_id}» to {to}." if res is not None else f"Could not send to {to}.")
