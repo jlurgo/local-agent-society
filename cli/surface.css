@@ -52,6 +52,12 @@ html[data-shell] body { background: transparent; }
 .grip { position: fixed; right: 0; bottom: 0; z-index: 11; width: 24px; height: 24px; cursor: nwse-resize; touch-action: none; color: var(--on-agent); opacity: .5; }
 .grip::before { content: ""; position: absolute; inset: 8px 4px 4px 8px; background: currentColor; clip-path: polygon(100% 0, 100% 100%, 0 100%); box-shadow: none; }
 .grip:hover { opacity: 1; }
+/* The top edge carries the window at any scroll. Under the dock's 16px margin, so it never covers it; a bar shows on hover. */
+.handle { position: fixed; left: 0; right: 0; top: 0; z-index: 45; height: 12px; cursor: grab; touch-action: none; }
+.handle::before { content: ""; position: absolute; left: 50%; top: 4px; width: 56px; height: 4px; margin-left: -28px; background: var(--accent); opacity: 0; transition: opacity .15s; }
+.handle:hover::before { opacity: .6; }
+.handle:active { cursor: grabbing; }
+html:is([data-door], [data-size=icon], [data-size=title]) .handle { display: none; }
 html[data-size=page] .grip { color: var(--accent); }
 
 /* ── the door: the widget's desktop is not the one on screen. The window fills that desktop and is seen from afar, in

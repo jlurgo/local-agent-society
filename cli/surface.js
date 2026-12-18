@@ -50,6 +50,9 @@
       for (const [t, f] of on) from.addEventListener(t, f);
       shell.gesture('start', kind, 0, 0);
     });
+    // A strip along the top edge carries the window wherever the page is scrolled: the cover is gone by then.
+    document.body.appendChild(lasMake('div', { className: 'handle', title: es ? 'Mover' : 'Move' }));
+    carry += ', .handle';
     gesture(document.body, 'move', 'button, a, input, select, textarea, summary, .glance, .share-menu, .dock, .grip');
     gesture(document.body.appendChild(lasMake('div', { className: 'grip', title: es ? 'Tamaño' : 'Size' })), 'resize');
     cover.addEventListener('dblclick', e => { if (!e.target.closest('button, a, input, select, textarea, .glance')) shell.next(root.dataset.size); });
