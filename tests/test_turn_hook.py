@@ -5,6 +5,13 @@ import json
 from pathlib import Path
 
 from cli import turn_hook as th
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_pinned_agent(monkeypatch):
+    # A `las claude` launch tested elsewhere pins this in os.environ; a real session may carry it too.
+    monkeypatch.delenv("LAS_SESSION_AGENT_DIR", raising=False)
 
 
 def agent_dir(tmp_path, locale="es-MX"):
@@ -187,3 +194,18 @@ def test_a_message_from_the_page_or_another_agent_starts_a_turn_too(tmp_path):
     th.claude_stop({"cwd": str(d), "transcript_path": str(t)}, fetch=lambda u: seen.append(u) or {"messages": []}, speak_post=spoken.append)
     assert "after=1795774020000" in seen[0]
     assert spoken == [{"text": "Reportando: Sí, te leo entero. Alpha.", "name": "Alpha"}]
+
+
+def test_a_claude_session_reports_as_the_agent_it_was_opened_as_wherever_it_cds(tmp_path, monkeypatch):
+    # coach@uy-mac, 2026-12-18: a session opened in a repo's agent cd'd into a worktree with no config and its
+    # reports went to the grouping agent above. The agent `las claude` pinned wins; Codex never reads it.
+    group = tmp_path / "Group"
+    (group / "relay-infra" / ".worktrees" / "p3").mkdir(parents=True)
+    (group / ".las-agent.json").write_text(json.dumps({"name": "Group"}))
+    (group / "relay-infra" / ".las-agent.json").write_text(json.dumps({"name": "relay-infra"}))
+    elsewhere = str(group / "relay-infra" / ".worktrees" / "p3")
+    monkeypatch.setenv("LAS_SESSION_AGENT_DIR", str(group / "relay-infra"))
+    assert th.agent_here(str(group), session=True)[0] == "relay-infra"
+    assert th.agent_here(str(group))[0] == "Group"
+    monkeypatch.delenv("LAS_SESSION_AGENT_DIR")
+    assert th.agent_here(elsewhere, session=True)[0] == "relay-infra"

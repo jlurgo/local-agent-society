@@ -60,7 +60,13 @@ STATE_FILE = Path.home() / ".las" / "codex-turns.json"
 
 
 # ── shared ──────────────────────────────────────────────────────────────────
-def agent_here(cwd: str) -> tuple[str, dict] | None:
+def agent_here(cwd: str, session: bool = False) -> tuple[str, dict] | None:
+    # `session`: a Claude hook. `las claude` pinned the agent it was opened as (LAS_SESSION_AGENT_DIR, inherited by
+    # Claude and its hooks), and that wins over the cwd, which follows Claude's `cd`s into folders with no config of
+    # their own. Never for Codex: its notify runs under the app-server daemon, whose env is whoever launched it first.
+    pinned = os.environ.get("LAS_SESSION_AGENT_DIR") if session else None
+    if pinned and agent_config_path(Path(pinned)):
+        cwd = pinned
     # Upward only: find_nearest_agent_dir also searches DOWN, and a session in
     # a plain folder must not report as whatever agent lives below it.
     start = Path(cwd)
@@ -267,7 +273,7 @@ def claude_stop(payload: dict, fetch=None, speak_post=None) -> dict | None:
     nudge when there is no final message to speak."""
     if payload.get("stop_hook_active") or voice_turn():
         return None
-    here = agent_here(payload.get("cwd") or os.getcwd())
+    here = agent_here(payload.get("cwd") or os.getcwd(), session=True)
     if not here:
         return None
     name, cfg = here
@@ -307,7 +313,7 @@ def claude_prompt(payload: dict, post=None) -> bool:
     text = str(payload.get("prompt") or "")
     if voice_turn() or not text.strip() or "<channel" in text or text.lstrip().startswith("/") or is_housekeeping(text):
         return False
-    here = agent_here(payload.get("cwd") or os.getcwd())
+    here = agent_here(payload.get("cwd") or os.getcwd(), session=True)
     return bool(here) and note_terminal_input(here[0], post)
 
 

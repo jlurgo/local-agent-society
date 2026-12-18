@@ -34,6 +34,7 @@ Sinks (the low-level `las bridge <sink>` form):
            with the text on stdin, and send its output back to the sender
 """
 from cli.oscompat import open_url
+from cli.path_utils import agent_config_path
 import errno
 import json
 import os
@@ -628,6 +629,21 @@ def _sign_terminal(name: str | None, runtime: str) -> None:
         terminal.set_terminal_title(terminal.session_title_text(name, "", runtime), fd=fd)
 
 
+SESSION_AGENT_DIR = "LAS_SESSION_AGENT_DIR"
+
+
+def _pin_session_agent(name: str | None) -> None:
+    """Claude inherits this env, and so do its hooks: the closing report belongs to the agent the session was
+    opened as, not to whatever .las-agent.json sits above the folder Claude has cd'd into since (a repo's
+    worktree under a grouping folder spoke as that folder's agent — coach@uy-mac, 2026-12-18)."""
+    start = Path.cwd()
+    d = next((p for p in [start, *start.parents] if agent_config_path(p)), None) if name else None
+    if d:
+        os.environ[SESSION_AGENT_DIR] = str(d)
+    else:
+        os.environ.pop(SESSION_AGENT_DIR, None)
+
+
 def _launch_claude(args, no_widget=False, account=None, pty=None):
     """`pty`: None = channel, unless this account's org is known to block channels;
     True = type mailbox messages into Claude's prompt (like `las codex`); False = channel, always."""
@@ -642,6 +658,7 @@ def _launch_claude(args, no_widget=False, account=None, pty=None):
         raise SystemExit(1)
     print_update_notice()
     name = _agent_name_from_cwd()
+    _pin_session_agent(name)
     _chain(name, widget=not no_widget)
     runtime = claude_runtime()
     if name and las_owns_terminal_title():
