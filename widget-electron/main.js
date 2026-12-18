@@ -1594,6 +1594,24 @@ ipcMain.handle('society:tree', async () => {
 
 /** ✕ → Delete: close the agent's widget and unregister it. Its folder and files are not touched. */
 ipcMain.handle('agent:delete', (_event, name) => deleteAgent(name));
+/** A deleted agent leaves no trace here: its prefs and its page's place go (`las agent delete` only tells the backend,
+ * so this runs at launch too, against the registry). Its color already lives in its own .las-agent.json. */
+function forgetAgent(name) {
+  const prefs = store.get('agents') || {};
+  if (name in prefs) { delete prefs[name]; store.set('agents', prefs); }
+  const places = store.get('surfaces') || {};
+  if (name in places) { delete places[name]; store.set('surfaces', places); }
+}
+
+function forgetDeleted(agents) {
+  const names = Object.keys(agents || {});
+  if (!names.length) return;   // no registry answer is not "every agent was deleted"
+  const keep = new Set([...names, HOME]);
+  for (const name of new Set([...Object.keys(store.get('agents') || {}), ...Object.keys(store.get('surfaces') || {})])) {
+    if (!keep.has(name) && !name.includes('@')) { forgetAgent(name); log.info('agents', `${name}: deleted from the registry — its prefs and place forgotten`); }
+  }
+}
+
 async function deleteAgent(name) {
   try {
     const res = await fetch(`${REGISTRY_URL}/agents/${encodeURIComponent(name)}`, { method: 'DELETE' });
@@ -1602,6 +1620,7 @@ async function deleteAgent(name) {
       return null;
     }
     surfaceWindows.close(name);
+    forgetAgent(name);
     log.info('agents', `${name}: unregistered (its folder stays)`);
     return { ok: true };
   } catch (err) {
@@ -2622,6 +2641,7 @@ app.whenReady().then(async () => {
     // `las agent activate`, or the vortexia wake-enabled fallback, should
     // bring one back. See main.js's set_inactive/`agent:deactivate` comments.
     const agents = await fetchAgentsWhenRegistryUp();
+    forgetDeleted(agents);
     surfaceWindows.restoreAll(agents);
   }
 }).catch((err) => {

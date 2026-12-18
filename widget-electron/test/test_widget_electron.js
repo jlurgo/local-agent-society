@@ -859,7 +859,7 @@ test('the bulk "open everything" startup branch restores the pages (restoreAll s
   const src = readSrc('main.js');
   const body = extractFunctionBody(src, 'app.whenReady().then(async () => {');
   const bulkBranch = body.slice(body.indexOf('} else {'));
-  assert.match(bulkBranch, /const agents = await fetchAgentsWhenRegistryUp\(\);\s*surfaceWindows\.restoreAll\(agents\);/);
+  assert.match(bulkBranch, /const agents = await fetchAgentsWhenRegistryUp\(\);\s*forgetDeleted\(agents\);\s*surfaceWindows\.restoreAll\(agents\);/);
   assert.match(body.slice(0, body.indexOf('} else {')), /for \(const name of explicit\) openAgent\(name\);/, 'a named agent opens even if inactive');
 });
 
