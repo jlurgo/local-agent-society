@@ -216,3 +216,19 @@ def test_las_commands_speak_as_the_pinned_agent_from_any_folder(tmp_path, monkey
     assert _agent_name_from_cwd() == "Other"
     monkeypatch.setenv("LAS_SESSION_AGENT_DIR", str(home))
     assert _agent_name_from_cwd() == "relay-infra" and session_agent_dir() == str(home)
+
+
+def test_shell_init_installs_one_line_per_powershell_profile_and_keeps_the_rest(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    from cli.commands import shell_init as si
+    prof = tmp_path / "OneDrive" / "Documents" / "WindowsPowerShell" / "Microsoft.PowerShell_profile.ps1"
+    prof.parent.mkdir(parents=True)
+    prof.write_text("Set-Alias ll ls\n")
+    monkeypatch.setattr(si.sys, "platform", "win32")
+    monkeypatch.setattr(si, "powershell_profiles", lambda: [prof])
+    monkeypatch.setattr(si, "execution_policy", lambda: "RemoteSigned")
+    for _ in range(2):
+        assert CliRunner().invoke(si.shell_init, ["--install"]).exit_code == 0
+    lines = prof.read_text().splitlines()
+    assert lines[0] == "Set-Alias ll ls" and sum(l.endswith(si.MARKER) for l in lines) == 1
+    assert "las-shell-init.ps1" in lines[-1]
