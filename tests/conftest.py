@@ -28,3 +28,10 @@ def _isolated_las_settings(tmp_path_factory):
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(society, "SETTINGS_FILE", tmp_path_factory.mktemp("las-settings") / "settings.json")
         yield
+
+
+@pytest.fixture(autouse=True)
+def _no_pinned_session_agent(monkeypatch):
+    # `las claude` pins LAS_SESSION_AGENT_DIR into os.environ (tested launches do too), and a real session running
+    # the suite carries it: either would make every cwd-based lookup answer the pinned agent.
+    monkeypatch.delenv("LAS_SESSION_AGENT_DIR", raising=False)

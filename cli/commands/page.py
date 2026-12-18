@@ -23,7 +23,7 @@ from pathlib import Path
 import click
 
 from cli import society
-from cli.path_utils import agent_config_path, find_nearest_agent_dir
+from cli.path_utils import agent_config_path, find_nearest_agent_dir, session_agent_dir
 from cli.surface import with_surface
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "page_template.html"
@@ -59,7 +59,7 @@ def on_color(color: str) -> str:
 
 
 def _agent() -> tuple[Path, dict]:
-    found = find_nearest_agent_dir(Path.cwd())
+    found = session_agent_dir()
     config = agent_config_path(found) if found else None
     if not config:
         raise click.ClickException("no .las-agent.json here — run this in an agent's folder.")

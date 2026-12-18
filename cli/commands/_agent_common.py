@@ -5,17 +5,22 @@ multiple subcommands: resolving an agent name from the current working
 directory.
 """
 import json
+import os
 from pathlib import Path
 
 import click
 
 from cli import api
-from cli.path_utils import agent_config_path, find_nearest_agent_dir
+from cli.path_utils import agent_config_path, find_nearest_agent_dir, session_agent_dir
 
 
 def _agent_name_from_cwd():
-    """Best-effort lookup of the agent name for the current directory's agent config."""
-    agent_dir = find_nearest_agent_dir(Path.cwd())
+    """Best-effort lookup of the agent name for the current directory's agent config.
+
+    Inside a session `las claude` opened, the agent it was opened as (LAS_SESSION_AGENT_DIR, inherited by every
+    command Claude runs) wins over the cwd: an agent may cd anywhere — a worktree, a sibling repo — and still
+    speak, send and title as itself."""
+    agent_dir = session_agent_dir()
     if agent_dir:
         config = agent_config_path(agent_dir)
         if config:

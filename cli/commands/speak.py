@@ -2,11 +2,12 @@ import json
 from pathlib import Path
 import click
 from cli import api
-from cli.path_utils import agent_config_path
+from cli.path_utils import agent_config_path, session_agent_dir
 
 
 def _agent_json():
-    p = agent_config_path(Path.cwd())
+    d = session_agent_dir()
+    p = agent_config_path(Path(d)) if d else None
     if p:
         try:
             return json.loads(p.read_text())

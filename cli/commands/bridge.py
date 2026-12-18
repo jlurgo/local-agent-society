@@ -657,6 +657,7 @@ def _launch_claude(args, no_widget=False, account=None, pty=None):
         click.echo("Error: claude not found on PATH.", err=True)
         raise SystemExit(1)
     print_update_notice()
+    os.environ.pop(SESSION_AGENT_DIR, None)   # a new session is the agent of where it opens, not of whoever launched it
     name = _agent_name_from_cwd()
     _pin_session_agent(name)
     _chain(name, widget=not no_widget)

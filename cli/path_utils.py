@@ -45,3 +45,14 @@ def find_nearest_agent_dir(cwd: str | Path, max_depth: int = 5) -> str | None:
         except PermissionError:
             pass
     return None
+
+
+def session_agent_dir(cwd: str | Path | None = None) -> str | None:
+    """The agent a command speaks for: the one the session was opened as (`las claude` pins
+    LAS_SESSION_AGENT_DIR, inherited by everything Claude runs), else the nearest config from the cwd.
+    An agent may work in any folder — a worktree, a sibling repo — and stay itself."""
+    import os
+    pinned = os.environ.get("LAS_SESSION_AGENT_DIR")
+    if pinned and agent_config_path(Path(pinned)):
+        return pinned
+    return find_nearest_agent_dir(Path(cwd) if cwd else Path.cwd())

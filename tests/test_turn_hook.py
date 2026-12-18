@@ -5,13 +5,6 @@ import json
 from pathlib import Path
 
 from cli import turn_hook as th
-import pytest
-
-
-@pytest.fixture(autouse=True)
-def _no_pinned_agent(monkeypatch):
-    # A `las claude` launch tested elsewhere pins this in os.environ; a real session may carry it too.
-    monkeypatch.delenv("LAS_SESSION_AGENT_DIR", raising=False)
 
 
 def agent_dir(tmp_path, locale="es-MX"):
@@ -209,3 +202,17 @@ def test_a_claude_session_reports_as_the_agent_it_was_opened_as_wherever_it_cds(
     assert th.agent_here(str(group))[0] == "Group"
     monkeypatch.delenv("LAS_SESSION_AGENT_DIR")
     assert th.agent_here(elsewhere, session=True)[0] == "relay-infra"
+
+
+def test_las_commands_speak_as_the_pinned_agent_from_any_folder(tmp_path, monkeypatch):
+    from cli.commands._agent_common import _agent_name_from_cwd
+    from cli.path_utils import session_agent_dir
+    home = tmp_path / "relay-infra"
+    other = tmp_path / "Other"
+    for d, n in ((home, "relay-infra"), (other, "Other")):
+        d.mkdir()
+        (d / ".las-agent.json").write_text(json.dumps({"name": n}))
+    monkeypatch.chdir(other)
+    assert _agent_name_from_cwd() == "Other"
+    monkeypatch.setenv("LAS_SESSION_AGENT_DIR", str(home))
+    assert _agent_name_from_cwd() == "relay-infra" and session_agent_dir() == str(home)
