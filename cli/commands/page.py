@@ -150,8 +150,18 @@ def _ensure(folder: Path | None = None) -> tuple[Path, dict, bool]:
     if created:
         _exclude_from_git(folder)
         _write(folder / PAGE, _render(config, "page", 0))
+    if not (folder / FILES / "stamp.js").exists():
+        _stamp(folder, at=0)
     _sync(folder, config)
     return folder, config, created
+
+
+def _stamp(folder: Path, card_id: str = "", title: str = "", at: float | None = None) -> None:
+    """communication-files/stamp.js, which an open page polls: a new value offers the news (`las page done`, a card
+    received). Written at 0 with the page, so the first news is news and the poll never 404s."""
+    (folder / FILES).mkdir(exist_ok=True)
+    stamp = {"at": datetime.now().timestamp() if at is None else at, "id": card_id, "title": title}
+    _write(folder / FILES / "stamp.js", f"lasStamp({json.dumps(stamp, ensure_ascii=False)})\n")
 
 
 def ensure_page(folder: Path) -> bool:
@@ -407,9 +417,7 @@ def done(card_id, open_it):
     now = _now()
     block = re.sub(r'data-updated="[^"]*"', f'data-updated="{now}"', card["block"], count=1)
     _write(path, _read(path).replace(card["block"], block, 1))
-    (folder / FILES).mkdir(exist_ok=True)
-    stamp = {"at": datetime.now().timestamp(), "id": card_id, "title": card["title"]}
-    _write(folder / FILES / "stamp.js", f"lasStamp({json.dumps(stamp)})\n")
+    _stamp(folder, card_id, card["title"])
     click.echo(f"{card['title']}: {path.as_uri()}#{card_id}")
     if open_it:
         _open(path, card_id)
@@ -650,6 +658,7 @@ def install_card(folder: Path, payload: dict, me: str, env: str, label: str = ""
             _write(archive, _insert(_read(archive), kept))
         _write(path, text.replace(current["block"], block, 1))
         _sync(folder, config)
+        _stamp(folder, card_id, payload.get("title") or card_id)
         return card_id, "updated" if not home else f"replaced (the previous version is in the archive as {old_id})"
     if current:
         new_id = f"{card_id}-{re.sub(r'[^a-z0-9]+', '-', (origin.partition('@')[2] or 'remote').lower()).strip('-')}"
@@ -657,12 +666,15 @@ def install_card(folder: Path, payload: dict, me: str, env: str, label: str = ""
         if _find(path, new_id):
             _write(path, text.replace(_find(path, new_id)["block"], block, 1))
             _sync(folder, config)
+            _stamp(folder, new_id, payload.get("title") or new_id)
             return new_id, f"updated (kept apart: a card of yours is already called {card_id})"
         _write(path, _insert(text, block))
         _sync(folder, config)
+        _stamp(folder, new_id, payload.get("title") or new_id)
         return new_id, f"added as {new_id} (a card of yours is already called {card_id})"
     _write(path, _insert(text, block))
     _sync(folder, config)
+    _stamp(folder, card_id, payload.get("title") or card_id)
     return card_id, "added"
 
 

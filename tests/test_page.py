@@ -121,7 +121,7 @@ def test_done_refuses_an_unfinished_card_and_dates_a_finished_one(agent):
     assert "empty" in las("done", "mic", ok=False)
     write_card(agent, "foto", f'<img src="{mod.FILES}/a.png" alt="">')
     assert "missing file" in las("done", "foto", ok=False)
-    (agent / mod.FILES).mkdir()
+    (agent / mod.FILES).mkdir(exist_ok=True)
     (agent / mod.FILES / "a.png").write_bytes(b"x")
     redate(agent, "foto", "2026-01-01T10:00+00:00")
     las("done", "foto")
@@ -150,7 +150,7 @@ def test_outside_an_agent_folder_it_says_so(tmp_path, monkeypatch):
 
 def test_the_first_days_names_are_renamed_with_their_cards_and_images(agent):
     write_card(agent, "foto", f'<img src="{mod.FILES}/a.png" alt="">')
-    (agent / mod.FILES).mkdir()
+    (agent / mod.FILES).mkdir(exist_ok=True)
     (agent / mod.FILES / "a.png").write_bytes(b"x")
     (agent / mod.PAGE).write_text(html_of(agent).replace(mod.FILES, "las-page-files"), encoding="utf-8")
     for old, new in mod.OLD_NAMES.items():
