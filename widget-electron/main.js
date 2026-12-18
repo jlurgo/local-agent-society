@@ -177,17 +177,11 @@ function resolveInitialAgentNames(argv) {
   return null; // signal "open everything known to the registry"
 }
 
-const initialAgentNames = resolveInitialAgentNames(process.argv);
-// Scope userData (and therefore the single-instance lock) per agent when we
-// know which one this launch is for. A launch with no explicit agent (opens
-// "everything known to the registry") keeps the default shared userData —
-// there's only ever one such "all agents" launcher instance anyway.
-if (initialAgentNames && initialAgentNames.length === 1) {
-  app.setPath(
-    'userData',
-    path.join(app.getPath('appData'), `widget-electron-${initialAgentNames[0]}`)
-  );
-}
+// ONE app per machine, whatever it is launched for: one voice window, one prefs store, one set of pages. The
+// per-agent userData (and so per-agent single-instance lock) dates from the classic widget, one process per agent;
+// left in place it let a launch from an agent's folder (Windows: `las` runs the app with that cwd) start a second
+// app with its own voice window — every clip synthesized and played twice or three times, and a color changed in
+// one app never reaching the other's pages (joel-win, 2026-12-18). A launch for an agent now goes to the one app.
 
 const store = new Store({ name: 'widget-electron-prefs' });
 
@@ -216,8 +210,11 @@ if (!gotLock) {
   }
   app.on('second-instance', (_event, argv) => {
     const url = argv.find((a) => a.startsWith(`${PROTOCOL_SCHEME}://`));
+    const named = argv.find((a) => a.startsWith('--agent='));
     if (url) {
       handleProtocolUrl(url);
+    } else if (named) {
+      openAgent(named.slice('--agent='.length));
     } else {
       // No URL passed (e.g. someone just re-ran `npm start`): bring the
       // most recently used window forward instead of doing nothing.
@@ -2156,17 +2153,23 @@ ipcMain.handle('queue:ack', async (_event, id, phase, reason, durationMs) => {
 //     "text": "...", "voice": "<optional voice name>", "ts": 172... }
 // Anything without kind === "speak" is treated as a plain chat/log message.
 
+let voiceConnecting = false;
 async function connectVoice() {
-  if (voiceClient) return;
+  // Called from startup, a failed send, resume and a timer: two calls racing past the import would each make a
+  // client, and every clip would reach the voice window twice.
+  if (voiceClient || voiceConnecting) return;
+  voiceConnecting = true;
   let VortexiaClient;
   try {
     ({ VortexiaClient } = await import('vortexia/src/client.js'));
   } catch (err) {
     log.error('voice', `vortexia client unavailable: ${err}`);
+    voiceConnecting = false;
     return;
   }
   const client = new VortexiaClient();
   voiceClient = client;
+  voiceConnecting = false;
   client.on('message', (envelope, topic) => {
     if (!envelope || topic !== 'las/speak') return;
     // `las mute` / mute all: the clip playing stops now.
@@ -2629,11 +2632,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('update:check', () => pollUpdate('POST', '/update/check'));
   ipcMain.handle('update:copy-command', () => { clipboard.writeText(UPDATE_COMMAND); return UPDATE_COMMAND; });
 
-  const explicit = resolveInitialAgentNames(process.argv);
+  // Only an explicit --agent= names one: the folder the app happens to start in (Windows passes the caller's cwd) is
+  // no request, and every page left open must come back.
+  const explicit = process.argv.some((a) => a.startsWith('--agent=')) ? resolveInitialAgentNames(process.argv) : null;
   if (explicit) {
-    // A specific agent was named (via --agent=/cwd .las-agent.json) — deliberate,
-    // opens even if inactive, same as `las widget NAME` from that agent's own
-    // folder.
+    // A specific agent was named (--agent=) — deliberate, opens even if inactive.
     for (const name of explicit) openAgent(name);
   } else {
     // Bulk "open everything" (`las start`'s plain launch, no args): inactive

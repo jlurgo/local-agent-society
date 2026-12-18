@@ -1243,3 +1243,9 @@ test('volume slider hides by itself once a value is chosen, hover does not pin i
   assert.doesNotMatch(src, /pointerenter', \(\) => clearTimeout\(hideTimer\)/);
   assert.match(src, /window\.addEventListener\('blur'/);
 });
+
+test('one app per machine: no per-agent userData, so a launch from an agent folder never starts a second voice (joel-win, 2026-12-18)', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.doesNotMatch(main, /setPath\(\s*'userData'/);
+  assert.match(main, /named = argv\.find\(\(a\) => a\.startsWith\('--agent='\)\)/, 'a second launch for an agent opens its page in the one app');
+});

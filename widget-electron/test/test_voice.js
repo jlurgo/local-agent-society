@@ -218,12 +218,12 @@ test('connectVoice is one viewer of las/speak (no presence, never a mailbox) and
   const sent = [];
   const bubbled = [];
   const api = new Function('importClient', 'toVoice', 'maybeBubble', 'micGateHeld', 'log', 'setTimeout',
-    `let voiceClient = null; let remoteMicHeld = false;
+    `let voiceClient = null; let voiceConnecting = false; let remoteMicHeld = false;
      ${fn.replace("await import('vortexia/src/client.js')", 'await importClient()')}
      return { connectVoice, client: () => voiceClient, remote: () => remoteMicHeld };`)(
     async () => ({ VortexiaClient }), (...a) => sent.push(a), (...a) => bubbled.push(a), () => true,
     { info: () => {}, error: () => {} }, () => 0);
-  await api.connectVoice();
+  await Promise.all([api.connectVoice(), api.connectVoice()]);   // racing past the import: still one client
   await api.connectVoice();
   assert.equal(clients.length, 1, 'one connection for every agent');
   assert.deepEqual(clients[0].registered, ['las-voice', { presence: false }]);
