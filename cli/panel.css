@@ -123,4 +123,4 @@ html[data-panel] .dock .float { display: none; }
 .las-panel .link textarea.code { margin-bottom: 8px; }
 .las-panel .link textarea.code[hidden] { display: none; }
 .las-panel .link .links .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; font-weight: 700; }
-.las-panel .btn.chain { padding: 9px 11px; }
+.las-panel .btn.chain { padding: 9px 11px; margin-left: auto; }   /* floats right: the way to connect this agent with others */
