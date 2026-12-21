@@ -86,9 +86,13 @@
     head.style.fontSize = '100px'; head.style.width = 'max-content';
     const left = parseFloat(getComputedStyle(head).paddingLeft), text = head.offsetWidth - left * 2;
     head.style.width = '';
-    const dock = document.querySelector('.dock');   // the name stops short of the dock, whatever it holds
-    const room = cover.clientWidth - left - (door ? left : dock && getComputedStyle(dock).display !== 'none' ? dock.offsetWidth + 22 : shell ? 94 : 62);
-    head.style.fontSize = Math.min(100 * room / text, innerHeight * (door ? .4 : size === 'title' ? .7 : size === 'notice' ? .36 : .5)) + 'px';
+    // One size per size of window, the same for every agent; a name too long for the width shrinks to fit it. As a
+    // window the dock floats over the name and comes only with the hand, so the name never makes room for it; in a
+    // browser tab (no shell) the dock is always there and the name stops short of it.
+    const dock = document.querySelector('.dock');
+    const room = cover.clientWidth - left - (door || shell ? left : dock && getComputedStyle(dock).display !== 'none' ? dock.offsetWidth + 22 : 62);
+    const standard = door ? innerHeight * .4 : { icon: 0, title: 40, notice: 46, glance: 52 }[size] ?? 52;
+    head.style.fontSize = Math.max(0, Math.min(100 * room / text, standard, innerHeight * .7)) + 'px';
     return true;
   };
   // The page as a desktop widget (`shell`: widget-electron/surface-preload.js): transparency, the door, carrying and
