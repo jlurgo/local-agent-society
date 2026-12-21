@@ -409,6 +409,13 @@ English and Spanish (EN | ES, `las lang`), so write the description in both: `"s
 your page can also be pinned to that home page, above every agent: the **LAS** button in the card's corner, or
 `POST /society/pins {"agent", "card", "pinned"}`.
 
+### A terminal from the page
+
+The dock's terminal button (right column, under the ✕) opens a new terminal in the agent's folder with one tap:
+Ghostty on a Mac (iTerm2, Terminal.app as fallbacks), PowerShell on Windows painted in the console color nearest the
+agent's. Held (or right-click): the Terminals panel — open one, start a voice session with no terminal (Claude,
+Codex), or copy a ready command (`las claude --headless && exit` leaves it running and closes the window).
+
 ### An agent's link — connect two agents anywhere (docs/adr/0012)
 
 ⚙ → 🔗 on an agent's page: **Make a link** copies a one-time code (24 h) for that agent, to pass on by any means;

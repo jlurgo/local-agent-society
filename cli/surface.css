@@ -27,7 +27,7 @@ html:is([data-size=notice], [data-size=glance]) .cover-text .deck { font-size: 1
 html[data-size=notice] .cover-text .glance, html[data-size=notice] .cover-text:has(.now) .deck { display: none; }
 html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock { grid-template: 44px / 44px; width: 44px; height: 44px; right: 10px; top: 10px; background: none; border: 0; box-shadow: none; }
 html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock .mic { margin: 0; place-self: center; }
-html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock > :not(.mic, .say, .set, .keys, .bar) { display: none; }
+html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock > :not(.mic, .say, .set, .keys, .bar, .term) { display: none; }
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock { grid-template: 56px / 28px 44px; width: 76px; height: 56px; gap: 4px; }
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .set { border: 0; }
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .mic { grid-area: 1 / 2; }
@@ -94,7 +94,7 @@ html[data-shell]:is([data-size=notice], [data-size=glance]) .dock:has(> .bar:not
 /* the title alone is one line high: the row goes beside the mic (the wheel waits for a bigger size) */
 html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) { top: calc(50% - 28px); padding-top: 0; height: 56px; width: 162px; grid-template: 56px / 104px 44px; gap: 10px; }
 html[data-shell][data-size=title] .dock > .bar { position: static; grid-area: 1 / 1; align-self: center; height: 30px; width: 104px; }
-html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) :is(.set, .keys) { display: none; }
+html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) :is(.set, .keys, .term) { display: none; }
 html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) .mic { grid-area: 1 / 2; }
 /* the window's own way back to the browser lives in the wheel and in the sizes, not in the dock's corner */
 html[data-shell] .dock .float { display: none; }
@@ -126,3 +126,27 @@ html:is([data-size=icon], [data-size=title]) .dial { display: none; }
 html[data-shell] .dock:has(> .bar:not([hidden])) { border: 0; outline: 0; box-shadow: none; }
 html[data-shell] .dock:has(> .bar:not([hidden])) .set, html[data-shell] .dock:has(> .bar:not([hidden])) .set button + button,
 html[data-shell] .dock:has(> .bar:not([hidden])) .keys { border: 0; }
+
+/* the terminal button: the mic's free bottom-left corner, the keyboard's twin on the other side */
+.dock .term { all: unset; box-sizing: border-box; grid-row: 1; grid-column: 2; align-self: end; justify-self: start; display: grid; place-items: center;
+  width: 30px; height: 30px; background: var(--dock-bg); color: var(--dock-ink); cursor: pointer; z-index: 1; }
+.dock .term svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dock .term:hover, .dock .term.went { background: color-mix(in oklab, var(--dock-ink) 22%, var(--dock-bg)); }
+html:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .term { position: absolute; left: auto; right: 26px; bottom: 0; width: 24px; height: 24px; }
+html:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .term svg { width: 14px; height: 14px; stroke-width: 2.4; }
+html[data-size=icon] .dock .term, html[data-door] .dock .term { display: none; }
+
+/* ── as a window (the dock's row shown), every size but the icon and the title: one box in three equal columns — the
+   wheel and the voice on the left, the mic centred, the terminal (under the ✕) and the keyboard on the right. What
+   the circle leaves empty is plain box: it carries the window too. No lines anywhere. ── */
+html[data-shell]:not([data-size=icon], [data-size=title], [data-door]) .dock:has(> .bar:not([hidden])) {
+  --side: 40px; --mic: 60px; box-sizing: border-box; width: calc(2 * var(--side) + var(--mic) + 36px); height: auto; padding: 40px 6px 8px;
+  display: grid; grid-template: 34px 34px / var(--side) 1fr var(--side); align-items: center; column-gap: 6px; row-gap: 4px; }
+html[data-shell]:is([data-size=notice], [data-size=glance]) .dock:has(> .bar:not([hidden])) { --side: 30px; --mic: 48px; padding: 30px 4px 6px; grid-template-rows: 28px 28px; row-gap: 2px; column-gap: 4px; }
+html[data-shell]:not([data-size=icon], [data-size=title], [data-door]) .dock:has(> .bar:not([hidden])) .set { grid-area: 1 / 1 / 3 / 2; display: grid; grid-template-rows: 1fr 1fr; height: 100%; border: 0; }
+html[data-shell]:not([data-size=icon], [data-size=title], [data-door]) .dock:has(> .bar:not([hidden])) .mic { grid-area: 1 / 2 / 3 / 3; place-self: center; margin: 0; width: var(--mic); height: var(--mic); }
+html[data-shell]:not([data-size=icon], [data-size=title], [data-door]) .dock:has(> .bar:not([hidden])) :is(.term, .keys) {
+  position: static; inset: auto; grid-column: 3; place-self: center; width: var(--side); height: 100%; border: 0; background: none; }
+html[data-shell]:not([data-size=icon], [data-size=title], [data-door]) .dock:has(> .bar:not([hidden])) .term { grid-row: 1; }
+html[data-shell]:not([data-size=icon], [data-size=title], [data-door]) .dock:has(> .bar:not([hidden])) .keys { grid-row: 2; }
+html[data-shell]:not([data-size=icon], [data-size=title], [data-door]) .dock:has(> .bar:not([hidden])) :is(.term, .keys):hover { background: color-mix(in oklab, var(--dock-ink) 22%, var(--dock-bg)); }

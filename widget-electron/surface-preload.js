@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('lasShell', {
   prefs: (name) => ipcRenderer.invoke('surface:prefs', name || null),
   set: (name, patch) => ipcRenderer.send('surface:set', name || null, patch),
   phones: () => ipcRenderer.send('surface:phones'),
+  terminal: () => ipcRenderer.invoke('surface:terminal'),
   remove: (name) => ipcRenderer.invoke('surface:remove', name),
   close: () => ipcRenderer.send('surface:close'),
   toBrowser: () => ipcRenderer.send('surface:to-browser'),

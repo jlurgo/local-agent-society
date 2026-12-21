@@ -38,14 +38,15 @@
 
     // ── open, switch, close ──
     const toggle = k => kind === k ? close() : open(k);
-    document.addEventListener('las:talk', () => toggle('talk'));   // the conversation button of the dock's row (cli/surface.js lasBar)
+    document.addEventListener('las:talk', () => toggle('talk'));
+    document.addEventListener('las:run', () => open('run'));   // the terminal button, held (cli/surface.js)   // the conversation button of the dock's row (cli/surface.js lasBar)
     const open = async (k, agent = who()) => {
       if (!kind) { at = scrollY; sizeWas = root.dataset.size; }
       kind = k; name = agent; root.dataset.panel = k;
       sessionStorage.lasPanel = JSON.stringify({ kind, name, at });
       gear.setAttribute('aria-pressed', String(k === 'config')); keys.setAttribute('aria-pressed', String(k === 'write'));
       draw(); layout();
-      await shell?.panel(k === 'machines' || k === 'talk' ? 'config' : k, !still);
+      await shell?.panel(['machines', 'talk', 'run'].includes(k) ? 'config' : k, !still);
       box?.querySelector('textarea')?.focus();
     };
     const close = async shape => {
@@ -75,7 +76,7 @@
       box.style.setProperty('--calm', (Math.max(x, y) + .05) / (Math.min(x, y) + .05) > 6.5 ? '45%' : '88%');
       return cv;
     };
-    const draw = () => kind === 'write' ? write() : kind === 'machines' ? machines() : kind === 'talk' ? talk() : config();
+    const draw = () => kind === 'write' ? write() : kind === 'machines' ? machines() : kind === 'talk' ? talk() : kind === 'run' ? run() : config();
 
     // ── the link (ADR 0012): connect this agent (or this computer) with an agent anywhere, by a code a person passes on ──
     const linkBox = agent => {
@@ -480,6 +481,45 @@
         if (stick || shown === fresh.length) list.scrollTop = list.scrollHeight;
       };
       await look(); const timer = setInterval(look, 3000); stopLog = () => clearInterval(timer);
+    };
+
+    // ── terminals: one more, a voice session with no terminal, or a command to paste (each with its copy button) ──
+    const run = () => {
+      const cv = frame('config run', t('Terminales', 'Terminals'), el('span', { textContent: name || 'LAS' }));
+      stopArt = art(cv, 'config');
+      const win = /Windows/.test(navigator.userAgent), done = win ? '; if ($?) { exit }' : ' && exit';
+      const say = el('p', { className: 'why', role: 'status' });
+      const go = (label, act) => el('button', { type: 'button', className: 'btn', textContent: label, onclick: async () => {
+        say.textContent = '…'; try { await act(); say.textContent = t('Listo.', 'Done.'); } catch (e) { say.textContent = t('No se pudo: ', 'Could not: ') + e.message; } } });
+      const voice = runtime => () => api(of(name) + '/sessions/voice', 'POST', { runtime });
+      const copyable = (cmd, what) => {
+        const code = el('code', { textContent: cmd });
+        const b = el('button', { type: 'button', className: 'btn copy', textContent: t('Copiar', 'Copy'), ariaLabel: t('Copiar el comando', 'Copy the command') });
+        b.onclick = async () => {
+          const ok = await navigator.clipboard?.writeText(cmd).then(() => true, () => false);
+          if (!ok) { const r = document.createRange(); r.selectNodeContents(code); getSelection().removeAllRanges(); getSelection().addRange(r); }
+          b.textContent = ok ? t('Copiado', 'Copied') : t('Seleccionado: ⌘C', 'Selected: ⌘C'); setTimeout(() => { b.textContent = t('Copiar', 'Copy'); }, 1500);
+        };
+        return el('div', { className: 'row cmd' }, el('div', {}, code, el('p', { className: 'why', textContent: what })), b);
+      };
+      const groups = el('div', { className: 'groups' });
+      box.append(groups);
+      groups.append(
+        el('section', {}, el('h3', { textContent: t('Una terminal', 'A terminal') }),
+          el('p', { className: 'why', textContent: t('Se abre en su carpeta: Ghostty en una Mac, PowerShell en Windows. Es lo que hace un toque al botón.', 'It opens in its folder: Ghostty on a Mac, PowerShell on Windows. A tap on the button does the same.') }),
+          el('div', { className: 'hand' }, ...(shell?.terminal ? [go(t('Abrir una terminal', 'Open a terminal'), async () => { const r = await shell.terminal(); if (!r?.ok) throw new Error(r?.error || '?'); })] : []), say)),
+        ...(name ? [el('section', {}, el('h3', { textContent: t('Sin terminal, por voz', 'No terminal, by voice') }),
+          el('p', { className: 'why', textContent: t(`Una sesión de ${name} que no ocupa ninguna ventana: le hablás con el micrófono y te contesta con su voz. Se ve y se cierra en sus sesiones.`, `A session of ${name} that takes no window: you talk to it with the mic and it answers in its voice. It shows, and closes, among its sessions.`) }),
+          el('div', { className: 'hand' }, go('Claude', voice('claude')), go('Codex', voice('codex'))))] : []),
+        el('section', {}, el('h3', { textContent: t('Para pegar en la terminal', 'To paste in the terminal') }),
+          el('p', { className: 'why', textContent: t('Copiá uno, pegalo en la terminal y Enter. Los que terminan cerrando la ventana dejan la sesión andando sin terminal.', 'Copy one, paste it in the terminal and press Enter. The ones that end by closing the window leave the session running with no terminal.') }),
+          copyable('las claude', t('Claude con LAS, en esta terminal.', 'Claude with LAS, in this terminal.')),
+          copyable('las codex', t('Codex con LAS, en esta terminal.', 'Codex with LAS, in this terminal.')),
+          copyable('las claude --headless' + done, t('Claude sin terminal: la ventana se cierra y queda escuchando por voz.', 'Claude with no terminal: the window closes and it keeps listening, by voice.')),
+          copyable('las codex --headless' + done, t('Codex sin terminal, igual.', 'Codex with no terminal, the same.')),
+          copyable('las claude --headless --resume' + done, t('Sigue sin terminal la última conversación de esta carpeta.', 'Carries on, with no terminal, the last conversation of this folder.')),
+          copyable('las shell', t('Una terminal sin IA: los mensajes llegan escritos y los comandos se ejecutan después de preguntarte.', 'A terminal with no AI: messages arrive written, commands run after asking you.')),
+          copyable('las echo Recibido:' + done, t('Cualquier programa, conectado sin terminal: contesta cada mensaje (las <tu programa>).', 'Any program, connected with no terminal: it answers each message (las <your program>).'))));
     };
 
     const art = (cv, what) => {

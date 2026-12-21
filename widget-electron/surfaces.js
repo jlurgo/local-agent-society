@@ -174,7 +174,7 @@ function gestureBounds(kind, start, dx, dy) {
   return { ...start, x: Math.round(start.x + dx), y: Math.round(start.y + dy) };
 }
 
-function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, volume, openPhones, removeAgent, isGrown, boundsOnScreen, classicPlace = () => null, onOpened = () => {}, onClosed = () => {} }) {
+function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, volume, openPhones, openTerminal = async () => ({ ok: false }), removeAgent, isGrown, boundsOnScreen, classicPlace = () => null, onOpened = () => {}, onClosed = () => {} }) {
   const { BrowserWindow, Menu, app, ipcMain, screen, shell } = electron;
   const origin = new URL(registryUrl).origin;
   let quitting = false;
@@ -407,6 +407,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     if (win.agentName === HOME && patch && Number.isFinite(patch.volume)) volume.set(patch.volume);
   });
 
+  ipcMain.handle('surface:terminal', (event) => { const win = ofSender(event); return win ? openTerminal(win.agentName) : { ok: false }; });
   ipcMain.on('surface:phones', (event) => { const win = ofSender(event); if (win && win.agentName === HOME) openPhones(); });
   ipcMain.on('surface:close', (event) => { const win = ofSender(event); if (win) quit(win.agentName); });
   ipcMain.handle('surface:remove', async (event, name) => {

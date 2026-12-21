@@ -303,13 +303,24 @@ test('openTerminalAtPath opens a NEW WINDOW: Ghostty (preferred, via its scripti
   const src = readSrc('main.js');
   assert.match(src, /TERMINAL_APP_CANDIDATES = \['Ghostty', 'iTerm', 'Terminal'\]/, 'Ghostty is this machine\'s default terminal; the rest are fallbacks in order');
   assert.match(src, /new window with configuration \{initial working directory:dir\}/, 'Ghostty must get a NEW WINDOW at the directory — `open -a Ghostty <dir>` only adds a tab to the frontmost window');
-  const body = extractFunctionBody(src, 'function openTerminalAtPath(cwd) {');
+  const body = extractFunctionBody(src, 'function openTerminalAtPath(cwd, color) {');
   assert.match(body, /resolveTerminalApp\(\)/);
   assert.match(body, /GHOSTTY_NEW_WINDOW_SCRIPT/);
   assert.match(body, /ITERM_NEW_WINDOW_SCRIPT/);
   assert.match(body, /runOsascript\(script,\s*\[dir\]\)/, 'the directory is passed as an argv item, never interpolated into the script text');
   assert.match(body, /spawn\('open',\s*\['-a',\s*appName,\s*dir\]/, 'Terminal.app / custom apps open via `open -a <App> <dir>`');
   assert.doesNotMatch(src, /'-a',\s*'Ghostty'/, 'never `open -a Ghostty` (tab, not window)');
+});
+
+test('on Windows the terminal is PowerShell in the folder, painted in the console color nearest the agent\'s', () => {
+  const src = readSrc('main.js');
+  const body = extractFunctionBody(src, 'function openTerminalAtPath(cwd, color) {');
+  assert.match(body, /spawn\('powershell\.exe', \['-NoExit'/);
+  assert.match(body, /Set-Location -LiteralPath '\$\{dir\.replace\(\/'\/g, "''"\)\}'/, 'the folder is a literal, its quotes doubled');
+  const colors = new Function(`${src.slice(src.indexOf('const CONSOLE_COLORS'), src.indexOf('/** Open a NEW terminal'))}; return consoleColorOf;`)();
+  assert.deepEqual(colors('#0400ff'), { bg: 'DarkBlue', fg: 'White' });
+  assert.deepEqual(colors('#8fe3c9'), { bg: 'Cyan', fg: 'Black' });
+  assert.equal(colors('nope'), null);
 });
 
 // ── packaging: the sibling vortexia checkout is a `file:` dependency, so

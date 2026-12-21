@@ -144,4 +144,19 @@
     heard({ mute: false });
     mute.addEventListener('click', () => { const on = mute.getAttribute('aria-pressed') !== 'true'; heard({ mute: on }); shell.mute(on); });
     shell.onPrefs(heard); shell.state().then(heard);
+
+    // A new terminal in this agent's folder, one tap (Ghostty on a Mac, PowerShell in its color on Windows); held, or a
+    // right-click: the terminals panel (cli/panel.js), with voice sessions and commands to copy.
+    if (shell.terminal) {
+      const term = dock.appendChild(lasMake('button', { type: 'button', className: 'term',
+        title: es ? 'Una terminal nueva en su carpeta · mantené apretado: más formas' : 'A new terminal in its folder · hold: more ways',
+        innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15"/><path d="M7 10l3 2.5L7 15M12.5 15.5H17"/></svg>' }));
+      term.setAttribute('aria-label', term.title);
+      let held = null, long = false;
+      const more = () => document.dispatchEvent(new CustomEvent('las:run'));
+      term.addEventListener('pointerdown', e => { if (e.button) return; long = false; held = setTimeout(() => { long = true; more(); }, 550); });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) term.addEventListener(ev, () => clearTimeout(held));
+      term.addEventListener('click', () => { if (long) return; term.classList.add('went'); setTimeout(() => term.classList.remove('went'), 900); shell.terminal(); });
+      term.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); more(); });
+    }
   };

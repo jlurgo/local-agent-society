@@ -139,3 +139,10 @@ html[data-panel] .dock .float { display: none; }
 .las-panel.talk .bubble span { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .las-panel.talk .bubble.whole span { -webkit-line-clamp: unset; }
 .las-panel.talk .bubble time { display: block; margin-top: 4px; font: 600 13px/1 var(--display); opacity: .7; text-align: right; }
+
+/* terminals: commands to copy, each with its copy button */
+.las-panel .row.cmd { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 10px 0; border-top: 2px solid color-mix(in srgb, currentColor 25%, transparent); }
+.las-panel .row.cmd code { background: none; color: inherit; padding: 0; font: 700 16px/1.3 ui-monospace, Menlo, monospace; user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; }
+.las-panel .row.cmd .why { margin: 4px 0 0; }
+.las-panel .btn.copy { flex: none; min-width: 92px; justify-content: center; }
+.las-panel.run section h3 { margin: 0 0 6px; font: 800 20px/1.1 var(--display); }

@@ -528,6 +528,14 @@ const surfaceWindows = createSurfaces({
   muteAll: { get: () => fetchMuteAll(REGISTRY_URL), set: (on) => setMuteAll(REGISTRY_URL, on) },
   volume: { get: () => getAppVolume(), set: (v) => setAppVolume(v) },
   openPhones: () => openPairingWindow(),
+  // the dock's terminal button: a new terminal in the agent's folder (LAS: the home folder)
+  openTerminal: async (name) => {
+    const dir = name === HOME ? os.homedir() : await resolveAgentPath(name);
+    if (!dir) return { ok: false, error: `no registered path for agent ${name}` };
+    const app = openTerminalAtPath(dir, name === HOME ? '#1f2050' : getPrefs(name)?.color);
+    log.info('open', `terminal (${app}) at ${dir} for ${name}`);
+    return { ok: true, app };
+  },
   removeAgent: (name) => deleteAgent(name),
   isGrown: (win) => occlusionExpandedWindows.has(win),
   boundsOnScreen,
@@ -938,9 +946,23 @@ function runOsascript(script, args = []) {
   });
 }
 
-/** Open a NEW terminal window whose shell starts in `cwd`. Returns the name
+// The 16 console colors (Windows' defaults) — the nearest one to an agent's color paints its PowerShell.
+const CONSOLE_COLORS = [['Black', 0x0c0c0c], ['DarkBlue', 0x0037da], ['DarkGreen', 0x13a10e], ['DarkCyan', 0x3a96dd], ['DarkRed', 0xc50f1f],
+  ['DarkMagenta', 0x881798], ['DarkYellow', 0xc19c00], ['Gray', 0xcccccc], ['DarkGray', 0x767676], ['Blue', 0x3b78ff], ['Green', 0x16c60c],
+  ['Cyan', 0x61d6d6], ['Red', 0xe74856], ['Magenta', 0xb4009e], ['Yellow', 0xf9f1a5], ['White', 0xf2f2f2]];
+function consoleColorOf(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return null;
+  const v = parseInt(m[1], 16), rgb = (n) => [(n >> 16) & 255, (n >> 8) & 255, n & 255], [r, g, b] = rgb(v);
+  let best = null, dist = Infinity;
+  for (const [name, c] of CONSOLE_COLORS) { const [R, G, B] = rgb(c), d = (r - R) ** 2 + (g - G) ** 2 + (b - B) ** 2; if (d < dist) { dist = d; best = name; } }
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 150;
+  return { bg: best, fg: light ? 'Black' : 'White' };
+}
+
+/** Open a NEW terminal window whose shell starts in `cwd` (on Windows painted in `color`). Returns the name
  * of the terminal app it used. */
-function openTerminalAtPath(cwd) {
+function openTerminalAtPath(cwd, color) {
   const dir = cwd || os.homedir();
   if (process.platform === 'darwin') {
     const appName = resolveTerminalApp();
@@ -955,9 +977,13 @@ function openTerminalAtPath(cwd) {
     return appName;
   }
   if (process.platform === 'win32') {
-    // Untested (dev machine is macOS) — best-effort via cmd.exe.
-    spawn('cmd', ['/c', 'start', 'cmd', '/k', `cd /d "${dir}"`], { detached: true, stdio: 'ignore', shell: true }).unref();
-    return 'cmd';
+    // PowerShell in its own console window, in the folder, painted in the agent's color as near as a console's 16
+    // colors get (a console can't take any RGB background). The folder is a literal, its quotes doubled.
+    const ink = consoleColorOf(color);
+    const paint = ink ? `$h=$Host.UI.RawUI; $h.BackgroundColor='${ink.bg}'; $h.ForegroundColor='${ink.fg}'; Clear-Host; ` : '';
+    spawn('powershell.exe', ['-NoExit', '-NoLogo', '-Command', `${paint}Set-Location -LiteralPath '${dir.replace(/'/g, "''")}'`],
+      { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+    return 'powershell';
   }
   // Linux best-effort fallback; varies a lot by distro/DE, no single
   // reliable command. x-terminal-emulator is a common Debian/Ubuntu alias.
