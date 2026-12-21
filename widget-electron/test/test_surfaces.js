@@ -231,3 +231,10 @@ test('the size dial runs through every named size, then the whole screen, and ba
 test('a page may set one opacity per named size and its own volume; nothing else rides along', () => {
   assert.deepEqual(cleanPrefs({ volume: 2, opacities: { icon: 0.1, page: 0.5, bogus: 0.4, full: 'x' } }), { volume: 1, opacities: { icon: 0.2, page: 0.5 } });
 });
+
+test('as a widget the page fills its window: the cards stretch to the bottom in the paper tint, nothing bare under the grip', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'cli', 'surface.css'), 'utf8');
+  assert.match(css, /html\[data-shell\] body \{[^}]*min-height: 100svh;[^}]*display: flex; flex-direction: column;/);
+  assert.match(css, /html\[data-shell\] body > :not\(\.cards\) \{ flex: none; \}/, 'the cover keeps its height');
+  assert.match(css, /html\[data-shell\] \.cards \{ flex: 1 0 auto; background: color-mix\(in srgb, var\(--paper\) var\(--solid\), transparent\); \}/);
+});

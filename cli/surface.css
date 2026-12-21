@@ -51,7 +51,11 @@ html[data-size=title] .dock .say { right: 92px; }
 /* ── as a desktop widget (data-shell: the Electron window, widget-electron/surfaces.js): the desktop shows through.
    --solid is the agent's opacity; what is read (cards, contents) never goes below 88%. ── */
 html[data-shell] { --solid: 72%; --read: max(var(--solid), 88%); background: transparent; scrollbar-width: none; }
-html[data-shell] body { background: transparent; }
+html[data-shell] body { background: transparent; min-height: 100svh; display: flex; flex-direction: column; }
+/* as a widget the page fills its window: the cards reach the bottom, in the paper at the see-through level, so no size
+   leaves the desktop bare under the last card with the grip floating on it (Javier, 2026-12-21) */
+html[data-shell] body > :not(.cards) { flex: none; }
+html[data-shell] .cards { flex: 1 0 auto; background: color-mix(in srgb, var(--paper) var(--solid), transparent); }
 .grip { position: fixed; right: 0; bottom: 0; z-index: 11; width: 24px; height: 24px; cursor: nwse-resize; touch-action: none; color: var(--on-agent); opacity: .5; }
 .grip::before { content: ""; position: absolute; inset: 8px 4px 4px 8px; background: currentColor; clip-path: polygon(100% 0, 100% 100%, 0 100%); box-shadow: none; }
 .grip:hover { opacity: 1; }
