@@ -16,7 +16,7 @@
     };
     const of = name => '/agents/' + encodeURIComponent(name);
 
-    let box = null, kind = null, name = null, at = 0, draft = '', turn = 0, busy = false, stopArt = () => {}, stopLog = () => {};
+    let sizeWas = null, box = null, kind = null, name = null, at = 0, draft = '', turn = 0, busy = false, stopArt = () => {}, stopLog = () => {};
     const button = (cls, html, label, k) => {
       const b = el('button', { type: 'button', className: cls, innerHTML: html, title: label, onclick: () => toggle(k) });
       b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', 'false'); return b;
@@ -29,7 +29,7 @@
     // ── open, switch, close ──
     const toggle = k => kind === k ? close() : open(k);
     const open = async (k, agent = who()) => {
-      if (!kind) at = scrollY;
+      if (!kind) { at = scrollY; sizeWas = root.dataset.size; }
       kind = k; name = agent; root.dataset.panel = k;
       sessionStorage.lasPanel = JSON.stringify({ kind, name, at });
       gear.setAttribute('aria-pressed', String(k === 'config')); keys.setAttribute('aria-pressed', String(k === 'write'));
@@ -112,21 +112,46 @@
       heard(!!all?.on);
       const set = patch => shell.set(mine, patch), patch = body => api(of(mine) + '/config', 'PATCH', body);
 
+      // First what makes an agent itself to the eye and the ear: its color, how loud it is, how long it talks.
+      const lengths = [[40, 'Una frase', 'One sentence'], [89, 'Dos frases', 'Two sentences'], [144, 'Un párrafo corto', 'A short paragraph'], [280, 'Un párrafo', 'A paragraph'], [610, 'Largo', 'Long']];
+      const hint = +(view?.config?.response_length_hint ?? view?.config?.report_max_chars ?? 40);
+      const loud = (value, change) => Object.assign(el('input', { type: 'range', min: 0, max: 100, step: 5, ariaLabel: t('Volumen', 'Volume') }), { value: Math.round((value ?? 1) * 100), oninput: e => change(e.target.value / 100) });
+      const first = general ? (p && group(t('Lo principal', 'The essentials'),
+          row(t('Volumen de LAS', 'LAS volume'), t('Todas las voces y los avisos del micrófono.', 'Every voice and the mic sounds.'), loud(p.volume, v => shell.set(null, { volume: v })))))
+        : group(t('Lo principal', 'The essentials'),
+          p && row('Color', t('Su página, sus globos y su terminal.', 'Its page, its bubbles and its terminal.'), Object.assign(el('input', { type: 'color', value: p.color, ariaLabel: 'Color' }), { onchange: e => set({ color: e.target.value }), oninput: e => { box.style.setProperty('--agent', e.target.value); set({ color: e.target.value }); } })),
+          p && row(t('Volumen', 'Volume'), t('El de este agente, dentro del de LAS.', 'This agent’s, within LAS’s.'), loud(p.ownVolume, v => set({ volume: v }))),
+          view && choose(t('Largo de lo que dice', 'How long it talks'), t('Su resumen hablado al terminar cada tarea.', 'Its spoken summary when each task ends.'),
+            [...lengths.map(([n, a, b]) => [String(n), `${t(a, b)} · ${n}`]), ...(lengths.some(([n]) => n === hint) ? [] : [[String(hint), String(hint)]])], String(hint), v => patch({ response_length_hint: +v })));
+
+      // The sizes a double-click goes round, by name, each with its own see-through; any size between two of them gets
+      // what lies between (cli/surface.js lasOpacity). A name takes the window to that size.
+      const SIZE_NAMES = [['icon', 'Ícono', 'Icon'], ['title', 'Título', 'Title'], ['notice', 'Novedad', 'News'], ['glance', 'Vistazo', 'Glance'], ['page', 'Página', 'Page'], ['full', 'Pantalla', 'Screen']];
+      const scale = p && (general || here) && (() => {
+        const now = lasOpacities(p), list = el('div', { className: 'sizes' });
+        for (const [id, a, b] of SIZE_NAMES) {
+          const shown = el('span', { className: 'pct', textContent: Math.round(now[id] * 100) + '%' });
+          const slide = Object.assign(el('input', { type: 'range', min: 20, max: 100, step: 2, ariaLabel: t(`Opacidad en ${a}`, `Opacity at ${b}`) }), { value: Math.round(now[id] * 100),
+            oninput: e => { shown.textContent = e.target.value + '%'; shell.set(mine, { opacities: { [id]: e.target.value / 100 } }); } });
+          const go = el('button', { type: 'button', className: 'name', textContent: t(a, b), onclick: () => close(id) });
+          if (sizeWas === id) go.setAttribute('aria-current', 'true');
+          list.append(el('div', { className: 'size' }, go, slide, shown));
+        }
+        return group(t('Tamaños y transparencia', 'Sizes and see-through'), el('p', { className: 'why', textContent: t('Tocá un tamaño para ir a él. Debajo, cuánto se ve el escritorio a través: entre dos tamaños se mezcla. Contra un borde va a media pantalla, contra una esquina a un cuarto.', 'Touch a size to go to it. Under it, how much of the desktop shows through: between two sizes it blends. Against an edge it takes half the screen, into a corner a quarter.') }), list,
+          el('div', { className: 'seg shapes' }, ...[['left', 'Mitad izq.', 'Left half'], ['right', 'Mitad der.', 'Right half'], ['tl', '¼ arriba izq.', '¼ top left'], ['tr', '¼ arriba der.', '¼ top right'], ['bl', '¼ abajo izq.', '¼ bottom left'], ['br', '¼ abajo der.', '¼ bottom right']]
+            .map(([id, a, b]) => el('button', { type: 'button', textContent: t(a, b), onclick: () => close(id) }))));
+      })();
+
       // This window on the desktop. Growing when its desktop is left comes first: it is what makes a desktop recognizable.
       const desk = p ? group(t('En el escritorio', 'On the desktop'),
         p.grows && flip(t('Agrandarse al dejar el escritorio', 'Grow when you leave the desktop'), t('Cuando te vas a otro escritorio, llena este con su color y su nombre: lo reconocés desde Mission Control.', 'When you go to another desktop it fills this one with its color and name, so you can tell it apart in Mission Control.'), p.expandWhenHidden, on => set({ expandWhenHidden: on })),
-        row(t('Cómo se queda', 'How it stays'), '', stays(p.stay, stay => set({ stay })), true),
-        here && row(t('Forma', 'Shape'), '', el('div', { className: 'seg shapes' }, ...[['icon', 'Ícono', 'Icon'], ['title', 'Título', 'Title'], ['notice', 'Novedad', 'News'], ['glance', 'Vistazo', 'Glance'], ['page', 'Página', 'Page'], ['left', 'Mitad izq.', 'Left half'], ['right', 'Mitad der.', 'Right half'], ['full', 'Pantalla', 'Screen']]
-          .map(([id, a, b]) => el('button', { type: 'button', textContent: t(a, b), onclick: () => close(id) }))), true),
-        general ? null : row('Color', '', Object.assign(el('input', { type: 'color', value: p.color, ariaLabel: 'Color' }), { onchange: e => set({ color: e.target.value }), oninput: e => { box.style.setProperty('--agent', e.target.value); } })),
-        row(t('Transparencia', 'Transparency'), t('En tamaños intermedios. Chiquito, o desde media pantalla, es sólido.', 'At the sizes in between. Tiny, or from half the screen on, it is solid.'), Object.assign(el('input', { type: 'range', min: 0, max: 70, step: 2, ariaLabel: t('Transparencia', 'Transparency') }), { value: Math.round(100 - p.opacity * 100), oninput: e => set({ opacity: 1 - e.target.value / 100 }) })))
+        row(t('Cómo se queda', 'How it stays'), '', stays(p.stay, stay => set({ stay })), true))
         : here && group(t('En el escritorio', 'On the desktop'), row(t('Convertir en widget', 'Make it a widget'), t('Flota en tu escritorio, del tamaño que quieras. Ahí se eligen el color, la transparencia y si se agranda al dejar el escritorio.', 'It floats on your desktop at any size. That is where its color, transparency and growing when you leave the desktop are chosen.'),
           press(t('Abrir', 'Open'), () => save(() => api(name ? of(name) + '/page-widget' : '/society/page-widget', 'POST')))));
 
       const rows = general ? [
-        desk,
+        first, scale, desk,
         group(t('Las voces', 'The voices'),
-          p && row(t('Volumen', 'Volume'), '', Object.assign(el('input', { type: 'range', min: 0, max: 100, step: 5, ariaLabel: t('Volumen', 'Volume') }), { value: Math.round((p.volume ?? 1) * 100), oninput: e => shell.set(null, { volume: e.target.value / 100 }) })),
           speech && choose(t('Resumir cuando se juntan', 'Sum up when they pile up'), t('Si un agente tiene tantos mensajes de voz esperando, los cambia por uno solo.', 'An agent with this many voice messages waiting replaces them with a single one.'),
             [...new Set([2, 3, 4, 5, 8, 12, speech.summarize_after])].sort((a, b) => a - b).map(n => [String(n), t(`${n} mensajes`, `${n} messages`)]), String(speech.summarize_after), v => api('/queue/settings', 'PUT', { summarize_after: +v }))),
         group(t('Esta computadora', 'This computer'),
@@ -139,7 +164,7 @@
           b.style.setProperty('--c', a.color); b.style.setProperty('--on-c', a.on_color); return b; }))),
         p && el('section', { className: 'end' }, row(t('Volver al navegador', 'Back to the browser'), '', press(t('Abrir', 'Open'), () => shell.toBrowser())), row(t('Cerrar este widget', 'Close this widget'), '', press(t('Cerrar', 'Close'), () => shell.close()))),
       ] : [
-        desk,
+        first, scale, desk,
         top && group(t('En la portada de LAS', 'On the LAS page'), flip(t('Siempre arriba', 'Always at the top'), t('Primero en la lista, antes que los demás.', 'First on the list, before the others.'), top.agents.includes(mine), on => api('/society/top/' + encodeURIComponent(mine), on ? 'PUT' : 'DELETE'))),
         group(t('Su voz', 'Its voice'),
           p && flip(t('En silencio', 'Muted'), t('Solo este agente.', 'This agent only.'), p.mute, on => set({ mute: on })),

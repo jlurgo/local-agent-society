@@ -15,6 +15,10 @@ contextBridge.exposeInMainWorld('lasShell', {
   gesture: (phase, kind, dx, dy) => ipcRenderer.send('surface:gesture', phase, kind, dx, dy),
   menu: (es) => ipcRenderer.send('surface:menu', !!es),
   next: (size) => ipcRenderer.send('surface:next', String(size)),
+  // The size dial: start answers where the window is on it (0 an icon … 1 the whole screen); then live values; then let go.
+  dialStart: () => ipcRenderer.invoke('surface:dial-start'),
+  dial: (s) => ipcRenderer.send('surface:dial', Number(s)),
+  dialEnd: (s) => ipcRenderer.send('surface:dial-end', Number(s)),
   mute: (on) => ipcRenderer.send('surface:mute', !!on),
   // The panel (cli/panel.js): the window grows for it ('config' | 'write') and, with null, goes back to the bounds
   // it had, or to one of its shapes. Resolves when it is there.

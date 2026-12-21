@@ -960,6 +960,8 @@ def patch_agent_config(name: str, patch: dict):
         raise HTTPException(status_code=422, detail="tts_speed must be a number from 0.5 to 2.0 (1 = normal)")
     if SECURITY_KEY in patch and patch[SECURITY_KEY] not in SECURITY_MODES:
         raise HTTPException(status_code=422, detail=f"{SECURITY_KEY} must be one of: {', '.join(SECURITY_MODES)}")
+    if "response_length_hint" in patch and not (isinstance(patch["response_length_hint"], int) and not isinstance(patch["response_length_hint"], bool) and 20 <= patch["response_length_hint"] <= 4000):
+        raise HTTPException(status_code=422, detail="response_length_hint must be a whole number of characters, 20 to 4000")
     sessions = patch.get("sessions")
     if sessions is not None and (not isinstance(sessions, dict) or ("target" in sessions and not (isinstance(sessions["target"], str) and sessions["target"]))):
         raise HTTPException(status_code=422, detail="sessions.target must be a non-empty string: default, all, a runtime or a session id")
@@ -971,8 +973,27 @@ def patch_agent_config(name: str, patch: dict):
         except BrokenAgentConfig as exc:
             # Never replace a hand-edited file with the patch alone.
             raise HTTPException(status_code=409, detail=f"{exc} — fix it by hand, then retry")
-        write_agent_config(file, merge_config_patch(current, patch))
+        merged = merge_config_patch(current, patch)
+        write_agent_config(file, merged)
+    if "color" in patch and merged.get("color") != current.get("color"):
+        _repaint(file.parent, merged)
     return _config_view(name)
+
+
+_looks_turn = 0   # bumped when an agent's color changes: the LAS page (/live, no page) repaints its cards
+
+
+def _repaint(folder: Path, config: dict) -> None:
+    """A new color reaches everything that shows the agent at once: its page's file gets the new head (an open tab
+    or widget repaints by itself, cli/page_template.html live) and the LAS page is told."""
+    global _looks_turn
+    _looks_turn += 1
+    from cli.commands.page import PAGE, _sync
+    if (folder / PAGE).is_file():
+        try:
+            _sync(folder, config)
+        except Exception as exc:   # a page with its markers lost: the color still is in .las-agent.json
+            logger.warning(f"[page] {config.get('name')}: not repainted ({exc})")
 
 
 # ── las-friends: linked agents, declared in each agent's own file ───────────
@@ -2498,7 +2519,7 @@ async def live(ws: WebSocket, page: Optional[str] = None):
                 seen.append((st.st_mtime_ns, st.st_size))
             except OSError:   # between the delete and the rename of an atomic save
                 seen.append(None)
-        return seen if page is not None else [*seen, *sorted(_speaking_now())]
+        return seen if page is not None else [*seen, _looks_turn, *sorted(_speaking_now())]
 
     await ws.accept()
     last = version()

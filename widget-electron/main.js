@@ -401,12 +401,20 @@ function getPrefs(name) {
   return { ...DEFAULT_PREFS, ...(store.get(`agents.${name}`) || {}) };
 }
 
+const colorMirrors = new Map();
 function setPrefs(name, patch) {
   const next = { ...getPrefs(name), ...patch };
   store.set(`agents.${name}`, next);
-  if (typeof patch.color === 'string') mirrorColorToConfig(name, patch.color);
+  // Dragging the color picker sends a color per frame: the file (and every page that reads it) gets the last one.
+  if (typeof patch.color === 'string') {
+    clearTimeout(colorMirrors.get(name));
+    colorMirrors.set(name, setTimeout(() => { colorMirrors.delete(name); mirrorColorToConfig(name, patch.color); }, 250));
+  }
   // Muted from anywhere (its page, a map tile, the global panel): the clip it is saying right now stops too.
   if (patch.mute === true) toVoice('voice:stop', name);
+  // Its page shows it at once, whoever changed it (its own wheel, the LAS page, a map): a color, an opacity.
+  const page = surfaces.get(name);
+  if (page && !page.isDestroyed()) page.webContents.send('prefs:changed', next);
   return next;
 }
 
@@ -440,14 +448,8 @@ async function mirrorColorToConfig(name, color) {
 }
 
 ipcMain.handle('prefs:get', (_event, name) => getPrefs(name));
-ipcMain.handle('prefs:set', (event, name, patch) => {
-  const next = setPrefs(name, patch);
-  // Set from a map or the global panel: the agent's page applies it live.
-  const surface = surfaces.get(name);
-  if (surface && !surface.isDestroyed() && surface.webContents !== event.sender) {
-    surface.webContents.send('prefs:changed', next);
-  }
-  return next;
+ipcMain.handle('prefs:set', (_event, name, patch) => {
+  return setPrefs(name, patch);   // its page is told there
 });
 
 // A society tile's ⚙: that agent's page, where its settings are (the wheel).

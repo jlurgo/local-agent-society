@@ -3,7 +3,7 @@ import shutil
 import click
 from cli.commands.system import status, start_cmd, stop_cmd, restart_cmd, logs, install, uninstall, update, changelog
 from cli.commands.speak import speak
-from cli.commands.agents import agent, agents_list, link, widget, widgets_all
+from cli.commands.agents import agent, agents_list, home_page, link, widget, widgets_all
 from cli.commands.ports import ports
 from cli.commands.voices import voices
 from cli.commands.queue import queue
@@ -81,6 +81,7 @@ cli.add_command(speak)
 cli.add_command(agents_list, name="agents")
 cli.add_command(agent)
 cli.add_command(widget)
+cli.add_command(home_page, name="home")
 cli.add_command(map_group, name="map")
 cli.add_command(page)
 cli.add_command(society)

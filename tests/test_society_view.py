@@ -298,11 +298,16 @@ def test_las_pins_are_stored_newest_first_and_unpin_removes(tmp_path):
     assert las_pins(f) == [{"agent": "B", "card": "two"}]
 
 
-def test_an_agent_page_dock_leads_home_to_the_las_page_and_stays_in_the_float():
-    text = (Path(__file__).parent.parent / "cli" / "page_template.html").read_text(encoding="utf-8")
-    assert ".dock .home" in text and "className: 'home'" in text
-    assert "'/' + (floatNow ? '?float=1' : '')" in text          # the float walks the society without leaving it
-    assert "'http://las.localhost:8700/'" in text               # opened as a file: the served home
+def test_the_way_up_is_the_top_bars_house_never_a_las_row_in_the_dock():
+    root = Path(__file__).parent.parent / "cli"
+    page = (root / "page_template.html").read_text(encoding="utf-8")
+    home = (root / "society_template.html").read_text(encoding="utf-8")
+    surface = (root / "surface.js").read_text(encoding="utf-8")
+    assert ".dock .home" not in page and "className: 'home'" not in page       # no card-like "‹ LAS" under the dock
+    assert "const lasTop = " in surface and "knob('x'" in surface and "className: 'pad'" in surface
+    assert "lasTop({ es, shell })" in page and "/friends`" in page and "'#/' + encodeURIComponent(f.container)" in page
+    assert "lasTop({ es, shell })" in home and "topBar.up(name ? () => up() : null" in home   # in the zoom: one level up
+    assert "fl = new URLSearchParams(location.search).has('float') ? '?float=1' : ''" in page  # the float stays in the float
 
 
 def test_each_agent_is_a_link_and_one_tab_per_view_not_per_page():

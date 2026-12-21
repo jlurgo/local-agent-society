@@ -159,6 +159,8 @@ html[data-size=icon] .mast .icon { font-size: 31vw; }
 .zoom .bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 4px; padding: 8px calc(var(--gutter) - 10px); background: var(--paper); font: 600 17px/1.2 var(--display); border-bottom: 1px solid var(--line); min-height: 56px; }
 .zoom .bar :is(button, a) { padding: 8px 10px; color: var(--ink-2); white-space: nowrap; }
 .zoom .bar :is(button, a):hover { color: var(--ink); }
+.zoom .bar { padding-left: max(calc(var(--gutter) - 10px), calc(var(--top-w, 0px) + 28px)); }
+.zoom .bar .back[hidden] { display: none; }
 .zoom .bar .back { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 750; }
 .zoom .bar .back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .zoom .bar .crumbs { display: flex; align-items: center; min-width: 0; overflow: hidden; }
@@ -652,8 +654,14 @@ html[data-size=icon] .talking { display: none; }
   };
   const fade = (el, from, to, ms) => el.animate([{ opacity: from }, { opacity: to }], { duration: ms, easing: 'ease-out' }).finished.catch(() => {});
   const visible = r => { const top = Math.max(0, r.top), bottom = Math.min(innerHeight, r.bottom); return { left: r.left, top, width: r.width, height: Math.max(1, bottom - top) }; };
-  const enter = name => { current = name; zoom.scrollTop = 0; renderAgent(name, true); zoom.hidden = false; root.classList.add('zoomed'); tell('las-society-open', name); syncMic(); };
-  const leave = () => { current = null; zoom.hidden = true; root.classList.remove('zoomed'); tell('las-society-open', null); renderSociety(); syncMic(); };
+  // The top bar (cli/surface.js lasTop): the house goes one level up from an agent — to the agent whose folder holds
+  // it, or to every agent; the zoom's own back button gives way to it. Not in the phone app (it has its own).
+  const topBar = device ? null : lasTop({ es, shell });
+  const upTo = name => { if (!topBar) return; const p = name && byName.get(name)?.parent;
+    topBar.up(name ? () => up() : null, name ? (es ? 'Subir a ' : 'Up to ') + (p || (es ? 'LAS: todos los agentes' : 'LAS: every agent')) : ''); };
+  if (topBar) backBtn.hidden = true;
+  const enter = name => { current = name; upTo(name); zoom.scrollTop = 0; renderAgent(name, true); zoom.hidden = false; root.classList.add('zoomed'); tell('las-society-open', name); syncMic(); };
+  const leave = () => { current = null; upTo(null); zoom.hidden = true; root.classList.remove('zoomed'); tell('las-society-open', null); renderSociety(); syncMic(); };
 
   // Two stable levels and nothing between: a zoom IN grows the card (or chip) into the next level's header;
   // a zoom OUT shrinks the header back into the card it came from. Any other jump just cuts.
@@ -871,7 +879,8 @@ html[data-size=icon] .talking { display: none; }
       const box = sheet.getBoundingClientRect(), top = Math.max(0, box.top), bottom = Math.min(H, box.bottom);
       g.clearRect(0, 0, W, H);
       if (bottom <= top) return;
-      const step = Math.max(12, CW / 90), m = Math.max(CW, CH), door = 'door' in root.dataset, narrow = CW < 900, name = head.offsetTop + head.offsetHeight + step;
+      const door = 'door' in root.dataset, z = door ? LAS_DOOR_ZOOM : 1;   // the door: zoomed in, seen from afar
+      const step = Math.max(12, CW / 90) * z, m = Math.max(CW, CH) * z, narrow = CW < 900, name = head.offsetTop + head.offsetHeight + step;
       g.fillStyle = MINT; g.globalAlpha = door ? .95 : narrow ? .2 : .95; g.beginPath();
       const row = step * .866, r0 = Math.max(0, Math.floor((top - box.top) / row) - 1);
       for (let r = r0, py = r0 * row; py + box.top < bottom + step; py += row, r++) {

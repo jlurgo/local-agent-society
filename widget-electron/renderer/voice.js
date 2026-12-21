@@ -22,7 +22,7 @@ let volume = 1;
 voice.volume().then((v) => { volume = v; }).catch(() => {});
 voice.onVolume((v) => {
   volume = v;
-  if (current) current.audio.volume = v;
+  if (current) current.audio.volume = v * (current.audio.own ?? 1);
 });
 
 // ── the speaker ─────────────────────────────────────────────────────────────
@@ -124,7 +124,9 @@ async function speak(env) {
   if ((await voice.prefs(name).catch(() => ({}))).mute) return ack(env, 'skipped', 'muted');
   const url = URL.createObjectURL(new Blob([result.wav], { type: 'audio/wav' }));
   const audio = new Audio(url);
-  audio.volume = volume;
+  // All of LAS's volume, times this agent's own (its wheel: Volume).
+  audio.own = Number.isFinite(prefs.volume) ? Math.max(0, Math.min(1, prefs.volume)) : 1;
+  audio.volume = volume * audio.own;
   await released();          // never over a recording
   await quietRoom(name, prefs);   // nor over someone talking in the room
   if (!(await mayPlay(env, await durationOf(audio)))) {

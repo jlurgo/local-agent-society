@@ -104,7 +104,7 @@ The app also holds **LAS's voice**: one hidden window (`widget-electron/renderer
 ```bash
 las start                 # backend + the app; every page that was open comes back on its own desktop
 las page [--agent NAME]   # an agent's page on THIS desktop (made if missing) — only when the human asks
-las page --home           # the LAS page
+las home                  # the LAS page (= las page --home; `las widget` = `las page`)
 las stop                  # stops both
 ```
 

@@ -31,6 +31,7 @@ The halftone is a field of dots on a hexagonal grid whose sizes follow the inter
 - **Dot radius:** `step * .56–.6 * edge * max(0, (a/3 + .75–.85) / (1.75–1.85))`, where `a` is the sum of `sin(distance / max(W, H) * k * 2 - t * v)` over the sources; dots under .5px are skipped.
 - **It runs on behind the cards** where the page is one sheet of ink (the LAS home: the navy runs from the cover down under the agents). There the canvas is fixed to the window and drawn in page coordinates, so it scrolls with the page and only the part in view is drawn; the cards are slabs a little see-through (82% solid, raised per agent only as far as its text needs for 4.5:1 over navy or a full dot: `solidOf`), so it shows in the gutters and faintly through them. Small text straight on the sheet gets a patch of clean ink. The background never stops at a hard edge under the cover.
 - **Quiet zone:** the dots fade in from the right edge of the text (`edge` ramps over ~20–30% of the width), so the name and deck sit on clean ink. Under ~900px wide there is no quiet zone; the halftone goes behind everything at low alpha (.12–.2) so text stays readable.
+- **On the door it is zoomed in** (`LAS_DOOR_ZOOM`, cli/surface.js): the door is only seen as a Mission Control thumbnail, where fine dots read as dust, so there the grid step and the waves' scale are ×3.4 — a few big soft blots.
 - **Alive but calm:** redraw at most ~30 fps, `t = ms / 1400`, only while the cover is on screen, never under `prefers-reduced-motion` (draw one still frame). Canvas sized to `devicePixelRatio` (max 2) and redrawn on resize and after fonts load.
 
 Never replace it with a stock image or a gradient, and never put it behind running text at full strength.
@@ -42,8 +43,9 @@ Every page has one dock: a single solid object fixed at the top right, always on
 - **the language** on its left, EN over ES, the active one filled, and the **settings wheel** under them. On the desktop (the page as a widget) the wheel is on top and the **speaker** (mute) under it; the language is then the first thing inside the settings;
 - **the mic** on its right, a circle: hold to talk, release to send, a short tap is hands-free;
 - **the keyboard**, a small square at the mic's bottom right: write instead of talking;
-- **the way home**, on an agent's page only: a bottom row across the dock, `‹ LAS`, to the LAS page (every agent). Inside the float it stays in the float (`/?float=1`), so one small window walks the whole society;
 - **the float fold**, its top-right corner folded down as a big triangle in the border's ink: it turns the page into a widget on the desktop (or, where there is no LAS app, floats it in an always-on-top window), and there it folds back to mean "back to the browser".
+
+The way up is not in the dock: it is the house of the **top bar**, its twin at the top left (cli/surface.js `lasTop`, shared by every page): ✕ close, the grip, the size button, and the house when there is a level above (a container agent, or the LAS page). Same solid figure, same inks. No card-like `‹ LAS` row anywhere.
 
 It is one figure, not loose buttons. Touch targets are at least 40×40px. In the small sizes it shrinks to the wheel, the speaker and the mic, never less. Nothing else a reader must click goes in the top-right corner (about 160×140px), because the dock covers it. The pages build the dock themselves; an agent's card never adds its own mic or language switch.
 

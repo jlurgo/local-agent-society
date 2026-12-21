@@ -1,8 +1,77 @@
   // ── shared by every page that is also a widget (cli/surface.js, put here when the page is rendered) ──
+  // The door (a desktop left behind, seen as a Mission Control thumbnail): the halftone that much closer.
+  const LAS_DOOR_ZOOM = 3.4;
   const lasMake = (tag, props = {}) => Object.assign(document.createElement(tag), props);
   // One page for every size of window: its name goes in html[data-size] and surface.css does the rest.
   const lasSize = (w, h) => w <= 140 && h <= 140 ? 'icon' : h < 130 ? 'title' : h < 280 ? 'notice' : h < 480 && w <= 600 ? 'glance' : 'page';
-  const lasSeeThrough = (w, h, W, H) => !['icon', 'title'].includes(lasSize(w, h)) && w * h < W * H * .45;
+  // One opacity per named size (the double-click round, widget-electron/surfaces.js SIZES), chosen in the wheel; any
+  // size in between gets the one interpolated between its two neighbours, by area (on a log scale: an icon and a
+  // title differ as much as a page and the whole screen).
+  const LAS_SIZES = [['icon', 72, 72], ['title', 300, 84], ['notice', 340, 190], ['glance', 360, 420], ['page', 440, 680]];
+  const lasOpacities = (p = {}) => { const mid = Number.isFinite(p.opacity) ? p.opacity : .72;
+    return { icon: 1, title: 1, notice: mid, glance: mid, page: mid, full: 1, ...(p.opacities || {}) }; };
+  const lasOpacity = (w, h, W, H, p) => {
+    const o = lasOpacities(p), at = [...LAS_SIZES.map(([id, sw, sh]) => [Math.log(sw * sh), o[id]]), [Math.log(Math.max(W * H, 440 * 680 * 2)), o.full]];
+    const x = Math.log(Math.max(1, w * h));
+    if (x <= at[0][0]) return at[0][1];
+    for (let i = 1; i < at.length; i++) if (x <= at[i][0]) { const [a, va] = at[i - 1], [b, vb] = at[i]; return va + (vb - va) * (x - a) / (b - a); }
+    return at[at.length - 1][1];
+  };
+  // Black or white, whichever reads on `hex` (cli/commands/page.py on_color): a color changed live repaints at once.
+  const lasOnColor = hex => { const [r, g, b] = [1, 3, 5].map(i => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
+    const l = .2126 * r + .7152 * g + .0722 * b; return (l + .05) / .05 >= 1.05 / (l + .05) ? '#000000' : '#ffffff'; };
+  // The top bar, top left on every page (the dock has the top right): close · carry · size · the way up. In a browser
+  // tab only the way up, when there is one. `up(go, label)`: the house goes one level up (a function or an address),
+  // or, with nothing, it goes away. The house sits last, so nothing else moves when it comes and goes.
+  const lasTop = ({ es, shell }) => {
+    const root = document.documentElement, svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+    const bar = document.body.appendChild(lasMake('nav', { className: 'top' }));
+    bar.setAttribute('aria-label', es ? 'Ventana' : 'Window');
+    const knob = (cls, label, d, act) => { const b = bar.appendChild(lasMake('button', { type: 'button', className: cls, title: label, innerHTML: svg(d), onclick: act })); b.setAttribute('aria-label', label); return b; };
+    if (shell) {
+      knob('x', es ? 'Cerrar' : 'Close', '<path d="M6 6l12 12M18 6L6 18"/>', () => shell.close());
+      const pad = bar.appendChild(lasMake('div', { className: 'pad', title: es ? 'Arrastrá para mover · contra un borde: media pantalla, contra una esquina: un cuarto' : 'Drag to move · against an edge: half the screen, into a corner: a quarter' }));
+      pad.innerHTML = svg('<circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/>');
+      // Size: a tap goes to the next size (like a double-click); held and dragged it is a dial, from the icon to the whole
+      // screen, live, with the window staying under the hand (right or down: bigger). Let go wide, it settles into
+      // the whole screen or a half, so its corners are where they always are (widget-electron/surfaces.js dialSettle).
+      const sizer = knob('size', es ? 'Tamaño: tocá para el siguiente, o mantené y arrastrá para achicar o agrandar' : 'Size: tap for the next one, or hold and drag to shrink or grow', '<path d="M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6"/>', null);
+      sizer.style.touchAction = 'none';
+      const NAMES = es ? ['Ícono', 'Título', 'Novedad', 'Vistazo', 'Página', 'Pantalla'] : ['Icon', 'Title', 'News', 'Glance', 'Page', 'Screen'];
+      const dial = document.body.appendChild(lasMake('div', { className: 'dial', hidden: true }));
+      dial.append(...NAMES.map(n => lasMake('span', { textContent: n })), lasMake('i'));
+      sizer.addEventListener('pointerdown', e => {
+        if (e.button) return;
+        e.preventDefault(); sizer.setPointerCapture(e.pointerId);
+        const x0 = e.screenX, y0 = e.screenY;
+        let s0 = null, s = null, dialing = false;
+        const move = ev => {
+          const d = ev.screenX - x0 + ev.screenY - y0;
+          if (!dialing && Math.abs(ev.screenX - x0) + Math.abs(ev.screenY - y0) < 5) return;
+          if (!dialing) { dialing = true; dial.hidden = false; shell.dialStart().then(v => { s0 = v; }); }
+          if (s0 == null) return;
+          s = Math.max(0, Math.min(1, s0 + d / 420));
+          dial.style.setProperty('--at', s);
+          shell.dial(s);
+        };
+        const up = ev => {
+          sizer.removeEventListener('pointermove', move); sizer.removeEventListener('pointerup', up); sizer.removeEventListener('pointercancel', up);
+          dial.hidden = true;
+          if (dialing) shell.dialEnd(s ?? s0 ?? 0); else if (ev.type === 'pointerup') shell.next(root.dataset.size);
+        };
+        sizer.addEventListener('pointermove', move); sizer.addEventListener('pointerup', up); sizer.addEventListener('pointercancel', up);
+      });
+    }
+    const house = knob('up', '', '<path d="M3.5 11.5L12 4l8.5 7.5"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>', () => { if (typeof go === 'function') go(); else if (go) location.href = go; });
+    let go = null;
+    const show = () => {
+      bar.hidden = !shell && !go; house.hidden = !go;
+      if (bar.hidden) delete root.dataset.top; else root.dataset.top = '';
+      root.style.setProperty('--top-w', bar.hidden ? '0px' : bar.offsetWidth + 'px');
+    };
+    show();
+    return { up: (to, label) => { go = to || null; house.title = label || ''; house.setAttribute('aria-label', house.title); show(); } };
+  };
   // The name at the small sizes and on the door, as big as the window takes. False on a whole page: it fits its own.
   const lasFitSmall = (head, cover, shell) => {
     const root = document.documentElement, size = root.dataset.size, door = 'door' in root.dataset;
@@ -16,15 +85,18 @@
   };
   // The page as a desktop widget (`shell`: widget-electron/surface-preload.js): transparency, the door, carrying and
   // sizing the window, and the wheel and the speaker in the dock, where a browser tab has the language.
-  const lasSurface = ({ es, shell, cover, layout, dock, carry, muteLabel }) => {
+  const lasSurface = ({ es, shell, cover, layout, dock, carry, muteLabel, recolor }) => {
     const root = document.documentElement;
     root.dataset.shell = '';
     // See-through only at the sizes in between: tiny it must be found at a glance, and from half the screen on it is
     // what you are reading. An agent opened inside the LAS page (its frame) keeps the criterion of the window it is in.
-    let wanted = .72;
+    let wanted = {};
     const solid = p => {
-      if (p && p.opacity != null) wanted = p.opacity;
-      const value = lasSeeThrough(innerWidth, innerHeight, screen.availWidth, screen.availHeight) ? Math.round(wanted * 100) + '%' : '100%';
+      if (p && (p.opacity != null || p.opacities)) wanted = p;
+      // An agent's own page takes its new color at once (the file catches up behind it: the backend rewrites its head).
+      if (recolor && /^#[0-9a-f]{6}$/i.test(p?.color || '')) { root.style.setProperty('--agent', p.color); root.style.setProperty('--on-agent', lasOnColor(p.color)); }
+      // The door and the panel are not sizes: the door is seen from afar (solid), the panel is read (its own sheet).
+      const value = 'door' in root.dataset ? '100%' : Math.round(lasOpacity(innerWidth, innerHeight, screen.availWidth, screen.availHeight, wanted) * 100) + '%';
       for (const r of [root, ...[...document.querySelectorAll('iframe.frame')].map(f => f.contentDocument?.documentElement)]) if (r) { r.dataset.shell = ''; r.style.setProperty('--solid', value); }
     };
     addEventListener('resize', () => solid());
@@ -36,7 +108,7 @@
       layout();
       if (!on) { scrollTo({ top: at, behavior: 'instant' }); document.dispatchEvent(new CustomEvent('las:look')); }
     };
-    shell.onDoor(door); shell.onPrefs(solid);
+    shell.onDoor(on => { door(on); solid(); }); shell.onPrefs(solid);
     shell.state().then(s => { solid(s); if (s) door(s.door); });
     // The cover and the cards' headers carry the window; the corner sizes it. Screen pixels: the page moves under the hand.
     const gesture = (el, kind, skip) => el.addEventListener('pointerdown', e => {
@@ -52,7 +124,7 @@
     });
     // A strip along the top edge carries the window wherever the page is scrolled: the cover is gone by then.
     document.body.appendChild(lasMake('div', { className: 'handle', title: es ? 'Mover' : 'Move' }));
-    carry += ', .handle';
+    carry += ', .handle, .top .pad';
     gesture(document.body, 'move', 'button, a, input, select, textarea, summary, .glance, .share-menu, .dock, .grip');
     gesture(document.body.appendChild(lasMake('div', { className: 'grip', title: es ? 'Tamaño' : 'Size' })), 'resize');
     cover.addEventListener('dblclick', e => { if (!e.target.closest('button, a, input, select, textarea, .glance')) shell.next(root.dataset.size); });

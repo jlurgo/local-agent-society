@@ -179,13 +179,6 @@ table.copy-table:not(:hover, :focus-within) th > button.col:not(.done) { opacity
   display: grid; grid-template-columns: 42px 104px; height: 80px; box-sizing: border-box; background: var(--dock-bg); color: var(--dock-ink); border: 2px solid var(--dock-ink); box-shadow: 0 0 0 2px var(--dock-bg); }
 .dock:not(:has(.mic)) { grid-template-columns: 42px 40px; }
 .dock button { all: unset; box-sizing: border-box; cursor: pointer; }
-/* its bottom row, under the language and the mic: LAS, the society's page (every agent; in the float it stays in the float) */
-.dock:has(.home) { height: 118px; grid-template-rows: 1fr 38px; }
-.dock .home { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 2px solid var(--dock-ink);
-  color: inherit; text-decoration: none; font: 800 15px/1 var(--display); letter-spacing: .04em; }
-.dock .home svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-.dock .home:hover { background: color-mix(in oklab, var(--dock-ink) 22%, var(--dock-bg)); }
-.dock .home:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .dock .lang { grid-row: 1; grid-column: 1; display: grid; grid-template-rows: 1fr 1fr; border-right: 2px solid var(--dock-ink); }
 .dock .lang button { display: grid; place-items: center; font: 800 14px/1 var(--display); letter-spacing: .04em; }
 .dock .lang button + button { border-top: 2px solid var(--dock-ink); }
@@ -317,7 +310,10 @@ html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-sel
   let W, H, seen = true, last = 0;
   const size = () => { const d = Math.min(devicePixelRatio, 2); W = cover.clientWidth; H = cover.clientHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); };
   const draw = t => {
-    const step = Math.max(12, W / 95), m = Math.max(W, H), top = head.offsetTop + head.offsetHeight + step, door = 'door' in root.dataset, quiet = Math.min(660, W), note = door && $('.cover > .door'), bottom = (note && note.offsetHeight ? note.offsetTop + note.offsetHeight : head.offsetTop + head.offsetHeight) + step;
+    // The door is only ever seen from afar, a thumbnail in Mission Control: there the print is zoomed in (LAS_DOOR_ZOOM),
+    // a few big soft blots instead of a dust of dots.
+    const door = 'door' in root.dataset, z = door ? LAS_DOOR_ZOOM : 1;
+    const step = Math.max(12, W / 95) * z, m = Math.max(W, H) * z, top = head.offsetTop + head.offsetHeight + step, quiet = Math.min(660, W), note = door && $('.cover > .door'), bottom = (note && note.offsetHeight ? note.offsetTop + note.offsetHeight : head.offsetTop + head.offsetHeight) + step;
     g.clearRect(0, 0, W, H); g.fillStyle = getComputedStyle(root).getPropertyValue('--on-agent'); g.globalAlpha = door ? .9 : W < 900 ? .12 : .9; g.beginPath();
     for (let r = 0, y = 0; y < H + step; y += step * .866, r++) for (let x = r % 2 * step / 2; x < W + step; x += step) {
       let a = 0; for (const s of src) a += Math.sin(Math.hypot(x - s.x * W, y - s.y * H) / m * s.k * 2 - t * s.v);
@@ -439,7 +435,18 @@ html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-sel
     }
     dock().append(sw);
   }
-  if (shell) lasSurface({ es, shell, cover, layout, dock: dock(), carry: '.cover, .card > header, .las-panel > header' });
+  if (shell) lasSurface({ es, shell, cover, layout, dock: dock(), carry: '.cover, .card > header, .las-panel > header', recolor: true });
+  // The top bar (cli/surface.js lasTop): close, carry and size as a widget; and the house, one level up — to the agent
+  // whose folder holds this one (its zoom on the LAS page), or to LAS when this page was reached from there. Not in the
+  // phone app (it has its own way back) nor inside the LAS page's zoom (that one has its own).
+  if (!single && !archive && pageAgentName && !location.pathname.startsWith('/device/') && (window.top === window || new URLSearchParams(location.search).has('float'))) {
+    const bar = lasTop({ es, shell }), fl = new URLSearchParams(location.search).has('float') ? '?float=1' : '';
+    const cameFrom = (() => { try { const r = new URL(document.referrer); return r.origin === location.origin && r.pathname !== location.pathname; } catch { return false; } })();
+    fetch(`/agents/${encodeURIComponent(pageAgentName)}/friends`, { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).catch(() => ({})).then(f => {
+      if (f.container) bar.up('/' + fl + '#/' + encodeURIComponent(f.container), (es ? 'Subir a ' : 'Up to ') + f.container);
+      else if (cameFrom) bar.up('/' + fl, es ? 'Subir a LAS: todos los agentes' : 'Up to LAS: every agent');
+    });
+  }
   // Pins: the backend keeps them (/agents/<name>/pins), so the Mac's tab and the phone show the same cards on top.
   const pinBase = (location.pathname.startsWith('/device/') ? '/device' : '') + `/agents/${encodeURIComponent(pageAgentName)}/pins`;
   let pins = [];
@@ -621,16 +628,6 @@ html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-sel
     addEventListener('keydown', e => { if (e.key === 'Escape' && rec) { stop(false); tell(es ? 'Cancelado.' : 'Cancelled.', 2000); } });
   }
 
-  // The dock's bottom row: LAS, the society's page, so one window (the float too) can walk the whole society.
-  // Not in the phone app (it has its own way home); inside the society's zoom the whole dock steps aside anyway.
-  if (!single && !location.pathname.startsWith('/device/') && (/^https?:$/.test(location.protocol) || named)) {
-    const floatNow = new URLSearchParams(location.search).has('float');
-    const href = /^https?:$/.test(location.protocol) ? '/' + (floatNow ? '?float=1' : '') : 'http://las.localhost:8700/';
-    const home = dock().appendChild(make('a', { className: 'home', href, title: es ? 'La página de LAS: todos los agentes' : 'The LAS page: every agent' }));
-    home.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>LAS';
-    home.setAttribute('aria-label', home.title);
-  }
-
   // The wheel and the keyboard: this whole surface as settings, or as a sheet to write on (cli/panel.js).
   if (served && pageAgent && !archive && !single && (window.top === window || new URLSearchParams(location.search).has('float')))
     lasPanel({ es, shell, dock: dock(), layout, who: () => pageAgent, to: () => pageAgent });
@@ -729,7 +726,12 @@ html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-sel
       return c;
     };
     const apply = (was, now) => {
-      if (look(was.text) !== look(now.text)) { location.reload(); return; }
+      if (look(was.text) !== look(now.text)) {
+        // Only the color changed (the wheel, another computer): repaint in place, nothing reloads.
+        const bare = t => look(t).replace(/--(on-)?agent: #[0-9a-f]{6};/gi, ''), ink = (t, k) => t.match(new RegExp(`--${k}: (#[0-9a-f]{6});`, 'i'))?.[1];
+        if (bare(was.text) !== bare(now.text)) { location.reload(); return; }
+        for (const k of ['agent', 'on-agent']) if (ink(now.text, k)) root.style.setProperty('--' + k, ink(now.text, k));
+      }
       const keep = cards.find(c => c.getBoundingClientRect().bottom > 0 && c.getBoundingClientRect().top < innerHeight), top = scrollY > 0 && keep?.getBoundingClientRect().top;
       if (was.cover !== now.cover && now.cover != null) { $('.cover-text').innerHTML = now.cover; run($('.cover-text')); attrs($('.cover-text')); }
       for (const n of now.extras) { const c = document.importNode(n, true), o = $('.cover > .' + n.classList[0]); if (o?.outerHTML !== c.outerHTML) { if (o) o.replaceWith(c); else cover.append(c); } }

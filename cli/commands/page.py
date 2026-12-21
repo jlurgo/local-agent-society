@@ -251,7 +251,7 @@ def _open(path: Path, card_id: str = "") -> None:
         click.echo("(the page was already open — brought it forward)")
 
 
-SIZES = ("icon", "title", "notice", "glance", "page", "left", "right", "full")   # widget-electron/surfaces.js
+SIZES = ("icon", "title", "notice", "glance", "page", "left", "right", "tl", "tr", "bl", "br", "full")   # widget-electron/surfaces.js
 
 
 def _open_widget(name: str | None, size: str | None = None, action: str = "page") -> bool:
@@ -285,7 +285,7 @@ def page(ctx, no_open, tab, size, home, replace, every, other):
 
     \b
       las page                        create if missing, then open it as a widget on this desktop
-      las page --size icon            ... at a size: icon, title, notice, glance, page, left, right, full
+      las page --size icon            ... at a size: icon, title, notice, glance, page, left, right, tl/tr/bl/br (a quarter), full
       las page --tab                  ... as a browser tab
       las page --agent NAME           ... another agent's
       las page --replace [--all]      ... in the place of the classic widget, on its own desktop

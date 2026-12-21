@@ -1155,34 +1155,33 @@ def _reload_widgets(name: str | None, force: bool) -> None:
 
 @click.command("widget")
 @click.argument("name", required=False, shell_complete=complete_agent_names)
+@click.option("--home", is_flag=True, help="The LAS page: every agent (the same as `las home`).")
+@click.option("--size", help="The size: icon, title, notice, glance, page, left, right, tl, tr, bl, br, full.")
 @click.option("--reload", "reload_", is_flag=True, help="Reload this agent's page in place.")
 @click.option("--force", is_flag=True, help="With --reload: don't wait for an in-flight recording.")
-def widget(name, reload_, force):
-    """The agent's page, brought to the current Space (the classic widget is gone: the page is the agent)."""
-    name = resolve_agent_name(name)
+@click.pass_context
+def widget(ctx, name, home, size, reload_, force):
+    """The same as `las page`: this folder's agent's page (or NAME's) on this desktop; `--home`, the LAS page.
+    The classic widget is gone: the page is the agent, and both words open the same thing."""
     if reload_:
-        _reload_widgets(name, force)
+        _reload_widgets(resolve_agent_name(name), force)
         return
-    open_url(f"localagentsociety://{quote(name, safe='')}?action=reopen")
-    # `open` on the URL scheme only asks macOS to route the request to the
-    # handler app — it returns success even if that app then fails to launch
-    # (e.g. a corrupted dist/ build). Poll for the actual process instead of
-    # reporting success unconditionally, so a dead app is visible here rather
-    # than only discovered later as "the widget isn't showing up".
-    deadline = time.time() + 5
-    while time.time() < deadline:
-        result = subprocess.run(
-            ["pgrep", "-f", "Local Agent Society.app/Contents/MacOS/Local Agent Society"],
-            capture_output=True,
-        )
-        if result.returncode == 0:
-            click.echo(f"{name}: its page is on this desktop.")
-            return
-        time.sleep(0.25)
-    click.echo(
-        f"Widget reopen requested for {name}, but no running process was found after 5s — "
-        "the app may have failed to launch (check dist/ build)."
-    )
+    from cli.commands.page import SIZES, page
+    if size and size not in SIZES:
+        raise click.BadParameter(f"one of {', '.join(SIZES)}", param_hint="--size")
+    ctx.invoke(page, home=home, other=name, size=size)
+
+
+@click.command("home")
+@click.option("--tab", is_flag=True, help="As a browser tab instead of a widget on the desktop.")
+@click.option("--size", help="The size: icon, title, notice, glance, page, left, right, tl, tr, bl, br, full.")
+@click.pass_context
+def home_page(ctx, tab, size):
+    """The LAS page — the app's own, every agent of this machine — on this desktop (`las page` opens this folder's agent)."""
+    from cli.commands.page import SIZES, page
+    if size and size not in SIZES:
+        raise click.BadParameter(f"one of {', '.join(SIZES)}", param_hint="--size")
+    ctx.invoke(page, home=True, tab=tab, size=size)
 
 
 @click.command("widgets")

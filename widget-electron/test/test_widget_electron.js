@@ -990,13 +990,17 @@ test('muting stops the clip that is playing right now: one agent from anywhere, 
   const fn = `function setPrefs(name, patch) ${extractFunctionBody(src, 'function setPrefs(name, patch) {')}`;
   const sent = [];
   const data = {};
-  const setPrefs = new Function('getPrefs', 'store', 'mirrorColorToConfig', 'toVoice', `${fn}; return setPrefs;`)(
-    (n) => ({ mute: false, ...(data[n] || {}) }), { set: (k, v) => { data[k.slice('agents.'.length)] = v; } }, () => {}, (...a) => sent.push(a));
+  const told = [];
+  const page = { isDestroyed: () => false, webContents: { send: (...a) => told.push(a) } };
+  const setPrefs = new Function('getPrefs', 'store', 'mirrorColorToConfig', 'toVoice', 'surfaces', 'colorMirrors', `${fn}; return setPrefs;`)(
+    (n) => ({ mute: false, ...(data[n] || {}) }), { set: (k, v) => { data[k.slice('agents.'.length)] = v; } }, () => {}, (...a) => sent.push(a), new Map([['Arca', page]]), new Map());
   setPrefs('Arca', { opacity: 0.5 });
   setPrefs('Arca', { mute: false });
   assert.deepEqual(sent, []);
   setPrefs('Arca', { mute: true });
   assert.deepEqual(sent, [['voice:stop', 'Arca']], 'only that agent\'s clip');
+  assert.equal(told.length, 3, 'its page is told of every change, whoever made it');
+  assert.deepEqual(told[0], ['prefs:changed', { mute: false, opacity: 0.5 }]);
   assert.match(extractFunctionBody(src, 'async function connectVoice() {'), /envelope\.kind === 'speak-stop'\) \{ toVoice\('voice:stop', null\); return; \}/, '`las mute`: any clip');
 });
 

@@ -63,6 +63,12 @@ function boundsFor(id, from, area) {
   const half = Math.round(area.width / 2);
   if (id === 'left') return { ...area, width: half };
   if (id === 'right') return { ...area, x: area.x + half, width: area.width - half };
+  const tall = Math.round(area.height / 2);
+  const quarter = { tl: [0, 0], tr: [1, 0], bl: [0, 1], br: [1, 1] }[id];
+  if (quarter) {
+    const [i, j] = quarter;
+    return { x: area.x + i * half, y: area.y + j * tall, width: i ? area.width - half : half, height: j ? area.height - tall : tall };
+  }
   const size = SIZES.find((s) => s.id === id);
   if (!size) return null;
   const width = Math.min(size.width, area.width);
@@ -73,6 +79,55 @@ function boundsFor(id, from, area) {
     width,
     height,
   };
+}
+
+// Dropped against an edge it takes the shape the desktop's own windows take there: a side → half the screen, a corner
+// → a quarter, the top edge → the whole screen (macOS tiling, Windows Snap). `EDGE` px from the edge, `CORNER` of
+// the side's length counts as its corner.
+const EDGE = 8;
+const CORNER = 0.18;
+
+/** The shape a window dropped with the cursor at `c` takes, or null (not at an edge). */
+function snapAt(c, area) {
+  const left = c.x <= area.x + EDGE, right = c.x >= area.x + area.width - 1 - EDGE;
+  const top = c.y <= area.y + EDGE, bottom = c.y >= area.y + area.height - 1 - EDGE;
+  const upper = c.y < area.y + area.height * CORNER, lower = c.y > area.y + area.height * (1 - CORNER);
+  const nearLeft = c.x < area.x + area.width * CORNER, nearRight = c.x > area.x + area.width * (1 - CORNER);
+  if (left || right) {
+    const side = left ? 'l' : 'r';
+    return upper ? 't' + side : lower ? 'b' + side : left ? 'left' : 'right';
+  }
+  if (top) return nearLeft ? 'tl' : nearRight ? 'tr' : 'full';
+  if (bottom) return nearLeft ? 'bl' : nearRight ? 'br' : null;
+  return null;
+}
+
+/** The size dial (the top bar's size button, held): one number from 0 (an icon) to 1 (the whole screen), going
+ * through every named size at even steps, width and height blended on a log scale in between. */
+function dialSize(s, area) {
+  const stops = [...SIZES.map((x) => [x.width, x.height]), [area.width, area.height]];
+  const t = Math.max(0, Math.min(1, s)) * (stops.length - 1);
+  const i = Math.min(stops.length - 2, Math.floor(t)), f = t - i;
+  const mix = (a, b) => Math.round(Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * f));
+  return { width: Math.min(area.width, mix(stops[i][0], stops[i + 1][0])), height: Math.min(area.height, mix(stops[i][1], stops[i + 1][1])) };
+}
+
+/** Where a window of `b`'s size sits on the dial (the nearest point, by area). */
+function dialOf(b, area) {
+  let best = 0, miss = Infinity;
+  for (let k = 0; k <= 200; k++) {
+    const d = dialSize(k / 200, area), m = Math.abs(Math.log(d.width * d.height) - Math.log(Math.max(1, b.width * b.height)));
+    if (m < miss) { miss = m; best = k / 200; }
+  }
+  return best;
+}
+
+/** The dial let go: a window that ended up as wide as half the screen or more settles into the shape it is closest to
+ * (the whole screen, or the half under the cursor), so its corners — and the top bar — are where they always are. */
+function dialSettle(b, s, cursor, area) {
+  if (s >= 0.96) return 'full';
+  if (b.width < area.width * 0.5) return null;
+  return cursor.x < area.x + area.width / 2 ? 'left' : 'right';
 }
 
 /** A first place for a page: `b`, or the nearest spot to its left that no other page covers (`b` when none is free). */
@@ -100,6 +155,13 @@ function cleanPrefs(patch) {
   const out = {};
   for (const k of ['mute', 'expandWhenHidden', 'speechBubbles']) if (typeof p[k] === 'boolean') out[k] = p[k];
   if (Number.isFinite(p.opacity)) out.opacity = Math.max(0.2, Math.min(1, p.opacity));
+  if (Number.isFinite(p.volume)) out.volume = Math.max(0, Math.min(1, p.volume));
+  // One opacity per named size (the double-click round); the page interpolates between them for any other size.
+  if (p.opacities && typeof p.opacities === 'object') {
+    const o = {};
+    for (const id of ROUND) if (Number.isFinite(p.opacities[id])) o[id] = Math.max(0.2, Math.min(1, p.opacities[id]));
+    if (Object.keys(o).length) out.opacities = o;
+  }
   if (/^#[0-9a-f]{6}$/i.test(p.color || '')) out.color = p.color.toLowerCase();
   return out;
 }
@@ -135,7 +197,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   const external = (url) => { if (/^https?:/.test(url)) shell.openExternal(url); };
 
   /** Open NAME's page as a widget on the current Space (a fresh window: focusing one never moves it between Spaces). */
-  function open(name, { restore = false, size = null, place = null } = {}) {
+  function open(name, { restore = false, size = null, place = null, hash = '' } = {}) {
     const old = surfaces.get(name);
     if (old && !old.isDestroyed()) old.destroy();
     if (place) save(name, { bounds: place.bounds, space: place.space });
@@ -178,7 +240,8 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
       setTimeout(() => { if (!win.isDestroyed()) win.setOpacity(1); }, 600);
     }
 
-    const url = origin + pagePath(name);
+    // `hash`: the LAS page opened on one agent (#/Name), where an agent's house leads (its container).
+    const url = origin + pagePath(name) + (name === HOME && /^#\/[^#]*$/.test(hash || '') ? hash : '');
     const load = () => { if (!win.isDestroyed()) win.loadURL(url).catch(() => {}); };
     win.webContents.on('did-fail-load', (_event, code, why, _url, mainFrame) => {
       if (!mainFrame || code === -3) return;   // -3: replaced by a newer load
@@ -204,7 +267,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
       const u = new URL(to);
       if (u.origin === origin && (name === HOME ? u.pathname === '/' : u.pathname.startsWith(pagePath(name)))) return;
       event.preventDefault();
-      if (u.origin === origin && u.pathname === '/') { open(HOME); return; }   // ‹ LAS: every agent, as a widget too
+      if (u.origin === origin && u.pathname === '/') { open(HOME, { hash: u.hash }); return; }   // the house: LAS (or a container's zoom), as a widget too
       external(to);
     });
     win.webContents.setWindowOpenHandler(({ url: to }) => { external(to); return { action: 'deny' }; });
@@ -323,8 +386,8 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     const win = ofSender(event);
     if (!win) return null;
     const about = subject(win, name);
-    const { color, opacity, mute, expandWhenHidden, speechBubbles } = getPrefs(about);
-    return { color, opacity, mute: !!mute, expandWhenHidden: expandWhenHidden !== false, speechBubbles: speechBubbles !== false,
+    const { color, opacity, opacities, mute, expandWhenHidden, speechBubbles, volume: own } = getPrefs(about);
+    return { color, opacity, opacities: opacities || {}, ownVolume: Number.isFinite(own) ? own : 1, mute: !!mute, expandWhenHidden: expandWhenHidden !== false, speechBubbles: speechBubbles !== false,
       stay: stayOf(about), grows: process.platform === 'darwin', volume: volume.get() };
   });
 
@@ -333,6 +396,8 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     if (!win) return;
     const about = subject(win, name);
     const prefs = cleanPrefs(patch);
+    if (about === HOME) delete prefs.volume;   // the LAS page's volume is all of LAS's (below)
+    if (prefs.opacities) prefs.opacities = { ...(getPrefs(about).opacities || {}), ...prefs.opacities };
     if (Object.keys(prefs).length) setPrefs(about, prefs);
     if (patch && STAYS.some((s) => s.id === patch.stay)) {
       save(about, { stay: patch.stay });
@@ -353,17 +418,62 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   ipcMain.handle('surface:state', async (event) => {
     const win = ofSender(event);
     if (!win) return null;
-    const { opacity, mute } = getPrefs(win.agentName);
-    return { opacity, mute: win.agentName === HOME ? await muteAll.get() : !!mute, door: isGrown(win) };
+    const { opacity, opacities, mute } = getPrefs(win.agentName);
+    return { opacity, opacities: opacities || {}, mute: win.agentName === HOME ? await muteAll.get() : !!mute, door: isGrown(win) };
   });
 
   ipcMain.on('surface:gesture', (event, phase, kind, dx, dy) => {
     const win = ofSender(event);
     if (!win || isGrown(win)) return;
-    if (phase === 'start') { win.gestureStart = win.getBounds(); return; }
-    if (phase === 'end') { win.gestureStart = null; return; }
+    if (phase === 'start') {
+      win.gestureStart = win.getBounds();
+      // Snapped to an edge and carried away: back to the size it had, still under the hand.
+      if (kind === 'move' && win.unsnapped) {
+        const c = screen.getCursorScreenPoint(), b = win.gestureStart, was = win.unsnapped;
+        const width = Math.min(was.width, b.width), height = Math.min(was.height, b.height);
+        win.gestureStart = { x: Math.round(c.x - (c.x - b.x) * width / b.width), y: b.y, width, height };
+        win.unsnapped = null;
+      }
+      return;
+    }
+    if (phase === 'end') {
+      win.gestureStart = null;
+      if (kind !== 'move') { win.unsnapped = null; return; }
+      const c = screen.getCursorScreenPoint(), area = screen.getDisplayNearestPoint(c).workArea, shape = snapAt(c, area);
+      if (!shape) return;
+      const before = win.getBounds();
+      win.setBounds(boundsFor(shape, before, area));
+      win.unsnapped = { width: before.width, height: before.height };
+      return;
+    }
     if (!win.gestureStart || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
     win.setBounds(gestureBounds(kind, win.gestureStart, dx, dy));
+  });
+
+  // The size dial: the window grows and shrinks live under the hand, the button it is held by staying under the cursor.
+  ipcMain.handle('surface:dial-start', (event) => {
+    const win = ofSender(event);
+    if (!win || isGrown(win)) return null;
+    const b = win.getBounds(), c = screen.getCursorScreenPoint(), area = screen.getDisplayMatching(b).workArea;
+    win.dial = { area, off: { x: c.x - b.x, y: c.y - b.y } };
+    win.unsnapped = null;
+    return dialOf(b, area);
+  });
+  ipcMain.on('surface:dial', (event, s) => {
+    const win = ofSender(event);
+    if (!win || !win.dial || !Number.isFinite(s)) return;
+    const { area, off } = win.dial, c = screen.getCursorScreenPoint(), size = dialSize(s, area);
+    const x = Math.max(area.x, Math.min(c.x - Math.min(off.x, size.width - 12), area.x + area.width - size.width));
+    const y = Math.max(area.y, Math.min(c.y - Math.min(off.y, size.height - 12), area.y + area.height - size.height));
+    win.setBounds({ x: Math.round(x), y: Math.round(y), ...size });
+  });
+  ipcMain.on('surface:dial-end', (event, s) => {
+    const win = ofSender(event);
+    if (!win || !win.dial) return;
+    const { area } = win.dial;
+    win.dial = null;
+    const shape = dialSettle(win.getBounds(), s, screen.getCursorScreenPoint(), area);
+    if (shape) glide(win, boundsFor(shape, win.getBounds(), area), true);
   });
 
   ipcMain.on('surface:next', (event, size) => {
@@ -391,7 +501,8 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
       { label: es ? 'Idioma' : 'Language', submenu: [['es', 'Español'], ['en', 'English']].map(([code, label]) => (
         { label, type: 'radio', checked: (code === 'es') === es, click: () => { if ((code === 'es') !== es) setLang(code); } })) },
       { label: es ? 'Transparencia' : 'Transparency', submenu: OPACITIES.map((o) => (
-        { label: o === 100 ? (es ? 'Sin transparencia' : 'None') : `${100 - o} %`, type: 'radio', checked: o === near, click: () => setPrefs(win.agentName, { opacity: o / 100 }) })) },
+        { label: o === 100 ? (es ? 'Sin transparencia' : 'None') : `${100 - o} %`, type: 'radio', checked: o === near,
+          click: () => setPrefs(win.agentName, { opacity: o / 100, opacities: { ...(getPrefs(win.agentName).opacities || {}), notice: o / 100, glance: o / 100, page: o / 100 } }) })) },
       { type: 'separator' },
       ...STAYS.map((s) => ({ label: es ? s.es : s.en, type: 'radio', checked: s.id === stay,
         click: () => { if (win.isDestroyed()) return; save(win.agentName, { stay: s.id }); applyStay(win, s.id); } })),
@@ -400,6 +511,8 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
       { type: 'separator' },
       go('left', es ? 'Media pantalla, izquierda' : 'Left half of the screen'),
       go('right', es ? 'Media pantalla, derecha' : 'Right half of the screen'),
+      { label: es ? 'Un cuarto de la pantalla' : 'A quarter of the screen', submenu: [['tl', 'Arriba a la izquierda', 'Top left'], ['tr', 'Arriba a la derecha', 'Top right'], ['bl', 'Abajo a la izquierda', 'Bottom left'], ['br', 'Abajo a la derecha', 'Bottom right']]
+        .map(([id, a, b]) => go(id, es ? a : b)) },
       go('full', es ? 'Pantalla entera' : 'Whole screen'),
       { type: 'separator' },
       { label: es ? 'Volver al navegador' : 'Back to the browser', click: () => toBrowser(win.agentName) },
@@ -416,4 +529,4 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   return { open, replace, close, rename, restoreAll, mayUseMic };
 }
 
-module.exports = { createSurfaces, boundsFor, freeSpot, panelBounds, cleanPrefs, gestureBounds, nextSize, underCursor, SIZES, STAYS, MIN_SIZE, HOME };
+module.exports = { createSurfaces, snapAt, dialSize, dialOf, dialSettle, boundsFor, freeSpot, panelBounds, cleanPrefs, gestureBounds, nextSize, underCursor, SIZES, STAYS, MIN_SIZE, HOME };

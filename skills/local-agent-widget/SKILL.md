@@ -15,7 +15,7 @@ This skill keeps its old name so `/local-agent-widget` still works; it opens the
 ```bash
 PATH="$HOME/.local/bin:$PATH" las page            # this folder's agent, on this desktop (made if missing)
 PATH="$HOME/.local/bin:$PATH" las page --agent X  # another agent
-PATH="$HOME/.local/bin:$PATH" las page --home     # the LAS page: every agent
+PATH="$HOME/.local/bin:$PATH" las home            # the LAS page: every agent (= las page --home)
 ```
 
 If no `.las-agent.json` is found, tell the user to run `las agent new NAME` first.

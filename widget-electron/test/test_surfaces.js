@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { boundsFor, freeSpot, panelBounds, cleanPrefs, gestureBounds, nextSize, underCursor, SIZES, MIN_SIZE } = require('../surfaces');
+const { snapAt, dialSize, dialOf, dialSettle, boundsFor, freeSpot, panelBounds, cleanPrefs, gestureBounds, nextSize, underCursor, SIZES, MIN_SIZE } = require('../surfaces');
 
 const area = { x: 0, y: 33, width: 1728, height: 1005 };
 const page = fs.readFileSync(path.join(__dirname, '..', '..', 'cli', 'surface.js'), 'utf8');
@@ -15,12 +15,16 @@ test('each size of the menu is the layout of the same name on the page', () => {
   assert.equal(sizeOf(844, 390), 'page', 'a phone on its side keeps the page');
 });
 
-test('see-through only in between: solid when tiny and from half the screen on', () => {
-  const code = page.match(/const lasSize = .*;/)[0] + page.match(/const lasSeeThrough = .*;/)[0];
-  const see = new Function(`${code} return lasSeeThrough`)();
-  const on = (w, h) => see(w, h, 1728, 1005);
-  assert.deepEqual([[72, 72], [300, 84], [340, 190], [360, 420], [440, 680], [864, 1005], [1728, 1005]].map(([w, h]) => on(w, h)),
-    [false, false, true, true, true, false, false]);
+test('one opacity per named size, blended in between; the defaults: solid when tiny and on the whole screen', () => {
+  const code = page.slice(page.indexOf('const LAS_SIZES'), page.indexOf('// Black or white'));
+  const op = new Function(`${code} return lasOpacity`)();
+  const at = (w, h, p) => Math.round(op(w, h, 1728, 1005, p) * 100);
+  assert.deepEqual([[72, 72], [300, 84], [340, 190], [360, 420], [440, 680], [1728, 1005]].map(([w, h]) => at(w, h, {})), [100, 100, 72, 72, 72, 100]);
+  assert.equal(at(440, 680, { opacity: 0.5 }), 50, 'the old single opacity still sets the middle sizes');
+  const k = ((1728 * 1005) / (440 * 680)) ** 0.25;   // halfway between a page and the screen, on the log scale
+  const mid = at(Math.round(440 * k), Math.round(680 * k), { opacities: { page: 0.4, full: 0.8 } });
+  assert.ok(mid > 55 && mid < 65, `between page and full screen it blends (${mid})`);
+  assert.equal(at(30, 30, { opacities: { icon: 0.3 } }), 30, 'smaller than an icon: the icon');
 });
 
 test('double-click goes round every size, the whole screen, and back to the icon', () => {
@@ -193,4 +197,37 @@ test('a page the backend cannot make closes instead of looping', async () => {
   } finally {
     global.fetch = realFetch;
   }
+});
+
+test('dropped against an edge it takes the desktop\'s shapes: a side is a half, a corner a quarter, the top the whole screen', () => {
+  const at = (x, y) => snapAt({ x, y }, area);
+  assert.equal(at(0, 500), 'left');
+  assert.equal(at(1727, 500), 'right');
+  assert.equal(at(0, 40), 'tl');
+  assert.equal(at(1727, 1037), 'br');
+  assert.equal(at(900, 20), 'full', 'the menu bar counts as the top edge');
+  assert.equal(at(100, 33), 'tl');
+  assert.equal(at(900, 1037), null, 'the bottom edge, away from the corners: nothing');
+  assert.equal(at(900, 500), null);
+  const q = ['tl', 'tr', 'bl', 'br'].map((id) => boundsFor(id, {}, area));
+  assert.equal(q[0].x + q[0].width, q[1].x); assert.equal(q[0].y + q[0].height, q[2].y);
+  assert.equal(q[0].width + q[1].width, area.width); assert.equal(q[1].height + q[3].height, area.height);
+});
+
+test('the size dial runs through every named size, then the whole screen, and back the same way', () => {
+  const stops = SIZES.length;   // icon … page, then the screen: stops + 1 points, `stops` steps
+  SIZES.forEach((sz, i) => assert.deepEqual(dialSize(i / stops, area), { width: sz.width, height: sz.height }, sz.id));
+  assert.deepEqual(dialSize(1, area), { width: area.width, height: area.height });
+  assert.deepEqual(dialSize(-1, area), dialSize(0, area));
+  const mid = dialSize(0.9, area);
+  assert.ok(mid.width > 440 && mid.width < area.width && mid.height > 680 && mid.height < area.height);
+  for (const s of [0, 0.3, 0.55, 0.8, 1]) assert.ok(Math.abs(dialOf(dialSize(s, area), area) - s) < 0.02, `dialOf inverts dialSize at ${s}`);
+  assert.equal(dialSettle({ width: 300 }, 0.4, { x: 10 }, area), null, 'small: stays where it was let go');
+  assert.equal(dialSettle({ width: 900 }, 0.9, { x: 10 }, area), 'left');
+  assert.equal(dialSettle({ width: 900 }, 0.9, { x: 1500 }, area), 'right');
+  assert.equal(dialSettle({ width: 1700 }, 0.99, { x: 10 }, area), 'full');
+});
+
+test('a page may set one opacity per named size and its own volume; nothing else rides along', () => {
+  assert.deepEqual(cleanPrefs({ volume: 2, opacities: { icon: 0.1, page: 0.5, bogus: 0.4, full: 'x' } }), { volume: 1, opacities: { icon: 0.2, page: 0.5 } });
 });
