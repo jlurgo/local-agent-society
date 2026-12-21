@@ -676,8 +676,23 @@ test('bubbles: every speak LAS\'s voice hears is offered to the bubbles, remembe
   const body = extractFunctionBody(src, 'function maybeBubble(name, envelope) {');
   assert.match(body, /envelope\.kind !== 'speak'\) return/, 'only what the agent says out loud');
   assert.match(body, /prefs\.speechBubbles === false\) return/, 'per-agent opt-out');
+  assert.match(body, /if \(!getBubblesAll\(\)\) return/, 'the machine-wide switch, before anything else');
   assert.match(body, /seenSpeakIds/, 'a redelivered envelope never bubbles twice');
   assert.match(body, /pendingBubbles\.set\(envelope\.id/, 'an envelope is remembered, not shown: the bubble comes with the voice');
+  assert.match(body, /!envelope\.id \|\| envelope\.muted\) \{[^}]*showBubble\(name, text\)/s, 'a muted agent\'s words bubble at once: no voice will ever ack them');
+});
+
+test('bubbles are a switch of their own, apart from muting: machine-wide in the store, set from any settings panel', () => {
+  const src = readSrc('main.js');
+  assert.match(src, /function getBubblesAll\(\) \{\s*return store\.get\('speechBubbles'\) !== false;/, 'on unless switched off');
+  assert.match(src, /bubblesAll: \{ get: \(\) => getBubblesAll\(\), set: \(on\) => setBubblesAll\(on\) \}/, 'handed to the surfaces like the LAS volume');
+  const surfaces = readSrc('surfaces.js');
+  assert.match(surfaces, /bubbles: bubblesAll\.get\(\) \}/, 'the panel reads it with the prefs');
+  assert.match(surfaces, /typeof patch\.bubbles === 'boolean'\) bubblesAll\.set\(patch\.bubbles\)/, 'and sets it with a patch, from any page');
+  const panel = fs.readFileSync(path.join(__dirname, '..', '..', 'cli', 'panel.js'), 'utf8');
+  assert.match(panel, /flip\(t\('Globos con lo que dicen', 'Bubbles with what they say'\)[^\n]*p\.bubbles !== false, on => shell\.set\(null, \{ bubbles: on \}\)/, 'the flip in the voices group');
+  const voice = readSrc('renderer/voice.js');
+  assert.match(voice, /if \(env\.muted\) return;/, 'the voice window never claims a silent envelope');
 });
 
 test('bubbles: anchored on the agent\'s page — beside it on its Space, toward its Space off it; no page, the main screen\'s right edge', () => {

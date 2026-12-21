@@ -174,7 +174,7 @@ function gestureBounds(kind, start, dx, dy) {
   return { ...start, x: Math.round(start.x + dx), y: Math.round(start.y + dy) };
 }
 
-function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, volume, openPhones, removeAgent, isGrown, boundsOnScreen, classicPlace = () => null, onOpened = () => {}, onClosed = () => {} }) {
+function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, registryUrl, getPrefs, setPrefs, muteAll, bubblesAll = { get: () => true, set: () => {} }, volume, openPhones, removeAgent, isGrown, boundsOnScreen, classicPlace = () => null, onOpened = () => {}, onClosed = () => {} }) {
   const { BrowserWindow, Menu, app, ipcMain, screen, shell } = electron;
   const origin = new URL(registryUrl).origin;
   let quitting = false;
@@ -388,7 +388,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     const about = subject(win, name);
     const { color, opacity, opacities, mute, expandWhenHidden, speechBubbles, volume: own } = getPrefs(about);
     return { color, opacity, opacities: opacities || {}, ownVolume: Number.isFinite(own) ? own : 1, mute: !!mute, expandWhenHidden: expandWhenHidden !== false, speechBubbles: speechBubbles !== false,
-      stay: stayOf(about), grows: process.platform === 'darwin', volume: volume.get() };
+      stay: stayOf(about), grows: process.platform === 'darwin', volume: volume.get(), bubbles: bubblesAll.get() };
   });
 
   ipcMain.on('surface:set', (event, name, patch) => {
@@ -405,6 +405,7 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
       if (target && !target.isDestroyed()) applyStay(target, patch.stay);
     }
     if (win.agentName === HOME && patch && Number.isFinite(patch.volume)) volume.set(patch.volume);
+    if (patch && typeof patch.bubbles === 'boolean') bubblesAll.set(patch.bubbles);   // every agent's bubbles, from any panel
   });
 
   ipcMain.on('surface:phones', (event) => { const win = ofSender(event); if (win && win.agentName === HOME) openPhones(); });

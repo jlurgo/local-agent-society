@@ -259,6 +259,18 @@ test('a speak envelope is claimed at once (started), then plays with the speaker
   assert.deepEqual(v.phases('s1'), ['started', 'playing', 'done']);
 });
 
+test('a muted envelope (the backend says so) is words for a bubble, not a clip: no ack, no synthesis, no audio', async () => {
+  const v = loadVoice();
+  v.on.speak(env('m1', 'Quiet', { muted: true }));
+  await settle();
+  assert.deepEqual(v.phases('m1'), [], 'never claimed: the queue opened no turn for it');
+  assert.equal(v.calls.synth.length, 0);
+  assert.equal(v.audios.length, 0);
+  v.on.speak(env('s2'));
+  await settle();
+  assert.deepEqual(v.phases('s2'), ['started', 'playing'], 'the next clip plays as usual');
+});
+
 test('the agent\'s voice: the name hash over the hash pool, or the pinned tts_voice, with its speed', async () => {
   const hashed = loadVoice({ info: { locale: 'es-ES' } });
   hashed.on.speak(env('s1', 'Arca'));

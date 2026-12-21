@@ -160,6 +160,7 @@ async function speak(env) {
 let chain = Promise.resolve();
 voice.onSpeak((env) => {
   if (!env || env.kind !== 'speak' || !env.to || !firstTime(env)) return;
+  if (env.muted) return;   // said by a muted agent: words for its bubble (main shows it), never a voice, no turn to ack
   ack(env, 'started');   // claimed at once: the queue only waits a moment for someone to pick a clip up
   chain = chain.then(() => speak(env)).catch((err) => log('warn', `speak failed: ${err && err.message ? err.message : err}`));
 });

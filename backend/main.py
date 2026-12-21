@@ -371,10 +371,16 @@ def _drain_one() -> bool:
     name = msg.get("name", "")
     with _muted_lock:
         muted = load_json(MUTED_FILE, [])
-    if name in muted or _all_muted():
-        return True
     text  = msg.get("text", "")
     if not text:
+        return True
+    if name in muted or _all_muted():
+        # Muted (this agent, or everyone): nothing is said, but the words still go out — silent, so the
+        # agent's speech bubble shows them (bubbles are a switch of their own, not part of muting). No
+        # voice plays, so there is no turn to wait for: the next clip follows at once.
+        _vortexia_publish(SPEAK_TOPIC, {"id": uuid.uuid4().hex, "from": "queue", "to": name, "source": "system",
+                                        "kind": "speak", "text": text, "ts": int(time.time() * 1000),
+                                        "route": _reply_route(name), "muted": True})
         return True
 
     speak_id = uuid.uuid4().hex

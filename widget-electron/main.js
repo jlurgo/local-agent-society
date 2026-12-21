@@ -527,6 +527,7 @@ const surfaceWindows = createSurfaces({
   },
   muteAll: { get: () => fetchMuteAll(REGISTRY_URL), set: (on) => setMuteAll(REGISTRY_URL, on) },
   volume: { get: () => getAppVolume(), set: (v) => setAppVolume(v) },
+  bubblesAll: { get: () => getBubblesAll(), set: (on) => setBubblesAll(on) },
   openPhones: () => openPairingWindow(),
   removeAgent: (name) => deleteAgent(name),
   isGrown: (win) => occlusionExpandedWindows.has(win),
@@ -1178,13 +1179,16 @@ function maybeBubble(name, envelope) {
   const text = typeof envelope.text === 'string' ? envelope.text.trim() : '';
   if (!text) return;
   if (text.toLowerCase() === 'ok') return;           // the mic self-test's audible "OK"
+  if (!getBubblesAll()) return;                       // the machine-wide switch (the settings panel)
   const prefs = getPrefs(name);
   if (prefs.speechBubbles === false) return;
   const id = envelope.id || `${envelope.ts}:${text}`;
   if (seenSpeakIds.has(id)) return;                   // a reconnect can redeliver
   seenSpeakIds.add(id);
   if (seenSpeakIds.size > 500) seenSpeakIds.delete(seenSpeakIds.values().next().value);
-  if (!envelope.id) {
+  if (!envelope.id || envelope.muted) {
+    // No id: nothing will ack it. Muted (the backend says so): no voice will ever play it — the bubble is
+    // all there is of it, so it shows now. Bubbles and muting are two switches.
     showBubble(name, text);
     return;
   }
@@ -1513,6 +1517,17 @@ ipcMain.handle('map:open', (_event, name) => openMapWindow(name));
 // The volume of all of LAS (0..1) — every agent's voice and the mic pings —
 // apart from the system volume: press-and-hold 🔊 on a widget or a bubble
 // (renderer/volume-slider.js). Kept here, pushed to every widget and bubble.
+// Speech bubbles for the whole machine (the settings panel: "Bubbles with what they say"). A switch of its own,
+// apart from muting: a muted agent still bubbles, and bubbles can be off while every voice plays.
+function getBubblesAll() {
+  return store.get('speechBubbles') !== false;
+}
+function setBubblesAll(on) {
+  const next = on !== false;
+  store.set('speechBubbles', next);
+  log.info('bubbles', `speech bubbles → ${next ? 'on' : 'off'} (every agent)`);
+  return next;
+}
 function getAppVolume() {
   const v = Number(store.get('appVolume'));
   return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;

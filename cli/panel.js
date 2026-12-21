@@ -154,6 +154,7 @@
       const rows = general ? [
         first, scale, desk,
         group(t('Las voces', 'The voices'),
+          p && flip(t('Globos con lo que dicen', 'Bubbles with what they say'), t('De todos los agentes, también los que están en silencio. Aparte de silenciar.', 'Every agent’s, the muted ones too. Apart from muting.'), p.bubbles !== false, on => shell.set(null, { bubbles: on })),
           speech && choose(t('Resumir cuando se juntan', 'Sum up when they pile up'), t('Si un agente tiene tantos mensajes de voz esperando, los cambia por uno solo.', 'An agent with this many voice messages waiting replaces them with a single one.'),
             [...new Set([2, 3, 4, 5, 8, 12, speech.summarize_after])].sort((a, b) => a - b).map(n => [String(n), t(`${n} mensajes`, `${n} messages`)]), String(speech.summarize_after), v => api('/queue/settings', 'PUT', { summarize_after: +v }))),
         group(t('Esta computadora', 'This computer'),

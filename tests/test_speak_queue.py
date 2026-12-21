@@ -267,11 +267,26 @@ def test_failed_publish_does_not_wait(app_module, client, monkeypatch):
 
 # ── filters that never reach vortexia ─────────────────────────────────────────
 
-def test_muted_agent_is_dropped_without_publishing(app_module, client):
+def test_muted_agent_goes_out_silent_for_its_bubble_without_a_turn(app_module, client):
+    """Muting is not hiding: the words still reach the widget, flagged muted, so the agent's speech bubble
+    shows them. No voice plays, so the drainer does not wait for an ack (2026-12-21)."""
     app_module.save_json(app_module.MUTED_FILE, ["Quiet"])
     _enqueue(client, "Quiet")
+    t0 = time.time()
     assert app_module._drain_one() is True
-    assert app_module._published == []
+    assert time.time() - t0 < 0.15, "a silent clip holds no turn"
+    assert len(app_module._published) == 1
+    topic, env = app_module._published[0]
+    assert topic == app_module.SPEAK_TOPIC
+    assert env["kind"] == "speak" and env["to"] == "Quiet" and env["text"] == "Reporting: done." and env["muted"] is True
+    assert app_module._speak_acks == {}, "nothing to ack: no turn was opened"
+
+
+def test_mute_all_goes_out_silent_too(app_module, client):
+    app_module.save_json(app_module.MUTE_ALL_FILE, {"on": True})
+    _enqueue(client, "Loud")
+    assert app_module._drain_one() is True
+    assert [e["muted"] for _t, e in app_module._published] == [True]
 
 
 def test_speak_needs_no_voice_and_ignores_a_legacy_one(app_module, client):
