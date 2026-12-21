@@ -78,8 +78,6 @@ html[data-door] .cover .door { display: block; padding: 0 8vw; text-align: cente
 .dock > .bar > .drag { flex: 1; min-width: 12px; }
 html[data-shell] .dock, html[data-shell] .dock > .bar > .drag { cursor: grab; touch-action: none; } html[data-shell] .dock:active { cursor: grabbing; }
 html[data-shell] .dock :is(button, a) { cursor: pointer; }
-.dock > .bar > .las { width: auto; padding: 0 8px; font: 900 13px/1 var(--display); letter-spacing: -.02em; color: var(--dock-ink); }
-html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar > .las { padding: 0 5px; font-size: 11px; }
 .dock > .bar svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .dock > .bar > button:hover { background: color-mix(in oklab, var(--dock-ink) 22%, var(--dock-bg)); }
 .dock > .bar > button:focus-visible { outline: 3px solid var(--accent, currentColor); outline-offset: -3px; }
@@ -107,7 +105,7 @@ html[data-shell][data-size=icon] .dock { height: 36px !important; }
 /* the icon keeps size and ✕ together in its top-right corner: the size button never jumps away */
 html[data-shell][data-size=icon] .dock > .bar { position: fixed; top: 2px; right: 2px; left: auto; width: 62px; height: 24px; }
 html[data-shell][data-size=icon] .dock > .bar > button { width: 24px; }
-html[data-shell][data-size=icon] .dock > .bar > :is(.up, .las) { display: none; }
+html[data-shell][data-size=icon] .dock > .bar > :is(.up, .talk) { display: none; }
 html[data-shell][data-size=icon] .dock > .bar svg { width: 14px; height: 14px; }
 html:not([data-shell]):is([data-size=title], [data-size=notice], [data-size=glance]) .dock { height: 44px !important; }
 /* in a browser tab the float fold leaves the top corner to the row */

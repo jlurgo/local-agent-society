@@ -55,6 +55,26 @@ SVG classes: `box` (quiet shape), `key` (solid in the agent's ink) with `on-key`
 - **Libraries** only when a card truly needs one (three.js for 3D), pinned to a version from a CDN. The rest of the card must still make sense without it.
 - **Nothing secret.** No keys, passwords or tokens, even in a screenshot.
 - **Copy buttons come with the page** — don't build your own. Every block of a card body gets a copy icon in its corner (text blocks show it on hover), the card header copies the whole card, and each table copies whole, by row and by column, as a markdown table that starts with `[Agent — Card title]`, ready to paste into a terminal. So write tables as real `<table>` with a `<th>` header row (columns are copied by their header name, with the first column as the row key) and one fact per cell. A `<pre>` copies its bare text, so a command can be pasted and run. Put `data-nocopy` on a block that has nothing worth copying (a control panel, an animation).
+- **Every link gets its own copy button** (SKILL.md §1; the one button you do build): the page may fail to open the browser, so the address must be one action away from the clipboard. Show it in full, selectable, with this button right after it; keep one script per card for all its links:
+
+```html
+<p class="addr"><a href="http://localhost:5173/">http://localhost:5173/</a><button class="copy-link" type="button" data-copy="http://localhost:5173/" data-aria-es="Copiar enlace" data-aria-en="Copy link"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12"/><path d="M16 8V4H4v12h4"/></svg></button></p>
+<style>
+#card-id .addr a { user-select: text; overflow-wrap: anywhere; }
+#card-id .copy-link { min-width: 40px; min-height: 40px; vertical-align: middle; background: none; border: 0; color: var(--accent); cursor: pointer; font: 700 15px var(--display); }
+#card-id .copy-link[data-done]::after { content: attr(data-done); margin-left: 6px; }
+</style>
+<script>{
+  const card = document.getElementById('card-id');
+  card.addEventListener('click', async e => {
+    const b = e.target.closest('.copy-link'); if (!b) return;
+    const es = document.querySelector('meta[name=las-ui-lang]').content.startsWith('es');
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.dataset.done = es ? 'Copiado' : 'Copied'; }
+    catch { getSelection().selectAllChildren(b.previousElementSibling); b.dataset.done = es ? 'Seleccionado: ⌘C' : 'Selected: ⌘C'; }
+    clearTimeout(b._t); b._t = setTimeout(() => delete b.dataset.done, 1500);
+  });
+}</script>
+```
 
 ## The words
 

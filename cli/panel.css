@@ -124,3 +124,18 @@ html[data-panel] .dock .float { display: none; }
 .las-panel .link textarea.code[hidden] { display: none; }
 .las-panel .link .links .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; font-weight: 700; }
 .las-panel .btn.chain { padding: 9px 11px; margin-left: auto; }   /* floats right: the way to connect this agent with others */
+
+/* the conversation: a column per speaker, each bubble centred on its speaker's column, in its color; they may
+   overlap their neighbours (a bubble is wider than its column) — the centre says who it is */
+.las-panel.talk { display: flex; flex-direction: column; }
+.las-panel.talk .heads { --n: 1; position: relative; height: 34px; margin: 0 20px; border-bottom: 3px solid currentColor; flex: none; }
+.las-panel.talk .heads span { position: absolute; left: var(--c); bottom: 6px; transform: translateX(-50%); max-width: calc(100% / var(--n) - 4px); overflow: hidden; text-overflow: ellipsis; font: 800 15px/1 var(--display); white-space: nowrap; padding: 5px 8px; background: var(--agent); color: var(--on-agent); }
+.las-panel.talk .talk { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 20px 28px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; }
+.las-panel.talk .bubble { --w: clamp(220px, calc(160% / var(--n)), 520px); position: relative; width: var(--w); margin: 0;
+  margin-left: clamp(0px, calc(var(--c) - var(--w) / 2), calc(100% - var(--w))); padding: 10px 13px 9px; background: var(--agent); color: var(--on-agent);
+  box-shadow: 0 0 0 2px var(--on-agent); font: 500 16px/1.35 var(--text, serif); cursor: pointer; }
+.las-panel.talk .bubble.human { box-shadow: 0 0 0 2px currentColor; background: transparent; color: inherit; }
+.las-panel.talk .bubble b { display: block; font: 800 14px/1.2 var(--display); margin-bottom: 4px; }
+.las-panel.talk .bubble span { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.las-panel.talk .bubble.whole span { -webkit-line-clamp: unset; }
+.las-panel.talk .bubble time { display: block; margin-top: 4px; font: 600 13px/1 var(--display); opacity: .7; text-align: right; }

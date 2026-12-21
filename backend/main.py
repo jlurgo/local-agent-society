@@ -1297,6 +1297,26 @@ def agent_chat(name: str, after: Optional[int] = None, limit: int = 100):
     return {"agent": name, "messages": _chat.query(name, after=after, limit=max(0, min(limit, _chat_history.MAX_PER_AGENT)))}
 
 
+@app.get("/conversation")
+@app.get("/device/conversation")
+def conversation(agents: str = "", after: Optional[int] = None, limit: int = 200):
+    """Many agents' conversations as one, in time: every message of each agent in `agents` (comma-separated; empty:
+    every agent of this computer), each once, oldest first, the last `limit`. Each carries `agent`: whose log it came
+    from (a speak's speaker, a mic dictation's listener). The conversation view of a page (cli/panel.js) polls it."""
+    registry = load_json(REGISTRY_FILE, {})
+    names = [n for n in (a.strip() for a in agents.split(",")) if n in registry] if agents.strip() else list(registry)
+    seen, out = set(), []
+    for name in names:
+        for e in _chat.query(name, after=after, limit=_chat_history.MAX_PER_AGENT):
+            key = e.get("id") or f"{e.get('from')}:{e.get('ts')}:{e.get('text', '')[:40]}"
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({**e, "agent": name})
+    out.sort(key=lambda e: e.get("ts") or 0)
+    return {"agents": names, "messages": out[-max(1, min(limit, 1000)):]}
+
+
 # ── Speech clips for the phone (backend/speech_store.py) ─────────────────
 import speech_store as _speech_store
 

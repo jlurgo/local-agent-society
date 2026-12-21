@@ -421,3 +421,20 @@ def test_every_shared_helper_the_pages_call_is_defined():
         own = set(re.findall(r"(?:const |function |window\.)(las[A-Z]\w*)", text))
         used = set(re.findall(r"(?<![.\w])(las[A-Z]\w*)\(", text + shared))
         assert used <= defined | own, f"{name}: {sorted(used - defined)} not defined in surface.js / panel.js"
+
+
+def test_the_conversation_is_many_agents_logs_as_one_in_time_each_message_once(app, monkeypatch):
+    import backend.main as main
+    logs = {"A": [{"id": "1", "ts": 1, "from": "A", "to": "B", "text": "hola"}, {"id": "3", "ts": 3, "from": "queue", "to": "A", "text": "listo", "kind": "speak"}],
+            "B": [{"id": "1", "ts": 1, "from": "A", "to": "B", "text": "hola"}, {"id": "2", "ts": 2, "from": "B", "to": "A", "text": "dale"}]}
+    monkeypatch.setattr(main, "load_json", lambda path, default=None: {"A": {}, "B": {}} if path == main.REGISTRY_FILE else default)
+    monkeypatch.setattr(main._chat, "query", lambda name, after=None, limit=100: [e for e in logs[name] if after is None or e["ts"] > after])
+    r = main.conversation(agents="A,B,Ghost")
+    assert r["agents"] == ["A", "B"] and [m["id"] for m in r["messages"]] == ["1", "2", "3"]
+    assert [m["id"] for m in main.conversation(agents="", after=1)["messages"]] == ["2", "3"]
+
+
+def test_the_docks_row_has_the_conversation_and_never_the_word_las():
+    js = (Path(__file__).parent.parent / "cli" / "surface.js").read_text(encoding="utf-8")
+    assert "knob('talk'" in js and "new CustomEvent('las:talk')" in js
+    assert "textContent: 'LAS'" not in js

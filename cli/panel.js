@@ -38,13 +38,14 @@
 
     // ── open, switch, close ──
     const toggle = k => kind === k ? close() : open(k);
+    document.addEventListener('las:talk', () => toggle('talk'));   // the conversation button of the dock's row (cli/surface.js lasBar)
     const open = async (k, agent = who()) => {
       if (!kind) { at = scrollY; sizeWas = root.dataset.size; }
       kind = k; name = agent; root.dataset.panel = k;
       sessionStorage.lasPanel = JSON.stringify({ kind, name, at });
       gear.setAttribute('aria-pressed', String(k === 'config')); keys.setAttribute('aria-pressed', String(k === 'write'));
       draw(); layout();
-      await shell?.panel(k === 'machines' ? 'config' : k, !still);
+      await shell?.panel(k === 'machines' || k === 'talk' ? 'config' : k, !still);
       box?.querySelector('textarea')?.focus();
     };
     const close = async shape => {
@@ -74,7 +75,7 @@
       box.style.setProperty('--calm', (Math.max(x, y) + .05) / (Math.min(x, y) + .05) > 6.5 ? '45%' : '88%');
       return cv;
     };
-    const draw = () => kind === 'write' ? write() : kind === 'machines' ? machines() : config();
+    const draw = () => kind === 'write' ? write() : kind === 'machines' ? machines() : kind === 'talk' ? talk() : config();
 
     // ── the link (ADR 0012): connect this agent (or this computer) with an agent anywhere, by a code a person passes on ──
     const linkBox = agent => {
@@ -429,6 +430,58 @@
     };
 
     // ── the print behind: the halftone of the covers, here two gears in mesh, or the waves your keys send out ──
+    // ── the conversation (ADR 0012 follow-up): everyone in this page's scope — the agent and the agents inside it; on
+    // the LAS page, every agent — in time, one column per speaker, each bubble centred on its speaker's column and in
+    // its color, so many voices can be followed at once. Polls /conversation. ──
+    const talk = async () => {
+      const cv = frame('talk', t('La conversación', 'The conversation'), el('span', { textContent: name || t('Todos los agentes', 'Every agent') })), my = turn;
+      stopArt = art(cv, 'config');
+      const heads = el('div', { className: 'heads' }), list = el('div', { className: 'talk', ariaLive: 'polite' });
+      box.append(heads, list);
+      const state = await api((location.pathname.startsWith('/device/') ? '/device' : '') + '/society/state').catch(() => ({ agents: [] }));
+      if (my !== turn) return;
+      const ink = new Map([...(state.agents || []), ...(state.remote || [])].map(a => [a.name, a]));
+      const scope = name ? [name, ...(state.agents || []).filter(a => a.parent === name).map(a => a.name)] : [];
+      const HUMAN = '·human';
+      const who = m => m.from === 'queue' || m.from === 'speech-queue' ? m.to : m.source === 'human' ? HUMAN : m.from;
+      const cols = [...(name ? [name] : [])];
+      const strip = (m, s) => m.kind === 'speak' ? m.text.replace(/^(Reportando|Reporting): /, '').replace(new RegExp(`\\s${s.replace(/[^\w\s-]/g, '\\$&')}\\.$`), '') : m.text;
+      let last = null, shown = 0;
+      const place = () => {
+        const n = Math.max(cols.length, 1);
+        list.style.setProperty('--n', n); heads.style.setProperty('--n', n);
+        heads.replaceChildren(...cols.map((c, i) => { const a = ink.get(c); const h = el('span', { textContent: c === HUMAN ? t('Vos', 'You') : c });
+          h.style.setProperty('--c', ((i + .5) / n * 100) + '%'); if (a) { h.style.setProperty('--agent', a.color); h.style.setProperty('--on-agent', a.on_color); } return h; }));
+        for (const b of list.children) b.style.setProperty('--c', ((cols.indexOf(b.dataset.who) + .5) / n * 100) + '%');
+      };
+      const look = async () => {
+        const q = new URLSearchParams({ limit: '160', agents: scope.join(',') });
+        if (last != null) q.set('after', String(last));
+        const r = await api((location.pathname.startsWith('/device/') ? '/device' : '') + '/conversation?' + q).catch(() => null);
+        if (!r || my !== turn) return;
+        const fresh = r.messages.filter(m => m.text && !['react', 'probe', 'cc', 'title-request'].includes(m.kind));
+        if (r.messages.length) last = r.messages[r.messages.length - 1].ts;
+        if (!fresh.length) return;
+        const stick = list.scrollTop + list.clientHeight >= list.scrollHeight - 40;
+        for (const m of fresh) {
+          const s = who(m); if (!cols.includes(s)) cols.push(s);
+          const a = ink.get(s) || ink.get(String(s).split('@')[0]);
+          const bubble = el('p', { className: 'bubble' + (s === HUMAN ? ' human' : '') },
+            el('b', { textContent: (s === HUMAN ? t('Vos', 'You') : s) + (m.from !== 'queue' && m.from !== 'speech-queue' && m.to && m.to !== s && !(s === HUMAN) ? ' → ' + m.to : '') }),
+            el('span', { textContent: m.kind === 'audio' || m.audio ? '🎙 ' + t('Audio', 'Audio') : strip(m, s) }),
+            el('time', { textContent: new Date(m.ts).toLocaleTimeString(es ? 'es' : 'en', { hour: '2-digit', minute: '2-digit' }) }));
+          bubble.dataset.who = s;
+          if (a) { bubble.style.setProperty('--agent', a.color); bubble.style.setProperty('--on-agent', a.on_color); }
+          bubble.onclick = () => { if (!getSelection().toString()) bubble.classList.toggle('whole'); };
+          list.append(bubble); shown++;
+        }
+        while (list.children.length > 400) list.firstChild.remove();
+        place();
+        if (stick || shown === fresh.length) list.scrollTop = list.scrollHeight;
+      };
+      await look(); const timer = setInterval(look, 3000); stopLog = () => clearInterval(timer);
+    };
+
     const art = (cv, what) => {
       const g = cv.getContext('2d'), drops = []; let W = 0, H = 0, on = true, last = 0, t0 = performance.now();
       const size = () => { const d = Math.min(devicePixelRatio, 2); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); };
