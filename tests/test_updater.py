@@ -1,4 +1,6 @@
 """`las update` / `las changelog` news: conventional-commit subjects grouped into a changelog."""
+from pathlib import Path
+
 from cli import updater
 
 
@@ -116,3 +118,10 @@ def test_install_sh_restores_vortexias_lock_before_pulling():
     from pathlib import Path
     sh = (Path(updater.__file__).resolve().parents[1] / "install.sh").read_text()
     assert sh.index("checkout -q -- package-lock.json") < sh.index("git pull -q --no-rebase --no-edit")
+
+
+def test_update_reloads_the_open_pages_after_syncing_them():
+    """The app restarts before `las page sync --all`, so its windows hold the old pages until reloaded (uy-mac, 2026-12-21)."""
+    src = (Path(__file__).resolve().parents[1] / "cli" / "updater.py").read_text()
+    sync = src.index('"page", "sync", "--all"')
+    assert src.index('"widgets", "--reload"', sync) > sync

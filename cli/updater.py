@@ -395,6 +395,9 @@ def phase_install(old: str, log_path: Path) -> int:
         print(f"      {yellow('⚠️  las agent normalize --all failed — run it by hand')}")
     # Every agent's communication.html gets the current look and script (copy buttons, …); none is created.
     Step("Refreshing the agents' pages", log).run([las, "page", "sync", "--all"])
+    # The app came back BEFORE that sync, so its windows show the pages as they were: reload them (seen on uy-mac,
+    # 2026-12-21: v1.17.0 installed, its pages still with v1.15's dock).
+    Step("Reloading the open pages", log).run([las, "widgets", "--reload"])
     # The end-of-turn hooks (cli/turn_hook.py): every agent speaks its closing report.
     Step("Installing the end-of-turn hooks", log).run([las, "hook", "install"])
     if sys.platform == "win32":
