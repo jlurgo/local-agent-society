@@ -9,7 +9,7 @@ html:is([data-size=icon], [data-size=title]) { overflow: hidden; }
 html:is([data-size=icon], [data-size=title]) body > :not(.cover, :has(.cover), .dock, .grip) { display: none; }
 html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .cover { min-height: 100svh; }
 html[data-size=icon] :is(.masthead, .cover-text) { display: none; }
-html[data-size=icon] .dock { opacity: 0; } html[data-size=icon]:hover .dock, html[data-size=icon] .dock:is([data-state=rec], [data-state=send], :focus-within) { opacity: 1; }
+html[data-size=icon] .dock > :not(.bar) { opacity: 0; } html[data-size=icon]:hover .dock > :not(.bar), html[data-size=icon] .dock:is([data-state=rec], [data-state=send], :focus-within) > :not(.bar) { opacity: 1; }
 html[data-size=icon]:hover .cover .icon { opacity: .25; }
 html[data-size=icon] .cover { place-content: center; grid-template-rows: none; }
 html[data-size=icon] .cover .icon { display: grid; place-items: center; width: 100vw; height: 100svh; font: 900 min(52vw, 52svh)/1 var(--display); letter-spacing: -.05em; }
@@ -94,9 +94,14 @@ html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) .mic { grid-ar
 /* the window's own way back to the browser lives in the wheel and in the sizes, not in the dock's corner */
 html[data-shell] .dock .float { display: none; }
 /* the icon and the door have no room for it; a browser tab at a small size neither (its dock is only the mic) */
-html:is([data-size=icon], [data-door]) .dock > .bar, html:not([data-shell]):is([data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar { display: none; }
+html[data-door] .dock > .bar, html:not([data-shell]):is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar { display: none; }
 html:is([data-size=icon], [data-door]) .dock, html:not([data-shell]):is([data-size=title], [data-size=notice], [data-size=glance]) .dock { padding-top: 0 !important; }
 html[data-shell][data-size=icon] .dock { height: 36px !important; }
+/* the icon keeps size and ✕ together in its top-right corner, always there: the size button never jumps away */
+html[data-shell][data-size=icon] .dock > .bar { position: fixed; top: 2px; right: 2px; left: auto; width: 66px; height: 26px; background: var(--dock-bg); border: 2px solid var(--dock-ink); }
+html[data-shell][data-size=icon] .dock > .bar > button { width: 24px; }
+html[data-shell][data-size=icon] .dock > .bar > .up { display: none; }
+html[data-shell][data-size=icon] .dock > .bar svg { width: 14px; height: 14px; }
 html:not([data-shell]):is([data-size=title], [data-size=notice], [data-size=glance]) .dock { height: 44px !important; }
 /* in a browser tab the float fold leaves the top corner to the row */
 .dock:has(> .bar:not([hidden])) .float:not(.back) { top: auto; bottom: -2px; }

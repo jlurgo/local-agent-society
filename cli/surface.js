@@ -43,11 +43,13 @@
       sizer.addEventListener('pointerdown', e => {
         if (e.button) return;
         e.preventDefault(); sizer.setPointerCapture(e.pointerId);
-        const x0 = e.screenX, y0 = e.screenY;
+        const x0 = e.screenX, y0 = e.screenY, mid = () => { const r = sizer.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
         let s0 = null, s = null, dialing = false;
+        // after each new size has been laid out, say where the button landed: the window moves so it stays put
+        const landed = () => { if (dialing) requestAnimationFrame(() => shell.dialAt(...mid())); };
         const move = ev => {
           if (!dialing && Math.abs(ev.screenX - x0) + Math.abs(ev.screenY - y0) < 5) return;
-          if (!dialing) { dialing = true; shell.dialStart().then(v => { s0 = v; }); }
+          if (!dialing) { dialing = true; addEventListener('resize', landed); shell.dialStart(...mid()).then(v => { s0 = v; }); }
           if (s0 == null) return;
           s = Math.max(0, Math.min(1, s0 + (ev.screenX - x0 + ev.screenY - y0) / 420));
           dial.style.top = dock.getBoundingClientRect().bottom + 10 + 'px'; dial.hidden = false;
@@ -56,7 +58,7 @@
         };
         const up = ev => {
           sizer.removeEventListener('pointermove', move); sizer.removeEventListener('pointerup', up); sizer.removeEventListener('pointercancel', up);
-          dial.hidden = true;
+          dial.hidden = true; removeEventListener('resize', landed);
           if (dialing) shell.dialEnd(s ?? s0 ?? 0); else if (ev.type === 'pointerup') shell.next(root.dataset.size);
         };
         sizer.addEventListener('pointermove', move); sizer.addEventListener('pointerup', up); sizer.addEventListener('pointercancel', up);

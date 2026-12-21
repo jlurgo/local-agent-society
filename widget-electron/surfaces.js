@@ -450,22 +450,34 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     win.setBounds(gestureBounds(kind, win.gestureStart, dx, dy));
   });
 
-  // The size dial: the window grows and shrinks live under the hand, the button it is held by staying under the cursor.
-  ipcMain.handle('surface:dial-start', (event) => {
+  // The size dial: the window grows and shrinks live, and the size button it is held by never moves — the page tells
+  // where the button sits after each layout (`cx`, `cy`: its centre in the window) and the window is put so that point
+  // stays on the screen spot it started at. Only the screen's edges can push it.
+  const placeDial = (win, size) => {
+    const { area, anchor, at } = win.dial;
+    const x = Math.max(area.x, Math.min(anchor.x - (size.width - at.fromRight), area.x + area.width - size.width));
+    const y = Math.max(area.y, Math.min(anchor.y - at.fromTop, area.y + area.height - size.height));
+    win.setBounds({ x: Math.round(x), y: Math.round(y), ...size });
+  };
+  ipcMain.handle('surface:dial-start', (event, cx, cy) => {
     const win = ofSender(event);
-    if (!win || isGrown(win)) return null;
-    const b = win.getBounds(), c = screen.getCursorScreenPoint(), area = screen.getDisplayMatching(b).workArea;
-    win.dial = { area, off: { x: c.x - b.x, y: c.y - b.y } };
+    if (!win || isGrown(win) || !Number.isFinite(cx) || !Number.isFinite(cy)) return null;
+    const b = win.getBounds(), area = screen.getDisplayMatching(b).workArea;
+    win.dial = { area, anchor: { x: b.x + cx, y: b.y + cy }, at: { fromRight: b.width - cx, fromTop: cy } };
     win.unsnapped = null;
     return dialOf(b, area);
   });
   ipcMain.on('surface:dial', (event, s) => {
     const win = ofSender(event);
     if (!win || !win.dial || !Number.isFinite(s)) return;
-    const { area, off } = win.dial, c = screen.getCursorScreenPoint(), size = dialSize(s, area);
-    const x = Math.max(area.x, Math.min(c.x - Math.min(off.x, size.width - 12), area.x + area.width - size.width));
-    const y = Math.max(area.y, Math.min(c.y - Math.min(off.y, size.height - 12), area.y + area.height - size.height));
-    win.setBounds({ x: Math.round(x), y: Math.round(y), ...size });
+    placeDial(win, dialSize(s, win.dial.area));
+  });
+  ipcMain.on('surface:dial-at', (event, cx, cy) => {
+    const win = ofSender(event);
+    if (!win || !win.dial || !Number.isFinite(cx) || !Number.isFinite(cy)) return;
+    const b = win.getBounds();
+    win.dial.at = { fromRight: b.width - cx, fromTop: cy };
+    placeDial(win, { width: b.width, height: b.height });
   });
   ipcMain.on('surface:dial-end', (event, s) => {
     const win = ofSender(event);
