@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld('lasShell', {
   onPrefs: listen('prefs:changed'),
   gesture: (phase, kind, dx, dy) => ipcRenderer.send('surface:gesture', phase, kind, dx, dy),
   menu: (es) => ipcRenderer.send('surface:menu', !!es),
-  next: (size) => ipcRenderer.send('surface:next', String(size)),
+  next: (size, cx, cy) => ipcRenderer.send('surface:next', String(size), Number(cx), Number(cy)),
   // The size dial: start answers where the window is on it (0 an icon … 1 the whole screen); then live values; then let go.
   dialStart: (cx, cy) => ipcRenderer.invoke('surface:dial-start', Number(cx), Number(cy)),
   dialAt: (cx, cy) => ipcRenderer.send('surface:dial-at', Number(cx), Number(cy)),

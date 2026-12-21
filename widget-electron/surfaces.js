@@ -488,13 +488,23 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
     if (shape) glide(win, boundsFor(shape, win.getBounds(), area), true);
   });
 
-  ipcMain.on('surface:next', (event, size) => {
+  ipcMain.on('surface:next', (event, size, cx, cy) => {
     const win = ofSender(event);
     if (!win || isGrown(win)) return;
-    const cursor = screen.getCursorScreenPoint();
-    const area = screen.getDisplayMatching(win.getBounds()).workArea;
-    const target = boundsFor(nextSize(fills(win.getBounds(), area) ? 'full' : size), win.getBounds(), area);
-    if (target) win.setBounds(underCursor(target, cursor, area));
+    const b = win.getBounds(), cursor = screen.getCursorScreenPoint();
+    const area = screen.getDisplayMatching(b).workArea;
+    const target = boundsFor(nextSize(fills(b, area) ? 'full' : size), b, area);
+    if (!target) return;
+    // From the size button (the page says where it is): the window grows down and to the left from its top-right, the
+    // button staying where it is; the page reports where it landed after the new layout and the window follows it.
+    if (Number.isFinite(cx) && Number.isFinite(cy) && !fills(target, area)) {
+      clearTimeout(win.dialTap);
+      win.dial = { area, anchor: { x: b.x + cx, y: b.y + cy }, at: { fromRight: b.width - cx, fromTop: cy }, tap: true };
+      placeDial(win, { width: target.width, height: target.height });
+      win.dialTap = setTimeout(() => { if (win.dial?.tap) win.dial = null; }, 900);
+      return;
+    }
+    win.setBounds(underCursor(target, cursor, area));
   });
 
   ipcMain.on('surface:mute', (event, on) => { const win = ofSender(event); if (!win) return; if (win.agentName === HOME) muteAll.set(on); else setPrefs(win.agentName, { mute: on }); });

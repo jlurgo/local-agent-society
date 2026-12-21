@@ -9,7 +9,10 @@ html:is([data-size=icon], [data-size=title]) { overflow: hidden; }
 html:is([data-size=icon], [data-size=title]) body > :not(.cover, :has(.cover), .dock, .grip) { display: none; }
 html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .cover { min-height: 100svh; }
 html[data-size=icon] :is(.masthead, .cover-text) { display: none; }
-html[data-size=icon] .dock > :not(.bar) { opacity: 0; } html[data-size=icon]:hover .dock > :not(.bar), html[data-size=icon] .dock:is([data-state=rec], [data-state=send], :focus-within) > :not(.bar) { opacity: 1; }
+/* as a window, the dock and its row come when the hand does, and go when it leaves: the page alone, otherwise (also
+   while recording, or with the keyboard in it, or the settings open, it stays) */
+html[data-shell] .dock { transition: opacity .18s; }
+html[data-shell]:not(:hover, [data-panel]) .dock:not([data-state=rec], [data-state=send], :focus-within) { opacity: 0; }
 html[data-size=icon]:hover .cover .icon { opacity: .25; }
 html[data-size=icon] .cover { place-content: center; grid-template-rows: none; }
 html[data-size=icon] .cover .icon { display: grid; place-items: center; width: 100vw; height: 100svh; font: 900 min(52vw, 52svh)/1 var(--display); letter-spacing: -.05em; }
@@ -68,12 +71,10 @@ html[data-door] .cover .door { display: block; padding: 0 8vw; text-align: cente
 /* ── the dock's top row (cli/surface.js lasBar): the window's own little title bar. The house on the left (only when
    there is a level above), the empty band carries the window, the size button and the ✕ on the right. The dock grows
    down to hold it; nothing in it moves. ── */
-.dock > .bar { position: absolute; left: 0; right: 0; top: 0; height: 34px; display: flex; border-bottom: 2px solid var(--dock-ink); z-index: 2; }
+.dock > .bar { position: absolute; left: 0; right: 0; top: 0; height: 34px; display: flex; background: var(--dock-bg); z-index: 2; }
 .dock > .bar[hidden], .dock > .bar > [hidden] { display: none; }
 .dock:has(> .bar:not([hidden])) { padding-top: 36px; height: 116px; }
 .dock > .bar > button { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 36px; cursor: pointer; }
-.dock > .bar > .up { border-right: 2px solid var(--dock-ink); }
-.dock > .bar > :is(.size, .x) { border-left: 2px solid var(--dock-ink); }
 .dock > .bar > .drag { flex: 1; min-width: 12px; }
 html[data-shell] .dock > .bar > .drag { cursor: grab; touch-action: none; } html[data-shell] .dock > .bar > .drag:active { cursor: grabbing; }
 .dock > .bar svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -83,9 +84,8 @@ html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar { height: 26px; }
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar > button { width: 26px; }
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar svg { width: 15px; height: 15px; }
-/* small, the dock has no slab of its own: the row is drawn as an outline, the window's toolbar in a line */
+/* small, the dock has no slab of its own: the row is its own small slab, no lines */
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock:has(> .bar:not([hidden])) { width: 104px; grid-template: 56px / 28px 44px; justify-content: end; }
-html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar { border: 2px solid var(--dock-ink); }
 /* the title alone is one line high: the row goes beside the mic (the wheel waits for a bigger size) */
 html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) { top: calc(50% - 28px); padding-top: 0; height: 56px; width: 162px; grid-template: 56px / 104px 44px; gap: 10px; }
 html[data-shell][data-size=title] .dock > .bar { position: static; grid-area: 1 / 1; align-self: center; height: 30px; width: 104px; }
@@ -97,8 +97,8 @@ html[data-shell] .dock .float { display: none; }
 html[data-door] .dock > .bar, html:not([data-shell]):is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar { display: none; }
 html:is([data-size=icon], [data-door]) .dock, html:not([data-shell]):is([data-size=title], [data-size=notice], [data-size=glance]) .dock { padding-top: 0 !important; }
 html[data-shell][data-size=icon] .dock { height: 36px !important; }
-/* the icon keeps size and ✕ together in its top-right corner, always there: the size button never jumps away */
-html[data-shell][data-size=icon] .dock > .bar { position: fixed; top: 2px; right: 2px; left: auto; width: 66px; height: 26px; background: var(--dock-bg); border: 2px solid var(--dock-ink); }
+/* the icon keeps size and ✕ together in its top-right corner: the size button never jumps away */
+html[data-shell][data-size=icon] .dock > .bar { position: fixed; top: 2px; right: 2px; left: auto; width: 62px; height: 24px; }
 html[data-shell][data-size=icon] .dock > .bar > button { width: 24px; }
 html[data-shell][data-size=icon] .dock > .bar > .up { display: none; }
 html[data-shell][data-size=icon] .dock > .bar svg { width: 14px; height: 14px; }

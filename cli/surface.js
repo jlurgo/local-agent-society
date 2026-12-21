@@ -59,7 +59,13 @@
         const up = ev => {
           sizer.removeEventListener('pointermove', move); sizer.removeEventListener('pointerup', up); sizer.removeEventListener('pointercancel', up);
           dial.hidden = true; removeEventListener('resize', landed);
-          if (dialing) shell.dialEnd(s ?? s0 ?? 0); else if (ev.type === 'pointerup') shell.next(root.dataset.size);
+          if (dialing) shell.dialEnd(s ?? s0 ?? 0);
+          else if (ev.type === 'pointerup') {
+            // a tap: the next size, grown down and to the left, the button kept under the hand
+            const once = () => { removeEventListener('resize', once); requestAnimationFrame(() => shell.dialAt(...mid())); };
+            addEventListener('resize', once); setTimeout(() => removeEventListener('resize', once), 900);
+            shell.next(root.dataset.size, ...mid());
+          }
         };
         sizer.addEventListener('pointermove', move); sizer.addEventListener('pointerup', up); sizer.addEventListener('pointercancel', up);
       });
