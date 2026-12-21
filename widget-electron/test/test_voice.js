@@ -191,8 +191,8 @@ test('main.js: the voice window being reopened after a crash is real — the har
     isDestroyed() { return this.destroyed; }
   }
   const api = new Function('BrowserWindow', 'WIDGET_SOURCES', 'path', 'log', 'setTimeout', 'console',
-    `let voiceWin = null; ${fn}; return { createVoiceWindow, get: () => voiceWin };`)(
-    BrowserWindow, { voicePreloadPath: '/w/voice-preload.js', rendererDir: '/w/renderer' }, path, { error: () => {} }, (cb) => timers.push(cb), { log: () => {} });
+    `let voiceWin = null, appQuitting = false; ${fn}; return { createVoiceWindow, get: () => voiceWin, quit: () => { appQuitting = true; } };`)(
+    BrowserWindow, { voicePreloadPath: '/w/voice-preload.js', rendererDir: '/w/renderer' }, path, { error: () => {}, warn: () => {} }, (cb) => timers.push(cb), { log: () => {} });
   const first = api.createVoiceWindow();
   assert.equal(api.createVoiceWindow(), first, 'a second call returns the same window');
   assert.equal(first.file, '/w/renderer/voice.html');
@@ -202,6 +202,9 @@ test('main.js: the voice window being reopened after a crash is real — the har
   assert.equal(api.get(), made[1]);
   first.ev.closed();
   assert.equal(api.get(), made[1], 'the old window closing does not forget the new one');
+  api.quit();
+  made[1].wc['render-process-gone'](null, { reason: 'killed' });
+  assert.equal(timers.length, 0, 'the app quitting (las stop, an update) kills it: nothing to reopen');
 });
 
 test('connectVoice is one viewer of las/speak (no presence, never a mailbox) and forwards only las/speak to the voice window', async () => {
