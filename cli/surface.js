@@ -78,21 +78,32 @@
   // The name at the small sizes and on the door, as big as the window takes. False on a whole page: it fits its own.
   const lasFitSmall = (head, cover, shell) => {
     const root = document.documentElement, size = root.dataset.size, door = 'door' in root.dataset;
+    head.style.marginTop = '';
     if (size === 'page' && !door) return false;
     head.style.fontSize = '100px'; head.style.width = 'max-content';
     const left = parseFloat(getComputedStyle(head).paddingLeft), text = head.offsetWidth - left * 2;
     head.style.width = '';
-    // The name stops short of the dock at rest (mic, settings) — not of the row of window controls that only comes
-    // with the pointer: while the dock is faded out, that row is counted at nothing, so a title-size widget leaves the
-    // name the line it had before the row existed.
+    // The dock never covers the name. The name is fitted beside the dock as it is with the pointer on it — its row
+    // of window controls included (that row is hidden only off the shell) — whatever the dock holds.
     const dock = document.querySelector('.dock'), bar = dock && dock.querySelector(':scope > .bar');
-    const atRest = () => { const was = bar && bar.hidden; if (bar) bar.hidden = true; const w = dock.offsetWidth; if (bar) bar.hidden = was; return w; };
-    const room = cover.clientWidth - left - (door ? left : dock && getComputedStyle(dock).display !== 'none' ? atRest() + 22 : shell ? 94 : 62);
+    const whole = () => {
+      const was = bar && bar.hidden; if (bar) bar.hidden = false;
+      const r = { width: dock.offsetWidth, bottom: dock.offsetTop + dock.offsetHeight }; if (bar) bar.hidden = was; return r;
+    };
+    const footprint = dock && getComputedStyle(dock).display !== 'none' ? whole() : null;
+    const room = cover.clientWidth - left - (door ? left : footprint ? footprint.width + 22 : shell ? 94 : 62);
     const cap = innerHeight * (door ? .4 : size === 'title' ? .7 : size === 'notice' ? .36 : .5);
-    // Never a smudge: under 22px the name takes the whole line instead (the dock is a hover thing at that size),
-    // and shrinks further only when even the whole line is too short for it.
-    const floor = Math.min(cap, 100 * (cover.clientWidth - left * 2) / text, 22);
-    head.style.fontSize = Math.max(Math.min(100 * room / text, cap), floor) + 'px';
+    let px = Math.min(100 * room / text, cap);
+    if (px < 22 && !door) {
+      // Beside the dock the name would be a smudge (under 22px). One line (the title): the initials instead.
+      if (size === 'title') { root.dataset.size = 'icon'; return true; }
+      // Two lines or more: the name goes under the dock and takes the whole line — or the initials, if no line is left.
+      const under = footprint ? Math.max(0, footprint.bottom + 14 - head.offsetTop) : 0, rest = innerHeight - head.offsetTop - under;
+      if (rest < 30) { root.dataset.size = 'icon'; return true; }
+      head.style.marginTop = under + 'px';
+      px = Math.min(100 * (cover.clientWidth - left * 2) / text, cap, rest * .6);
+    }
+    head.style.fontSize = px + 'px';
     return true;
   };
   // The page as a desktop widget (`shell`: widget-electron/surface-preload.js): transparency, the door, carrying and

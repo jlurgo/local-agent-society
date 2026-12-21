@@ -239,23 +239,28 @@ test('a title line too narrow for a name is the icon; the named title size stays
   assert.equal(sizeOf(300, 84), 'title');
 });
 
-test('the name is never a smudge: at least 22px (or the whole line), and the hover row of the dock is not counted', () => {
+test('the dock never covers the name: beside the whole dock, or the initials (one line), or under it (two lines)', () => {
   const code = page.slice(page.indexOf('const lasFitSmall'), page.indexOf('\n  };', page.indexOf('const lasFitSmall')) + 5);
   const fitSmall = new Function('document', 'getComputedStyle', 'innerHeight', `${code} return lasFitSmall;`);
-  const fontOf = (width, { shell = true, row = true } = {}) => {
-    const bar = { hidden: !row };
-    // a long name (NavPlanAndStats, weight 900) is ~870px wide at 100px; 16px padding each side
-    const head = { style: {}, offsetWidth: 870 + 32 };
-    const dock = { querySelector: (s) => (s === ':scope > .bar' ? bar : null), get offsetWidth() { return bar.hidden ? 76 : 162; } };
-    const document = { documentElement: { dataset: { size: 'title' } }, querySelector: (s) => (s === '.dock' ? dock : null) };
+  // a long name (NavPlanAndStats, weight 900) is ~870px wide at 100px; 16px padding each side; the dock on the shell:
+  // 162x56 on the title line (top 14), 104x94 at the top right (top 10) of a notice
+  const run = (size, width, height, { text = 870, row = true } = {}) => {
+    const bar = { hidden: !row }, title = size === 'title';
+    const head = { style: {}, offsetWidth: text + 32, offsetTop: title ? 12 : 16 };
+    const dock = { querySelector: (s) => (s === ':scope > .bar' ? bar : null), offsetTop: title ? 14 : 10,
+      get offsetWidth() { return bar.hidden ? 76 : title ? 162 : 104; }, get offsetHeight() { return title || bar.hidden ? 56 : 94; } };
+    const root = { dataset: { size } };
+    const document = { documentElement: root, querySelector: (s) => (s === '.dock' ? dock : null) };
     const styles = (el) => (el === head ? { paddingLeft: '16px' } : { display: 'grid', opacity: '0' });
-    fitSmall(document, styles, 84)(head, { clientWidth: width }, shell);
+    fitSmall(document, styles, height)(head, { clientWidth: width }, true);
     assert.equal(bar.hidden, !row, 'the row is put back as it was');
-    return Math.round(parseFloat(head.style.fontSize));
+    return { size: root.dataset.size, px: Math.round(parseFloat(head.style.fontSize) || 0), top: head.style.marginTop };
   };
-  assert.equal(fontOf(215), 21, 'a 215px title widget: the whole line (just under the 22px floor), not 2px');
-  assert.equal(fontOf(300), 22, 'the named title size: the floor just above the fit beside the resting dock (76px, not the 162px hovered one)');
-  assert.equal(fontOf(160), 15, 'narrower than the floor allows: the whole line');
-  assert.equal(fontOf(600), 56, 'room to spare: the name still stops short of the dock');
-  assert.equal(fontOf(300, { row: false }), 22, 'the same with the row hidden');
+  assert.deepEqual(run('title', 600, 84), { size: 'title', px: 46, top: '' }, 'room beside the whole dock: the name stops short of it');
+  assert.deepEqual(run('title', 300, 84).size, 'icon', 'the named title size, a long name: under 22px beside the dock — the initials');
+  assert.deepEqual(run('title', 300, 84, { text: 350 }), { size: 'title', px: 29, top: '' }, 'a short name (LasDev) fits beside it');
+  assert.deepEqual(run('title', 300, 84, { row: false }).size, 'icon', 'the row hidden at rest changes nothing: it is counted as shown');
+  assert.deepEqual(run('notice', 400, 190), { size: 'notice', px: 30, top: '' }, 'a notice with room: beside the dock');
+  assert.deepEqual(run('notice', 245, 190), { size: 'notice', px: 24, top: '102px' }, 'a narrow notice: under the dock, the whole line');
+  assert.deepEqual(run('notice', 245, 140).size, 'icon', 'a narrow, short notice: no line left under the dock — the initials');
 });
