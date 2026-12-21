@@ -184,6 +184,9 @@ html[data-size=icon] .mast .icon { font-size: 31vw; }
 .zoom .rest h2 a { font-size: 17px; font-weight: 600; letter-spacing: 0; color: var(--accent); text-underline-offset: .18em; }
 .friends { display: flex; flex-wrap: wrap; gap: 8px; --frame: transparent; }
 .friends .kid { font-size: 17px; padding: 10px 12px 11px; }
+.kid.remote small { font-weight: 500; opacity: .8; }
+.far-mark { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
+.card.remote h3 { display: flex; align-items: baseline; gap: .3em; } .card.remote h3 .far-mark { width: .7em; height: .7em; align-self: center; }
 .friends .kid.far { background: var(--sheet); color: var(--ink-2); box-shadow: inset 0 0 0 2px var(--line); cursor: default; }
 .frame { display: block; width: calc(100% + 2 * var(--gutter)); margin: 0 calc(-1 * var(--gutter)); height: max(560px, calc(100svh - 56px)); border: 0; background: var(--paper); }
 .nopage { background: var(--sheet); padding: clamp(24px, 4vw, 56px); display: grid; gap: 12px; margin-bottom: 64px; }
@@ -287,6 +290,7 @@ html[data-size=icon] .talking { display: none; }
     <section class="band working" hidden><h2></h2><div class="grid big"></div></section>
     <section class="band awake" hidden><h2></h2><div class="grid mid"></div></section>
     <section class="band asleep" hidden><h2></h2><div class="grid small"></div></section>
+    <section class="band remote" hidden><h2></h2><div class="grid mid"></div></section>
     <section class="band all" hidden><h2></h2><div class="index"></div></section>
     <p class="empty-society" hidden></p>
   </div>
@@ -321,6 +325,8 @@ html[data-size=icon] .talking { display: none; }
     noMic: 'El navegador no dio el micrófono. Permitilo en el candado de la barra de direcciones.',
     empty: 'Todavía no hay agentes en esta Mac. Creá uno con las agent new.', idle: 'en reposo', away: 'en otra máquina',
     focusNote: t => `Tocá #${t} de nuevo para ver a todos.`,
+    remote: 'Computadoras conectadas', remoteOf: e => `en ${e}, otra computadora`, linkedBy: l => `Conectado con ${l}`,
+    total: 'Conexión total: todos sus agentes con todos los de acá', some: 'Solo los agentes que se conectaron', theirAgents: n => n === 1 ? '1 agente' : `${n} agentes`,
     everyone: 'Todos los agentes', float: 'Flotar', unfloat: 'Volver a la ventana grande', floatHint: 'Convertir en widget: LAS en tu escritorio',
   } : {
     deck: 'Every agent on this Mac in one place: who is working, on what, and one mic to talk to any of them.',
@@ -338,6 +344,8 @@ html[data-size=icon] .talking { display: none; }
     noMic: 'The browser gave no microphone. Allow it from the lock in the address bar.',
     empty: 'No agents on this Mac yet. Make one with las agent new.', idle: 'idle', away: 'on another machine',
     focusNote: t => `Tap #${t} again to see everyone.`,
+    remote: 'Connected computers', remoteOf: e => `on ${e}, another computer`, linkedBy: l => `Connected with ${l}`,
+    total: 'Total link: all its agents with all of ours', some: 'Only the agents that were connected', theirAgents: n => n === 1 ? '1 agent' : `${n} agents`,
     everyone: 'Every agent', float: 'Float', unfloat: 'Back to the big window', floatHint: 'Make it a widget: LAS on your desktop',
   };
   const $ = (s, el = document) => el.querySelector(s);
@@ -420,6 +428,15 @@ html[data-size=icon] .talking { display: none; }
     return make('span', { className: 'state' });
   };
 
+  // ── an agent on another computer: an agent more, marked remote (a globe) ──
+  const GLOBE = '<svg class="far-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/></svg>';
+  const remoteOf = f => (S.remote || []).find(r => r.name === f) || { name: f, agent: f.split('@')[0], env: f.split('@')[1], color: '#3d5a80', on_color: '#fff' };
+  const remoteChip = f => {
+    const r = remoteOf(f), b = inked(make('span', { className: 'kid remote', title: T.remoteOf(r.env) }), r);
+    b.append(r.agent, make('small', { textContent: '@' + r.env })); b.insertAdjacentHTML('beforeend', GLOBE);
+    return b;
+  };
+
   // ── cards ──
   const kidChip = a => {
     const b = inked(make('a', { href: urlOf(a.name), className: 'kid' + (isWorking(a) ? ' live' : ''), textContent: a.name }), a);
@@ -443,6 +460,7 @@ html[data-size=icon] .talking { display: none; }
       a.short_description ? make('p', { className: 'desc', textContent: a.short_description }) : null,
       isWorking(a) ? taskList(a) : null,
       kids.length ? make('div', { className: 'kids' }, make('span', { className: 'holds', textContent: T.holds }), ...kids.map(kidChip)) : null,
+      ctx.kids && a.friends.some(f => f.includes('@')) ? make('div', { className: 'kids' }, ...a.friends.filter(f => f.includes('@')).map(remoteChip)) : null,
       make('footer', {}, stateLine(a))].filter(Boolean));
     el.dataset.sig = cardSig(a, ctx);
     return el;
@@ -566,7 +584,33 @@ html[data-size=icon] .talking { display: none; }
     band('.band.working', working, T.working, { of: true, kids: true });
     band('.band.awake', awake, T.awake, { of: true, kids: true });
     band('.band.asleep', asleep, T.asleep, { of: true, kids: true });
+    renderRemote();
     $('.empty-society').hidden = !!all.length; $('.empty-society').textContent = T.empty;
+  };
+
+  // ── connected computers (ADR 0012): LAS holds every agent, so every agent elsewhere one of ours is linked with is
+  // here, an agent more marked remote; a computer linked whole (everyone with everyone, ba-mac ↔ uy-mac) is one card. ──
+  const renderRemote = () => {
+    const b = $('.band.remote', society), grid = $('.grid', b), machines = S.machines || [], remote = S.remote || [];
+    const total = machines.filter(m => m.total), cards = [
+      ...total.map(m => {
+        const el = inked(make('article', { className: 'card awake remote machine' }), { color: '#8fe3c9', on_color: '#1f2050' });   // a whole computer: in LAS's own mint
+        el.append(make('h3', {}, m.name), make('p', { className: 'desc', textContent: T.total }),
+          make('footer', {}, make('span', { className: 'state', textContent: T.theirAgents(m.agents) })));
+        el.firstChild.insertAdjacentHTML('beforeend', GLOBE);
+        return el;
+      }),
+      ...remote.filter(r => !total.some(m => m.name === r.env)).map(r => {
+        const el = inked(make('article', { className: 'card awake remote' }), r);
+        el.append(make('h3', {}, r.agent), make('p', { className: 'of', textContent: T.remoteOf(r.env) }),
+          make('p', { className: 'desc', textContent: T.linkedBy(r.by.join(', ')) }));
+        el.firstChild.insertAdjacentHTML('beforeend', GLOBE);
+        return el;
+      })];
+    b.hidden = !cards.length;
+    $('h2', b).replaceChildren(T.remote, make('span', { textContent: String(cards.length) }));
+    const sig = JSON.stringify([machines, remote]);
+    if (grid.dataset.sig !== sig) { grid.dataset.sig = sig; grid.replaceChildren(...cards); }
   };
 
   // ── level 2 ──
@@ -610,6 +654,7 @@ html[data-size=icon] .talking { display: none; }
       $('.friends', pals).replaceChildren(...friends.map(f => {
         const fa = byName.get(f);
         if (fa) return kidChip(fa);
+        if (f.includes('@')) return remoteChip(f);
         const far = make('span', { className: 'kid far', textContent: f }); far.title = T.away; return far;
       }));
     }

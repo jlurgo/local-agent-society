@@ -33,3 +33,14 @@ there are no read-only or other permission levels: what two agents do together i
 
 - One person presses a button and sends a line; the other pastes it where it should land. No terminal, no files.
 - The `a` parameter is a LAS extension of vortexia's `vxpair:` URI; vortexia's parser ignores unknown keys.
+
+## Addendum (2026-12-21): the total link, and connected computers on the LAS page
+
+- **Total link** is a use case of its own: two computers of the same home (ba-mac ↔ uy-mac, Joel's PC) link
+  whole, every agent with every agent. On the LAS page, ⚙ → 🔗 → "Total-link code" makes an invitation with the
+  rule `* ↔ *`.
+- **Connected computers**: LAS contains every agent, so the LAS page shows, under its own agents, a band
+  "Connected computers": a computer linked whole is one card (in LAS's mint, with how many agents it has);
+  every other remote agent one of ours is linked with is a card of its own, in its color, saying who here it
+  talks with. On an agent's card and in its zoom, its remote friends are chips like its contained agents,
+  marked with a globe and `@computer`. `/society/state` carries `remote` and `machines` for it.

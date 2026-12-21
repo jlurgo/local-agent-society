@@ -2071,7 +2071,28 @@ def _society_state_body() -> dict:
     mic_agent = read_settings().get("mic_agent") or "System"
     from cli.society import las_pins, top_agents
     pins = [p for p in las_pins() if p["agent"] in registry and p["agent"] not in archived]
+    # Connected computers (ADR 0012): every agent elsewhere that one of ours is linked with, as an agent more (with
+    # who holds it), and every trusted computer with what it is: a total link (everyone with everyone) or chosen ones.
+    remote: dict[str, dict] = {}
+    for a in agents:
+        for f in a["friends"]:
+            agent, _, env = f.partition("@")
+            if not env:
+                continue
+            r = remote.setdefault(f, {"name": f, "agent": agent, "env": env, "by": []})
+            r["by"].append(a["name"])
+    for r in remote.values():
+        color = _remote_color(r["agent"], r["env"]) or SOCIETY_DEFAULT_COLOR
+        r.update(color=color.lower(), on_color=on_color(color))
+    try:
+        machines = [{"name": f.get("envName"), "total": _rules_for(f.get("envName")) == _machines.EVERYONE,
+                     "agents": len(_remote_agents(f.get("envName"))), "last_seen": (f.get("lastSeen") or {}).get("at")}
+                    for f in _machine_control.machines() if f.get("envName")]
+    except Exception:
+        machines = []
     return {"env": os.environ.get("VORTEXIA_ENV_NAME") or None,
+            "remote": sorted(remote.values(), key=lambda r: (r["env"], r["agent"].casefold())),
+            "machines": sorted(machines, key=lambda m: m["name"]),
             "mic_agent": mic_agent,
             "pins": pins,
             "top": [n for n in top_agents() if n in registry and n not in archived],
@@ -3707,7 +3728,10 @@ def invite_machine(body: InviteRequest, request: Request):
         raise HTTPException(404, f"no agent named {agent!r} here")
     rules = (_machines.clean_rules(body.rules) if body.rules is not None
              else [{"local": agent, "remote": _machines.ANY}] if agent else _machine_rules.defaults())
-    res = _machine_control.request(_machines.PAIR_START, {"role": "env", "label": body.label[:64], "ttlMs": _machines.INVITE_TTL_MS, "autoAccept": True, "rules": rules})
+    # an agent's link adds to what a computer already had (vortexia ≥ 9ac3ac7 sums them; older ones replace, and
+    # LAS's own sum in machines.Control._on_pair_event puts it right — summing twice is harmless)
+    res = _machine_control.request(_machines.PAIR_START, {"role": "env", "label": body.label[:64], "ttlMs": _machines.INVITE_TTL_MS, "autoAccept": True, "rules": rules,
+                                                          **({"rulesMode": "merge"} if agent else {})})
     if not res:
         raise HTTPException(503, "vortexia did not answer — is it running? (las status)")
     if not res.get("ok"):
@@ -3756,7 +3780,8 @@ def join_machine(body: JoinRequest, request: Request):
         rules = _machines.merge_rules(_rules_for(info["name"]) if known else [], [{"local": here or _machines.ANY, "remote": them}])
     else:
         rules = _machines.clean_rules(body.rules) if body.rules is not None else _machine_rules.defaults()
-    res = _machine_control.request(_machines.PAIR_REDEEM, {"uri": info["uri"], "label": info["name"], "rules": rules}, 45.0)
+    res = _machine_control.request(_machines.PAIR_REDEEM, {"uri": info["uri"], "label": info["name"], "rules": rules,
+                                                           **({"rulesMode": "merge"} if them else {})}, 45.0)
     if not res:
         raise HTTPException(503, "vortexia on this computer can't join with a code yet (it needs its update: las update)")
     if not res.get("ok"):

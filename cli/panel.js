@@ -81,16 +81,20 @@
       const say = el('p', { className: 'why', role: 'status' });
       const code = el('textarea', { className: 'code', readOnly: true, hidden: true, ariaLabel: t('El link', 'The link') });
       const make = el('button', { type: 'button', className: 'btn', textContent: t('Crear link', 'Make a link') });
-      make.onclick = async () => {
-        make.disabled = true; say.textContent = t('Creando…', 'Making it…');
+      // the whole computer, everyone with everyone (two Macs of the same home: ba-mac ↔ uy-mac): from the LAS page only
+      const whole = agent ? null : el('button', { type: 'button', className: 'btn', textContent: t('Link de conexión total', 'Total-link code'),
+        title: t('Todos los agentes de esa computadora con todos los de acá: para dos computadoras de la misma casa', 'All of its agents with all of ours: for two computers of the same home') });
+      const makeWith = btn => async () => {
+        btn.disabled = true; say.textContent = t('Creando…', 'Making it…');
         try {
-          const r = await api('/machines/invite', 'POST', { agent: agent || '' });
+          const r = await api('/machines/invite', 'POST', btn === whole ? { rules: [{ local: '*', remote: '*' }] } : { agent: agent || '' });
           code.value = r.code; code.hidden = false; code.focus(); code.select();
           const copied = await navigator.clipboard?.writeText(r.code).then(() => true, () => false);
           say.textContent = (copied ? t('Copiado. ', 'Copied. ') : '') + t('Mandalo por donde quieras (mail, chat, en papel): sirve una vez y por 24 horas.', 'Send it any way you like (mail, chat, on paper): it works once, for 24 hours.');
         } catch (e) { say.textContent = t('No se pudo: ', 'Could not: ') + e.message; }
-        make.disabled = false;
+        btn.disabled = false;
       };
+      make.onclick = makeWith(make); if (whole) whole.onclick = makeWith(whole);
       const paste = el('input', { type: 'text', className: 'paste', placeholder: t('¿Te pasaron un link? Pegalo acá', 'Got a link? Paste it here'), spellcheck: false });
       const join = async text => {
         paste.value = text; say.textContent = t('Conectando…', 'Connecting…');
@@ -128,8 +132,8 @@
         el('h3', { textContent: agent ? t(`Conectar a ${agent}`, `Connect ${agent}`) : t('Conectar esta computadora', 'Connect this computer') }),
         el('p', { className: 'why', textContent: agent
           ? t(`Creá un link y pasáselo a otra persona: lo pega en su LAS y el agente que elija habla con ${agent}. Si te pasaron uno, pegalo acá, o apretá ⌘V en cualquier parte de esta página.`, `Make a link and give it to someone: they paste it in their LAS and the agent they choose talks with ${agent}. Got one? Paste it here, or press ⌘V anywhere on this page.`)
-          : t('Un link de otra persona, pegado acá, conecta su agente con esta computadora; desde la página de un agente queda para ese agente.', 'A link from someone else, pasted here, connects their agent with this computer; from an agent\'s page it goes to that agent.') }),
-        el('div', { className: 'hand' }, make, paste), code, say, rows);
+          : t('Un link de otra persona, pegado acá, conecta su agente con esta computadora; desde la página de un agente queda para ese agente. Conexión total: todos los agentes de las dos computadoras, como dos Macs de la misma casa.', 'A link from someone else, pasted here, connects their agent with this computer; from an agent\'s page it goes to that agent. Total link: every agent of both computers, like two Macs of the same home.') }),
+        el('div', { className: 'hand' }, make, whole, paste), code, say, rows);
       list();
       return { box, join, focus: () => paste.focus() };
     };
