@@ -1232,6 +1232,9 @@ def _on_chat_message(topic: str, payload: bytes) -> None:
 
 _cards_seen: dict[str, float] = {}
 _cards_lock = threading.Lock()
+# One card at a time: each install reads the page and writes it back, so two at once (five cards arriving together
+# when a relay reconnects, DataLake@joel-win 2026-12-21) lost one of them.
+_cards_install_lock = threading.Lock()
 
 
 def _receive_card(envelope: dict) -> None:
@@ -1255,7 +1258,8 @@ def _receive_card(envelope: dict) -> None:
     sender_env = str(payload.get("sender") or "").partition("@")[2]
     label = next((f.get("label") for f in _machine_control.machines() if f.get("envName") == sender_env and f.get("label")), "")
     try:
-        used, what = _page.install_card(Path(entry["path"]), payload, to, _me().get("name") or "local", label)
+        with _cards_install_lock:
+            used, what = _page.install_card(Path(entry["path"]), payload, to, _me().get("name") or "local", label)
         logger.info(f"[cards] {to}: «{payload['id']}» from {payload.get('sender')} — {what} ({used})")
     except Exception as exc:
         logger.warning(f"[cards] {to}: could not install «{payload.get('id')}» from {payload.get('sender')}: {exc}")

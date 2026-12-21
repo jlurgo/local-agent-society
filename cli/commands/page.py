@@ -641,13 +641,19 @@ def install_card(folder: Path, payload: dict, me: str, env: str, label: str = ""
     home = origin == f"{me}@{env}"
     block = _ORIGIN_P.sub("", payload["html"])
     block = re.sub(r'\sdata-origin="[^"]*"', "", block)
+    block = re.sub(r'\sdata-sent="[^"]*"', "", block)
     block = re.sub(r'data-updated="[^"]*"', f'data-updated="{_now()}"', block, count=1)
     if not home:
         sender_env = origin.partition("@")[2]
-        block = re.sub(r'(<article class="card"[^>]*?)>', lambda m: f'{m[1]} data-origin="{html.escape(origin)}">', block, count=1)
+        block = re.sub(r'(<article class="card"[^>]*?)>', lambda m: f'{m[1]} data-origin="{html.escape(origin)}" data-sent="{html.escape(at)}">', block, count=1)
         block = re.sub(r"(<header>\n?)", lambda m: m[1] + _origin_line(origin, label if sender_env == payload.get("sender", "").partition("@")[2] else "", at) + "\n", block, count=1)
     current = _find(path, card_id)
     current_origin = (re.search(r'data-origin="([^"]*)"', current["block"]) or [None, ""])[1] if current else ""
+    if current and not home and current_origin == origin:
+        # several copies can arrive at once (a relay reconnecting): an older one never replaces a newer one
+        sent = (re.search(r'data-sent="([^"]*)"', current["block"]) or [None, ""])[1]
+        if sent and sent > at:
+            return card_id, f"kept the newer copy (this one was sent {at[:16]}, the one here {sent[:16]})"
     if current and ((home and not current_origin) or (not home and current_origin == origin)):
         if home:   # someone edited my card over there: keep what it said here
             stamp = _now()[:16].replace(":", "").replace("-", "").replace("T", "-")

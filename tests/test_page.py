@@ -2,6 +2,7 @@
 import json
 import re
 import subprocess
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
@@ -303,3 +304,24 @@ def test_a_card_too_big_for_one_message_is_refused_with_the_way_out(agent):
     write_card(agent, "fotos", "<p>" + "x" * (70 * 1024) + "</p>")
     with pytest.raises(Exception, match="las page share"):
         mod.card_message(agent, "fotos", "DataLake", "ba-mac")
+
+
+def test_copies_arriving_together_keep_the_newest_and_none_is_lost(agent, tmp_path_factory):
+    """DataLake@joel-win, 2026-12-21: five messages at once when the relay reconnected; the newest «estado» was lost."""
+    write_card(agent, "estado", "<p>del 18</p>")
+    old = mod.parse_card_message(mod.card_message(agent, "estado", "DataLake", "ba-mac"))
+    old["at"] = "2026-12-18T10:00:00"
+    new = dict(old, html=old["html"].replace("del 18", "del 21"))
+    new["at"] = "2026-12-21T10:00:00"
+    there = _other_agent(tmp_path_factory.mktemp("joel"), "DataLake")
+    mod.install_card(there, new, "DataLake", "joel-win")
+    used, what = mod.install_card(there, old, "DataLake", "joel-win")
+    assert what.startswith("kept the newer copy") and "del 21" in html_of(there) and "del 18" not in html_of(there)
+    back = mod.parse_card_message(mod.card_message(there, "estado", "DataLake", "joel-win"))
+    mod.install_card(agent, back, "DataLake", "ba-mac")
+    assert "data-sent" not in html_of(agent)
+
+
+def test_the_backend_installs_one_card_at_a_time():
+    src = (Path(__file__).resolve().parents[1] / "backend" / "main.py").read_text()
+    assert "with _cards_install_lock:\n            used, what = _page.install_card(" in src
