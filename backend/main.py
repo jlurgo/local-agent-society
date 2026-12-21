@@ -3679,6 +3679,15 @@ def _me() -> dict:
     return {"name": name or os.environ.get("VORTEXIA_ENV_NAME", ""), "fingerprint": _machines_fingerprint(pk)}
 
 
+def _need_identity() -> None:
+    """Inviting or joining needs this computer to be someone: vortexia's VORTEXIA_ENV_NAME and its Nostr key
+    (vortexia/vortexia.env). Without them vortexia runs in single-Mac mode and never answers a pairing request —
+    which used to surface as "it needs its update" after 45 s (Javier, 2026-12-21)."""
+    if not _me()["name"]:
+        raise HTTPException(409, "this computer has no society identity yet: give it a name and a key in "
+                                 "vortexia/vortexia.env (see vortexia.env.example), restart vortexia (las restart), and try again")
+
+
 def _machines_fingerprint(pk: str) -> str:
     return "·".join(pk[i:i + 4].upper() for i in range(0, 16, 4)) if len(pk) >= 16 else ""
 
@@ -3747,6 +3756,7 @@ class JoinRequest(BaseModel):
 def invite_machine(body: InviteRequest, request: Request):
     """A single-use code to send by chat; the computer that enters it joins (ADR 0011 §1)."""
     _loopback_only(request)
+    _need_identity()
     agent = body.agent.strip()
     if agent and agent not in load_json(REGISTRY_FILE, {}):
         raise HTTPException(404, f"no agent named {agent!r} here")
@@ -3785,6 +3795,7 @@ def peek_invite(body: JoinRequest, request: Request):
 def join_machine(body: JoinRequest, request: Request):
     """Join the computer that sent this code. This side's rules for it: the ones given, else the template."""
     _loopback_only(request)
+    _need_identity()
     info = _parse_invite(body.code)
     here = (body.agent or "").strip() or None
     if here and here not in load_json(REGISTRY_FILE, {}):
