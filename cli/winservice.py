@@ -131,7 +131,7 @@ def supervisor_pid() -> int | None:
         pid = int(PID_FILE.read_text().strip())
     except (OSError, ValueError):
         return None
-    out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+    out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, errors="replace").stdout
     return pid if str(pid) in out else None
 
 
@@ -165,7 +165,7 @@ def task_xml(command, arguments: str) -> str:
 def _current_user() -> str:
     """DOMAIN\\user as Windows resolves it — not %USERDOMAIN%, which an SSH
     session sets to the workgroup name, an account Task Scheduler can't map."""
-    out = subprocess.run(["whoami"], capture_output=True, text=True).stdout.strip()
+    out = subprocess.run(["whoami"], capture_output=True, text=True, errors="replace").stdout.strip()
     return out or os.environ.get("USERNAME", "")
 
 
@@ -175,7 +175,7 @@ def _create_logon_task(name: str, command, arguments: str) -> subprocess.Complet
         f.write(task_xml(command, arguments))
     try:
         return subprocess.run(["schtasks", "/Create", "/F", "/TN", name, "/XML", f.name],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, errors="replace")
     finally:
         os.unlink(f.name)
 
@@ -197,10 +197,10 @@ def start() -> str:
     if supervisor_pid():
         return "running"
     STOP_FILE.unlink(missing_ok=True)
-    r = subprocess.run(["schtasks", "/Run", "/TN", TASK], capture_output=True, text=True)
+    r = subprocess.run(["schtasks", "/Run", "/TN", TASK], capture_output=True, text=True, errors="replace")
     if r.returncode != 0:
         install_task()
-        subprocess.run(["schtasks", "/Run", "/TN", TASK], capture_output=True, text=True)
+        subprocess.run(["schtasks", "/Run", "/TN", TASK], capture_output=True, text=True, errors="replace")
     for _ in range(40):
         if _backend_up():
             return "started"
@@ -232,7 +232,7 @@ def widget_exe() -> Path:
 
 def widget_running() -> bool:
     out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {WIDGET_EXE_NAME}", "/NH"],
-                         capture_output=True, text=True).stdout
+                         capture_output=True, text=True, errors="replace").stdout
     return WIDGET_EXE_NAME.lower() in out.lower()
 
 

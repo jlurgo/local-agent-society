@@ -125,3 +125,11 @@ def test_update_reloads_the_open_pages_after_syncing_them():
     src = (Path(__file__).resolve().parents[1] / "cli" / "updater.py").read_text()
     sync = src.index('"page", "sync", "--all"')
     assert src.index('"widgets", "--reload"', sync) > sync
+
+
+def test_windows_console_output_never_breaks_the_update():
+    """joel-win, 2026-12-21: tasklist answered "INFORMACIÓN: …" in the console's code page and `las update` died decoding it."""
+    root = Path(__file__).resolve().parents[1] / "cli"
+    for name in ("winservice.py", "updater.py"):
+        src = (root / name).read_text()
+        assert src.count("text=True") == src.count('text=True, errors="replace"'), name

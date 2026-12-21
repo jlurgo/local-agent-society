@@ -103,7 +103,7 @@ def logo() -> str:
 # ── git ────────────────────────────────────────────────────────────────────
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, check=False).stdout.strip()
+    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, errors="replace", check=False).stdout.strip()
 
 
 def head() -> str:
@@ -207,7 +207,7 @@ class Step:
         self.log.write(f"\n\n===== {self.title}: {' '.join(cmd)} =====\n")
         self.log.flush()
         start = time.time()
-        proc = subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        proc = subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                                 env={**os.environ, **(env or {})}, stdin=subprocess.DEVNULL)
         warnings: list[str] = []
         done = threading.Event()
@@ -278,7 +278,7 @@ def discard_npm_lock_noise(repo: Path, folders: tuple[str, ...] = (".",)) -> lis
     restored = []
     for folder in folders:
         lock, manifest = (f"{folder}/{f}".removeprefix("./") for f in ("package-lock.json", "package.json"))
-        changed = subprocess.run(["git", "status", "--porcelain", "--", lock, manifest], cwd=repo, capture_output=True, text=True).stdout
+        changed = subprocess.run(["git", "status", "--porcelain", "--", lock, manifest], cwd=repo, capture_output=True, text=True, errors="replace").stdout
         if [line[3:] for line in changed.splitlines()] != [lock] or changed[:2] != " M":
             continue
         if subprocess.run(["git", "checkout", "-q", "--", lock], cwd=repo, capture_output=True).returncode == 0:
@@ -293,7 +293,7 @@ def vortexia_behind(repo: Path | None = None) -> int:
     if not (repo / ".git").exists():
         return 0
     subprocess.run(["git", "fetch", "--quiet"], cwd=repo, capture_output=True)
-    out = subprocess.run(["git", "rev-list", "--count", "HEAD..@{upstream}"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    out = subprocess.run(["git", "rev-list", "--count", "HEAD..@{upstream}"], cwd=repo, capture_output=True, text=True, errors="replace").stdout.strip()
     return int(out) if out.isdigit() else 0
 
 
@@ -358,7 +358,7 @@ def phase_install(old: str, log_path: Path) -> int:
     # addendum) — migrate any pre-rename .agent.json left on this machine.
     dev_root = REPO.parent
     legacy = "" if windows else subprocess.run(["find", str(dev_root), "-maxdepth", "5", "-name", ".agent.json", "-not", "-path", "*/node_modules/*", "-print", "-quit"],
-                            capture_output=True, text=True).stdout.strip()
+                            capture_output=True, text=True, errors="replace").stdout.strip()
     if legacy:
         if not Step("Migrating legacy .agent.json files", log).run([sys.executable, "scripts/migrate-agent-json.py", str(dev_root)]):
             print(f"      {yellow('⚠️  migration failed — run scripts/migrate-agent-json.py by hand')}")
