@@ -9,10 +9,11 @@ html:is([data-size=icon], [data-size=title]) { overflow: hidden; }
 html:is([data-size=icon], [data-size=title]) body > :not(.cover, :has(.cover), .dock, .grip) { display: none; }
 html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .cover { min-height: 100svh; }
 html[data-size=icon] :is(.masthead, .cover-text) { display: none; }
-/* as a window, the dock and its row come when the hand does, and go when it leaves: the page alone, otherwise (also
-   while recording, or with the keyboard in it, or the settings open, it stays) */
+/* as a small window, the dock and its row come when the hand does, and go when it leaves: the page alone, otherwise
+   (also while recording, or with the keyboard in it, or the settings open, it stays). A page, half the screen or the
+   whole of it (with focus) always shows it: that is where LAS is used. */
 html[data-shell] .dock { transition: opacity .18s; }
-html[data-shell]:not(:hover, [data-panel]) .dock:not([data-state=rec], [data-state=send], :focus-within) { opacity: 0; }
+html[data-shell]:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]):not(:hover, [data-panel]) .dock:not([data-state=rec], [data-state=send], :focus-within) { opacity: 0; }
 html[data-size=icon]:hover .cover .icon { opacity: .25; }
 html[data-size=icon] .cover { place-content: center; grid-template-rows: none; }
 html[data-size=icon] .cover .icon { display: grid; place-items: center; width: 100vw; height: 100svh; font: 900 min(52vw, 52svh)/1 var(--display); letter-spacing: -.05em; }
