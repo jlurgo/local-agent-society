@@ -102,7 +102,10 @@
       heard(false);
       hush.onclick = () => { const off = hush.getAttribute('aria-pressed') !== 'true'; heard(off); save(() => api('/mute-all', off ? 'POST' : 'DELETE')).then(ok => ok || heard(!off)); };
       const groups = el('div', { className: 'groups' });
-      box.append(el('div', { className: 'hand' }, lang, hush, el('span', { className: 'why', role: 'status' })), groups);
+      // LAS itself, at its widget size (a window from a window; a tab goes to it): from anywhere but LAS
+      const home = location.pathname === '/' ? null
+        : el('button', { type: 'button', className: 'btn', textContent: t('Abrir LAS', 'Open LAS'), onclick: () => { location.href = '/'; } });
+      box.append(el('div', { className: 'hand' }, lang, hush, ...(home ? [home] : []), el('span', { className: 'why', role: 'status' })), groups);
 
       const get = path => api(path).catch(() => null);
       const [all, p, view, sessions, voice, wake, speech, update, top] = await Promise.all([get('/mute-all'), shell?.prefs(name),

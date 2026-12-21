@@ -30,6 +30,11 @@
     const knob = (cls, label, d, act) => { const b = bar.appendChild(lasMake('button', { type: 'button', className: cls, title: label, innerHTML: svg(d), onclick: act })); b.setAttribute('aria-label', label); return b; };
     let go = null;
     const house = knob('up', '', '<path d="M3.5 11.5L12 4l8.5 7.5"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>', () => { if (typeof go === 'function') go(); else if (go) location.href = go; });
+    // LAS itself, as a window too, from any agent's window: right after the house (or first, with no house)
+    if (shell && location.pathname !== '/') {
+      const las = bar.appendChild(lasMake('button', { type: 'button', className: 'las', textContent: 'LAS', title: es ? 'Abrir LAS' : 'Open LAS', onclick: () => { location.href = '/'; } }));
+      las.setAttribute('aria-label', las.title);
+    }
     bar.appendChild(lasMake('span', { className: 'drag', title: shell ? (es ? 'Arrastrá para mover · contra un borde: media pantalla; contra una esquina: un cuarto' : 'Drag to move · against an edge: half the screen; into a corner: a quarter') : '' }));
     if (shell) {
       // Size: a tap goes to the next size (like a double-click); held and dragged it is a dial, from the icon to the whole
@@ -126,9 +131,9 @@
       for (const [t, f] of on) from.addEventListener(t, f);
       shell.gesture('start', kind, 0, 0);
     });
-    // The dock's top row carries the window wherever the page is scrolled (lasBar): the cover is gone by then.
-    carry += ', .dock > .bar';
-    gesture(document.body, 'move', 'button, a, input, select, textarea, summary, .glance, .share-menu, .dock > :not(.bar), .grip');
+    // The dock carries the window wherever the page is scrolled: all of it but its buttons (lasBar's row included).
+    carry += ', .dock';
+    gesture(document.body, 'move', 'button, a, input, select, textarea, summary, .glance, .share-menu, .grip');
     gesture(document.body.appendChild(lasMake('div', { className: 'grip', title: es ? 'Tamaño' : 'Size' })), 'resize');
     cover.addEventListener('dblclick', e => { if (!e.target.closest('button, a, input, select, textarea, .glance')) shell.next(root.dataset.size); });
     addEventListener('contextmenu', e => { if ('panel' in root.dataset) return; e.preventDefault(); shell.menu(es); });
