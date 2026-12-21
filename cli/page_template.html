@@ -305,7 +305,13 @@ html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-sel
   const cv = $('.art'), g = cv.getContext('2d');
   let seed = 2166136261; for (const ch of head.textContent) seed = Math.imul(seed ^ ch.codePointAt(0), 16777619);
   const rnd = () => { seed = Math.imul(seed ^ seed >>> 15, 2246822519) + 0x9e3779b9 | 0; return (seed >>> 0) / 2 ** 32; };
-  const src = Array.from({ length: 3 }, () => ({ x: .5 + rnd() * .6, y: .25 + rnd() * .85, k: 14 + rnd() * 26, v: .5 + rnd() * .7 }));
+  // Three sources in a chain, like gears: the two outer ones turn one way and the middle one the other, all with one
+  // wavelength, and the phases set (in draw, from the distances) so that where two meet the rings of one fall between
+  // the rings of the other — they mesh instead of crossing (Javier, 2026-12-21).
+  const k = 16 + rnd() * 14, v = .6 + rnd() * .5, hub = { x: .55 + rnd() * .45, y: .35 + rnd() * .6 };
+  const arm = () => .3 + rnd() * .3, th = rnd() * Math.PI * 2, bend = (rnd() - .5) * 1.2, a1 = arm(), a2 = arm();
+  const src = [{ x: hub.x + Math.cos(th) * a1, y: hub.y + Math.sin(th) * a1, dir: 1 }, { ...hub, dir: -1 },
+               { x: hub.x - Math.cos(th + bend) * a2, y: hub.y - Math.sin(th + bend) * a2, dir: 1 }];
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let W, H, seen = true, last = 0;
   const size = () => { const d = Math.min(devicePixelRatio, 2); W = cover.clientWidth; H = cover.clientHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); };
@@ -314,9 +320,12 @@ html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-sel
     // a few huge, soft blots in a shade barely off the color (never dark dots): the color with a slow tide in it.
     const door = 'door' in root.dataset, z = door ? LAS_DOOR_ZOOM : 1;
     const step = Math.max(12, W / 95) * z, m = Math.max(W, H) * z, top = head.offsetTop + head.offsetHeight + step, quiet = Math.min(660, W), note = door && $('.cover > .door'), bottom = (note && note.offsetHeight ? note.offsetTop + note.offsetHeight : head.offsetTop + head.offsetHeight) + step;
+    // one wave number for the three; the outer sources' phases make their rings interleave with the middle one's where they
+    // meet (crest against trough along the line between them, whatever the moment: the turns cancel out)
+    const kap = k * 2 / m, gap = s => Math.hypot((s.x - src[1].x) * W, (s.y - src[1].y) * H) * kap, ph = [-gap(src[0]), 0, -gap(src[2])];
     g.clearRect(0, 0, W, H); g.fillStyle = getComputedStyle(root).getPropertyValue('--on-agent'); g.globalAlpha = door ? .1 : W < 900 ? .12 : .9; g.beginPath();
     for (let r = 0, y = 0; y < H + step; y += step * .866, r++) for (let x = r % 2 * step / 2; x < W + step; x += step) {
-      let a = 0; for (const s of src) a += Math.sin(Math.hypot(x - s.x * W, y - s.y * H) / m * s.k * 2 - t * s.v);
+      let a = 0; for (let i = 0; i < 3; i++) a += Math.sin(Math.hypot(x - src[i].x * W, y - src[i].y * H) * kap - t * v * src[i].dir + ph[i]);
       // the door: the faint tint runs under the name too, edge to edge (it is too light to cost any contrast)
       const band = door ? Math.max(head.offsetTop - step - y, y - bottom) : y - top;
       const edge = door ? 1 : Math.min(1, Math.max(0, band / 160)) * (W < 900 ? 1 : Math.min(1, Math.max(0, (x - quiet) / (W * .3))));
