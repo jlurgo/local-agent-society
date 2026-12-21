@@ -231,3 +231,31 @@ test('the size dial runs through every named size, then the whole screen, and ba
 test('a page may set one opacity per named size and its own volume; nothing else rides along', () => {
   assert.deepEqual(cleanPrefs({ volume: 2, opacities: { icon: 0.1, page: 0.5, bogus: 0.4, full: 'x' } }), { volume: 1, opacities: { icon: 0.2, page: 0.5 } });
 });
+
+test('a title line too narrow for a name is the icon; the named title size stays a title', () => {
+  const sizeOf = new Function(`return ${page.match(/const lasSize = (.*?);/)[1]}`)();
+  assert.equal(sizeOf(199, 84), 'icon');
+  assert.equal(sizeOf(200, 84), 'title');
+  assert.equal(sizeOf(300, 84), 'title');
+});
+
+test('the name is never a smudge: at least 22px (or the whole line), and the hover row of the dock is not counted', () => {
+  const code = page.slice(page.indexOf('const lasFitSmall'), page.indexOf('\n  };', page.indexOf('const lasFitSmall')) + 5);
+  const fitSmall = new Function('document', 'getComputedStyle', 'innerHeight', `${code} return lasFitSmall;`);
+  const fontOf = (width, { shell = true, row = true } = {}) => {
+    const bar = { hidden: !row };
+    // a long name (NavPlanAndStats, weight 900) is ~870px wide at 100px; 16px padding each side
+    const head = { style: {}, offsetWidth: 870 + 32 };
+    const dock = { querySelector: (s) => (s === ':scope > .bar' ? bar : null), get offsetWidth() { return bar.hidden ? 76 : 162; } };
+    const document = { documentElement: { dataset: { size: 'title' } }, querySelector: (s) => (s === '.dock' ? dock : null) };
+    const styles = (el) => (el === head ? { paddingLeft: '16px' } : { display: 'grid', opacity: '0' });
+    fitSmall(document, styles, 84)(head, { clientWidth: width }, shell);
+    assert.equal(bar.hidden, !row, 'the row is put back as it was');
+    return Math.round(parseFloat(head.style.fontSize));
+  };
+  assert.equal(fontOf(215), 21, 'a 215px title widget: the whole line (just under the 22px floor), not 2px');
+  assert.equal(fontOf(300), 22, 'the named title size: the floor just above the fit beside the resting dock (76px, not the 162px hovered one)');
+  assert.equal(fontOf(160), 15, 'narrower than the floor allows: the whole line');
+  assert.equal(fontOf(600), 56, 'room to spare: the name still stops short of the dock');
+  assert.equal(fontOf(300, { row: false }), 22, 'the same with the row hidden');
+});

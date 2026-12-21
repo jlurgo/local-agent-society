@@ -3,7 +3,7 @@
   const LAS_DOOR_ZOOM = 9;
   const lasMake = (tag, props = {}) => Object.assign(document.createElement(tag), props);
   // One page for every size of window: its name goes in html[data-size] and surface.css does the rest.
-  const lasSize = (w, h) => w <= 140 && h <= 140 ? 'icon' : h < 130 ? 'title' : h < 280 ? 'notice' : h < 480 && w <= 600 ? 'glance' : 'page';
+  const lasSize = (w, h) => w <= 140 && h <= 140 ? 'icon' : h < 130 ? (w < 200 ? 'icon' : 'title') : h < 280 ? 'notice' : h < 480 && w <= 600 ? 'glance' : 'page';   // a title line too narrow for a name (under 200px) is the icon
   // One opacity per named size (the double-click round, widget-electron/surfaces.js SIZES), chosen in the wheel; any
   // size in between gets the one interpolated between its two neighbours, by area (on a log scale: an icon and a
   // title differ as much as a page and the whole screen).
@@ -82,9 +82,17 @@
     head.style.fontSize = '100px'; head.style.width = 'max-content';
     const left = parseFloat(getComputedStyle(head).paddingLeft), text = head.offsetWidth - left * 2;
     head.style.width = '';
-    const dock = document.querySelector('.dock');   // the name stops short of the dock, whatever it holds
-    const room = cover.clientWidth - left - (door ? left : dock && getComputedStyle(dock).display !== 'none' ? dock.offsetWidth + 22 : shell ? 94 : 62);
-    head.style.fontSize = Math.min(100 * room / text, innerHeight * (door ? .4 : size === 'title' ? .7 : size === 'notice' ? .36 : .5)) + 'px';
+    // The name stops short of the dock at rest (mic, settings) — not of the row of window controls that only comes
+    // with the pointer: while the dock is faded out, that row is counted at nothing, so a title-size widget leaves the
+    // name the line it had before the row existed.
+    const dock = document.querySelector('.dock'), bar = dock && dock.querySelector(':scope > .bar');
+    const atRest = () => { const was = bar && bar.hidden; if (bar) bar.hidden = true; const w = dock.offsetWidth; if (bar) bar.hidden = was; return w; };
+    const room = cover.clientWidth - left - (door ? left : dock && getComputedStyle(dock).display !== 'none' ? atRest() + 22 : shell ? 94 : 62);
+    const cap = innerHeight * (door ? .4 : size === 'title' ? .7 : size === 'notice' ? .36 : .5);
+    // Never a smudge: under 22px the name takes the whole line instead (the dock is a hover thing at that size),
+    // and shrinks further only when even the whole line is too short for it.
+    const floor = Math.min(cap, 100 * (cover.clientWidth - left * 2) / text, 22);
+    head.style.fontSize = Math.max(Math.min(100 * room / text, cap), floor) + 'px';
     return true;
   };
   // The page as a desktop widget (`shell`: widget-electron/surface-preload.js): transparency, the door, carrying and
