@@ -325,7 +325,8 @@ function createSurfaces({ electron, surfaces, store, spaces, log, preloadPath, r
   function restoreAll(agents) {
     const known = all();
     for (const [name, s] of Object.entries(known)) {
-      if (s.open && (name === HOME || (agents[name] && !agents[name].inactive))) open(name, { restore: true });
+      // the LAS page never comes back on its own: it opens when asked (the house, 'Abrir LAS', `las home`)
+      if (s.open && name !== HOME && agents[name] && !agents[name].inactive) open(name, { restore: true });
     }
     for (const name of Object.keys(agents).sort()) {
       if (agents[name].inactive || known[name]) continue;
