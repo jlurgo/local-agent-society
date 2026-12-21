@@ -92,6 +92,25 @@ def set_lang(choice: str, settings_file: Path | None = None) -> str:
     return settings["locale"]
 
 
+def live_page_setting(settings_file: Path | None = None) -> bool:
+    """The machine-wide switch: do the agents' pages update themselves with every message? Off unless set."""
+    return read_settings(settings_file).get("live_page") is True
+
+
+def set_live_page(on: bool, settings_file: Path | None = None) -> bool:
+    f = settings_file or SETTINGS_FILE
+    settings = read_settings(f)
+    settings["live_page"] = bool(on)
+    _write_settings(settings, f)
+    return settings["live_page"]
+
+
+def live_page_on(cfg: dict | None, settings_file: Path | None = None) -> bool:
+    """Is this agent's page live? Its own `live_page` (true/false) when it decided; else the machine's switch."""
+    own = (cfg or {}).get("live_page")
+    return own if isinstance(own, bool) else live_page_setting(settings_file)
+
+
 def _write_settings(settings: dict, f: Path) -> None:
     import json
     import os

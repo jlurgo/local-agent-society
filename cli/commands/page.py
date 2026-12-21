@@ -295,6 +295,7 @@ def page(ctx, no_open, tab, size, home, replace, every, other):
       las page done ID [--open]       after editing: check it, date it, tell the open tab
       las page archive ID             put a card away (las page card ID brings it back)
       las page sync [--all]           give existing pages the current look (las update does --all)
+      las page live [on|off|auto]     the page updates itself with every message (--all: every agent's, unless it decided)
     """
     if ctx.invoked_subcommand:
         return
@@ -354,6 +355,35 @@ def _replace_all() -> None:
             time.sleep(1.2)   # one window at a time
         except (click.ClickException, OSError) as e:
             click.echo(f"  {name}: skipped — {getattr(e, 'message', e)}")
+
+
+@page.command("live")
+@click.argument("choice", required=False, type=click.Choice(["on", "off", "auto"]))
+@click.option("--all", "every", is_flag=True, help="The machine's switch: every agent's page that did not decide for itself.")
+def live_cmd(choice, every):
+    """A live page says where things stand after every message: news, state, a chart when it helps.
+
+    \b
+      las page live            this agent: on, off, or following the machine's switch (auto)
+      las page live on|off     this agent decides for itself (auto: follow the machine again)
+      las page live on --all   the machine's switch (an agent's own choice still wins for it)
+    """
+    if every:
+        if choice == "auto":
+            raise click.ClickException("the machine's switch is on or off; `auto` is for one agent.")
+        on = society.live_page_setting() if choice is None else society.set_live_page(choice == "on")
+        click.echo(f"live pages on this machine: {'on' if on else 'off'}")
+        return
+    folder, config = _agent()
+    if choice is not None:
+        if choice == "auto":
+            config.pop("live_page", None)
+        else:
+            config["live_page"] = choice == "on"
+        agent_config_path(folder).write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    own = config.get("live_page")
+    how = "on" if own is True else "off" if own is False else f"auto ({'on' if society.live_page_setting() else 'off'}, the machine's switch)"
+    click.echo(f"{config.get('name', folder.name)}: live page {how}")
 
 
 @page.command("list")

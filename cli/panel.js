@@ -105,9 +105,9 @@
       box.append(el('div', { className: 'hand' }, lang, hush, el('span', { className: 'why', role: 'status' })), groups);
 
       const get = path => api(path).catch(() => null);
-      const [all, p, view, sessions, voice, wake, speech, update, top] = await Promise.all([get('/mute-all'), shell?.prefs(name),
-        ...(general ? [null, null, null, null, get('/queue/settings'), get('/update/status'), null]
-          : [get(of(name) + '/config'), get(of(name) + '/sessions'), get(of(name) + '/reply-output'), get(of(name) + '/wake-enabled'), null, null, get('/society/top')])]);
+      const [all, p, view, sessions, voice, wake, speech, update, top, live] = await Promise.all([get('/mute-all'), shell?.prefs(name),
+        ...(general ? [null, null, null, null, get('/queue/settings'), get('/update/status'), null, get('/settings/live-page')]
+          : [get(of(name) + '/config'), get(of(name) + '/sessions'), get(of(name) + '/reply-output'), get(of(name) + '/wake-enabled'), null, null, get('/society/top'), null])]);
       if (my !== turn || kind !== 'config') return;
       heard(!!all?.on);
       const set = patch => shell.set(mine, patch), patch = body => api(of(mine) + '/config', 'PATCH', body);
@@ -157,6 +157,7 @@
           speech && choose(t('Resumir cuando se juntan', 'Sum up when they pile up'), t('Si un agente tiene tantos mensajes de voz esperando, los cambia por uno solo.', 'An agent with this many voice messages waiting replaces them with a single one.'),
             [...new Set([2, 3, 4, 5, 8, 12, speech.summarize_after])].sort((a, b) => a - b).map(n => [String(n), t(`${n} mensajes`, `${n} messages`)]), String(speech.summarize_after), v => api('/queue/settings', 'PUT', { summarize_after: +v }))),
         group(t('Esta computadora', 'This computer'),
+          live && flip(t('Páginas vivas', 'Live pages'), t('La de cada agente dice dónde están las cosas con cada mensaje. Un agente puede decidir por su cuenta en su propia rueda.', 'Every agent’s page says where things stand with each message. An agent can decide for itself in its own wheel.'), !!live.on, on => api('/settings/live-page', 'POST', { on })),
           (() => { const say = u => !u ? '' : u.available ? t('Hay una versión nueva: corré las update.', 'There is a new version: run las update.') : t('LAS está al día.', 'LAS is up to date.');
             const r = row(t('Actualizaciones', 'Updates'), say(update), press(t('Buscar', 'Check'), () => save(async () => { r.querySelector('.why').textContent = t('Buscando…', 'Checking…'); r.querySelector('.why').textContent = say(await api('/update/check', 'POST')); }))); return r; })(),
           row(t('Computadoras de confianza', 'Trusted computers'), t('Conectar otra con un código, y elegir qué agente habla con cuál.', 'Connect another one with a code, and choose which agent talks with which.'), press(t('Abrir', 'Open'), () => open('machines', null))),
@@ -168,6 +169,8 @@
       ] : [
         first, scale, desk,
         top && group(t('En la portada de LAS', 'On the LAS page'), flip(t('Siempre arriba', 'Always at the top'), t('Primero en la lista, antes que los demás.', 'First on the list, before the others.'), top.agents.includes(mine), on => api('/society/top/' + encodeURIComponent(mine), on ? 'PUT' : 'DELETE'))),
+        view && group(t('Su página', 'Its page'),
+          flip(t('Página viva', 'Live page'), t('Con cada mensaje dice dónde están las cosas: novedades, estado, un gráfico cuando ayuda; achicada, solo lo importante.', 'With every message it says where things stand: news, state, a chart when it helps; small, only what matters.'), !!view.live_page, on => patch({ live_page: on }))),
         group(t('Su voz', 'Its voice'),
           p && flip(t('En silencio', 'Muted'), t('Solo este agente.', 'This agent only.'), p.mute, on => set({ mute: on })),
           p && flip(t('Globos con lo que dice', 'Bubbles with what it says'), t('Aparecen en el borde cuando estás en otro escritorio.', 'They show at the edge while you are on another desktop.'), p.speechBubbles, on => set({ speechBubbles: on })),

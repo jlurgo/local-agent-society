@@ -52,15 +52,17 @@ from cli.path_utils import agent_config_path
 
 BACKEND = os.environ.get("LAS_BACKEND_URL", "http://localhost:8700")
 NUDGE_MARK = "[las-closing-report]"
+LIVE_MARK = "[las-page-live]"
 HOUSEKEEPING = (
     'kind="probe"', 'kind="title-request"', 'kind="cc"', "[las-channel-probe]",
-    "[las-session-title]", "<task-notification>", NUDGE_MARK,
+    "[las-session-title]", "<task-notification>", NUDGE_MARK, LIVE_MARK,
 )
+PAGE_FILE = "communication.html"
 STATE_FILE = Path.home() / ".las" / "codex-turns.json"
 
 
 # ── shared ──────────────────────────────────────────────────────────────────
-def agent_here(cwd: str, session: bool = False) -> tuple[str, dict] | None:
+def agent_folder(cwd: str, session: bool = False) -> Path | None:
     # `session`: a Claude hook. `las claude` pinned the agent it was opened as (LAS_SESSION_AGENT_DIR, inherited by
     # Claude and its hooks), and that wins over the cwd, which follows Claude's `cd`s into folders with no config of
     # their own. Never for Codex: its notify runs under the app-server daemon, whose env is whoever launched it first.
@@ -70,7 +72,11 @@ def agent_here(cwd: str, session: bool = False) -> tuple[str, dict] | None:
     # Upward only: find_nearest_agent_dir also searches DOWN, and a session in
     # a plain folder must not report as whatever agent lives below it.
     start = Path(cwd)
-    d = next((p for p in [start, *start.parents] if agent_config_path(p)), None)
+    return next((p for p in [start, *start.parents] if agent_config_path(p)), None)
+
+
+def agent_here(cwd: str, session: bool = False) -> tuple[str, dict] | None:
+    d = agent_folder(cwd, session)
     if not d:
         return None
     try:
@@ -114,6 +120,39 @@ def nudge_text(name: str, cfg: dict) -> str:
             f"{'Spanish' if spanish else 'English'} (your locale), about {hint} characters, as a soft target: "
             f"las speak \"{verb}: <what you just did>\" --name {shlex.quote(name)} — then stop. "
             f"Nothing else: no new work, no other reply.")
+
+
+# ── the live page: a turn ends with the page saying where things stand ───────
+def page_touched_since(folder: Path | None, since_ms: int) -> bool:
+    """Was the agent's page saved after `since_ms`? (`las page done`, or any save of communication.html.)"""
+    if not folder:
+        return False
+    try:
+        return (folder / PAGE_FILE).stat().st_mtime * 1000 >= since_ms
+    except OSError:
+        return False
+
+
+def page_is_live(cfg: dict, folder: Path | None) -> bool:
+    """`live_page` for this agent (its own, else the machine's switch) — and it has a page to keep."""
+    from cli import society
+    return bool(folder) and (folder / PAGE_FILE).is_file() and society.live_page_on(cfg)
+
+
+def live_nudge_text(name: str, cfg: dict, codex: bool = False) -> str:
+    spanish = str(cfg.get("locale", "")).lower().startswith("es")
+    verb = "Reportando" if spanish else "Reporting"
+    ending = (f"then speak your closing report: las speak \"{verb}: <what you did>\" --name {shlex.quote(name)}" if codex
+              else "then end with your closing report as the first paragraph of your final message, as always")
+    return (f"{LIVE_MARK} Your page is live (live_page): before this turn ends, make it say where things stand — "
+            "with judgment, only what this turn changed. (1) The card `estado` is the state: "
+            "`las page card estado \"Estado\"`, edit it, `las page done estado`. First what needs the human's attention, "
+            "then what changed, then the current state; keep what is still true, drop what is stale; a chart, a diagram or "
+            "a number where it says more than words; both languages (data-l). (2) In the cover, between <!-- cover: and "
+            "<!-- /cover -->: <p class=\"now\"> one line of news under 70 characters (the notice size); <div class=\"glance\"> "
+            "the one number or chart that answers why the human opens you (the glance size); and, when a sign says it best, "
+            "<div class=\"icon\"> an emoji or an inline SVG as the mark at the icon size (remove it to show the initials again). "
+            f"If nothing worth showing changed, touch nothing. No other work; {ending}.")
 
 
 # ── the report, from the agent's own words ──────────────────────────────────
@@ -271,9 +310,13 @@ def claude_stop(payload: dict, fetch=None, speak_post=None) -> dict | None:
     """The Stop hook's decision: None (let it stop — after speaking the report
     from the final message when the agent didn't), or a {"decision": "block"}
     nudge when there is no final message to speak."""
-    if payload.get("stop_hook_active") or voice_turn():
+    if voice_turn():
         return None
-    here = agent_here(payload.get("cwd") or os.getcwd(), session=True)
+    # A turn already continued by a nudge (the page, or the report) is never nudged again: the report is spoken
+    # from its final message, and the stop is let through whatever happens.
+    nudged = bool(payload.get("stop_hook_active"))
+    cwd = payload.get("cwd") or os.getcwd()
+    here = agent_here(cwd, session=True)
     if not here:
         return None
     name, cfg = here
@@ -283,13 +326,16 @@ def claude_stop(payload: dict, fetch=None, speak_post=None) -> dict | None:
     ts, text = prompt
     if is_housekeeping(text) or re.search(r"<command-name>|<local-command", text):
         return None
+    folder = agent_folder(cwd, session=True)
+    if not nudged and page_is_live(cfg, folder) and not page_touched_since(folder, ts):
+        return {"decision": "block", "reason": live_nudge_text(name, cfg)}
     if spoke_since(name, ts, fetch) is not False:
         return None
     final = payload.get("last_assistant_message") or last_assistant_text(Path(payload.get("transcript_path") or ""), ts)
     report = report_text(name, cfg, final)
     if report and speak_report(name, report, speak_post):
         return None
-    return {"decision": "block", "reason": nudge_text(name, cfg)}
+    return None if nudged else {"decision": "block", "reason": nudge_text(name, cfg)}
 
 
 # ── Claude Code: UserPromptSubmit hook ──────────────────────────────────────
@@ -349,12 +395,19 @@ def codex_notify(payload: dict, fetch=None, send=None, now=time.time, post=None,
         return False
     if asked.strip() and "[LAS message from" not in asked:
         note_terminal_input(name, post)  # typed in the TUI: voice back on the Mac
+    folder = agent_folder(payload.get("cwd") or os.getcwd())
+    if page_is_live(cfg, folder) and not page_touched_since(folder, since):
+        # the page first; that turn speaks the report itself (its text says so) and is never nudged again
+        return _send_nudge({"message": live_nudge_text(name, cfg, codex=True), "to": name, "session": "codex", "source": "system", "from_agent": "LAS"}, send)
     if spoke_since(name, since, fetch) is not False:
         return False
     report = report_text(name, cfg, str(payload.get("last-assistant-message") or ""))
     if report and speak_report(name, report, speak_post):
         return False
-    body = {"message": nudge_text(name, cfg), "to": name, "session": "codex", "source": "system", "from_agent": "LAS"}
+    return _send_nudge({"message": nudge_text(name, cfg), "to": name, "session": "codex", "source": "system", "from_agent": "LAS"}, send)
+
+
+def _send_nudge(body: dict, send=None) -> bool:
     try:
         if send:
             send(body)

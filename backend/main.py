@@ -931,7 +931,12 @@ def _config_view(name: str) -> dict:
     file = _agent_config_file(name)
     config = read_agent_config(file) if file else {}
     return {"agent": name, "file": str(file) if file else None, "config": config, "sessions": sessions_config(config),
-            "security_mode": security_mode_of(config), "main_screen": on_main_screen(config)}
+            "security_mode": security_mode_of(config), "main_screen": on_main_screen(config), "live_page": _live_page_on(config)}
+
+
+def _live_page_on(config: dict) -> bool:
+    from cli import society
+    return society.live_page_on(config)
 
 
 @app.get("/agents/{name}/config")
@@ -956,6 +961,8 @@ def patch_agent_config(name: str, patch: dict):
         raise HTTPException(status_code=422, detail=f"{REPLY_OUTPUT_KEY} must be auto, mac or a phone's envName")
     if MAIN_SCREEN_KEY in patch and not isinstance(patch[MAIN_SCREEN_KEY], bool):
         raise HTTPException(status_code=422, detail=f"{MAIN_SCREEN_KEY} must be true or false")
+    if "live_page" in patch and not (patch["live_page"] is None or isinstance(patch["live_page"], bool)):
+        raise HTTPException(status_code=422, detail="live_page must be true, false, or null to follow the machine's switch")
     if "tts_speed" in patch and not (isinstance(patch["tts_speed"], (int, float)) and not isinstance(patch["tts_speed"], bool) and 0.5 <= patch["tts_speed"] <= 2.0):
         raise HTTPException(status_code=422, detail="tts_speed must be a number from 0.5 to 2.0 (1 = normal)")
     if SECURITY_KEY in patch and patch[SECURITY_KEY] not in SECURITY_MODES:
@@ -2088,6 +2095,29 @@ def society_page():
 # ── LAS's own language (`las lang`): one setting for every label LAS draws ───
 class LangRequest(BaseModel):
     lang: str
+
+
+class LivePageRequest(BaseModel):
+    on: bool
+
+
+@app.get("/settings/live-page")
+@app.get("/device/settings/live-page")
+def live_page_get():
+    """The machine-wide switch for live pages (an agent's own `live_page` in its .las-agent.json wins for it)."""
+    from cli import society
+    return {"on": society.live_page_setting()}
+
+
+@app.post("/settings/live-page")
+@app.post("/device/settings/live-page")
+def live_page_set(body: LivePageRequest, request: Request):
+    """`las page live on|off --all`: every agent's page that did not decide for itself updates with each message."""
+    from cli import society
+    origin = request.headers.get("origin")
+    if origin and not request.url.path.startswith("/device/") and not re.fullmatch(LOCAL_ORIGIN, origin):
+        raise HTTPException(403, "only a LAS page can change this")
+    return {"ok": True, "on": society.set_live_page(body.on)}
 
 
 def _lang_body() -> dict:

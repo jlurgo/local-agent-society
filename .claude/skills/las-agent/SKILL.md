@@ -648,6 +648,7 @@ las page card ID "Title"      # THE card about ID: found, brought back from the 
 las page done ID [--open]     # after every edit: checks it, dates it, tells the open tab
 las page archive ID           # put it away in communication-archive.html
 las page sync [--all]         # give existing pages the current look and script (las update runs --all)
+las page live [on|off|auto]   # a live page: it says where things stand after every message (--all: the machine's switch)
 ```
 
 **Making or updating a card:**
@@ -680,3 +681,20 @@ las page sync [--all]         # give existing pages the current look and script 
 **When it gets long** (about ten cards), archive the ones nobody has touched in longest. Archived is not deleted, and `las page card ID` brings one back to its place.
 
 **Private by default.** The page stays on this computer: `las page` keeps it and `communication-files/` out of git through `.git/info/exclude`. Publish or commit it only if the human asks.
+
+---
+
+## 12. The live page — it says where things stand after every message
+
+A **live page** (`live_page`) is a page the agent keeps current without being asked: after every turn the human started (typed, dictated, a message from the page, the phone or another agent), the page says where things stand. The human switches it on per agent (the ⚙ wheel → *Its page* → **Live page**, or `las page live on|off`, `auto` = follow the machine) or for everyone (the LAS page's ⚙ → *This computer* → **Live pages**, or `las page live on|off --all`); an agent's own choice wins over the machine's switch. `GET /agents/{name}/config` returns the effective `live_page`.
+
+**How it reaches you.** The end-of-turn hook (`cli/turn_hook.py`) looks at `communication.html`'s save time: if the page is live and it was not saved during the turn, the stop is held once with a reason starting `[las-page-live]` (Codex: the same text arrives typed), you update the page, and then the turn ends as always — with the closing report as the first paragraph of your final message (Codex: `las speak`). A turn continued that way is never nudged again, so if nothing worth showing changed, touch nothing and just end.
+
+**What to update — with judgment, only what the turn changed.** It is one page, read at every size (las-design §6), so the same state is written in layers:
+
+- **The card `estado`** (`las page card estado "Estado"` → edit → `las page done estado`) is the state, one card for good, never a log. In order: what needs the human's attention (an error, a question waiting, a permission in the terminal), what changed in this turn, the current state of the work. Keep what is still true, drop what is stale. A chart, a diagram, a progress bar or a single number where it says more than words. Both languages (`data-l`). Pin it (`las page pin estado`) if the human must keep it in sight.
+- **`<p class="now">`** in the cover: one line of news, under 70 characters — the notice size shows only the name and this line. Lead with what matters: `⚠ build roto en main` beats `trabajando`.
+- **`<div class="glance">`** in the cover: the one number, chart or control that answers why the human opens you, at home in 330×180 — the glance size.
+- **`<div class="icon">`** in the cover: a mark for the icon size when a sign says it best — an emoji (✅ 🔨 ⚠️ ⏳) or an inline SVG in `currentColor`. Remove it and the initials come back. Change it only when the state changes kind, not every turn.
+
+Never rewrite the other cards for this, never add a card per message, and never pad: a turn with nothing to show leaves the page as it was.
