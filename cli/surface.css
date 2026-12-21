@@ -91,8 +91,9 @@ html[data-shell]:is([data-size=notice], [data-size=glance]) .dock:has(> .bar:not
 html[data-shell]:is([data-size=notice], [data-size=glance]) .dock:has(> .bar:not([hidden])) .mic { place-self: center end; }
 html[data-shell]:is([data-size=notice], [data-size=glance]) .dock:has(> .bar:not([hidden])) .keys { right: 0; bottom: 0; border: 0; background: var(--dock-bg); }
 /* the title alone is one line high: the row goes beside the mic (the wheel waits for a bigger size) */
-html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) { top: calc(50% - 28px); padding-top: 0; height: 56px; width: 162px; grid-template: 56px / 104px 44px; gap: 10px; }
-html[data-shell][data-size=title] .dock > .bar { position: static; grid-area: 1 / 1; align-self: center; height: 30px; width: 104px; }
+/* the row is as wide as its buttons (the drag strip stays its minimum): no empty slab beside them, more line for the name */
+html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) { top: calc(50% - 28px); padding-top: 0; height: 56px; width: auto; grid-template: 56px / auto 44px; gap: 10px; }
+html[data-shell][data-size=title] .dock > .bar { position: static; grid-area: 1 / 1; align-self: center; height: 30px; width: auto; }
 html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) :is(.set, .keys) { display: none; }
 html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) .mic { grid-area: 1 / 2; }
 /* the window's own way back to the browser lives in the wheel and in the sizes, not in the dock's corner */
