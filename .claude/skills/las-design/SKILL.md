@@ -45,7 +45,7 @@ Every page has one dock: a single solid object fixed at the top right, always on
 - **the keyboard**, a small square at the mic's bottom right: write instead of talking;
 - **the float fold**, its top-right corner folded down as a big triangle in the border's ink: it turns the page into a widget on the desktop (or, where there is no LAS app, floats it in an always-on-top window), and there it folds back to mean "back to the browser".
 
-The way up is not in the dock: it is the house of the **top bar**, its twin at the top left (cli/surface.js `lasTop`, shared by every page): ✕ close, the grip, the size button, and the house when there is a level above (a container agent, or the LAS page). Same solid figure, same inks. No card-like `‹ LAS` row anywhere.
+The dock's **top row** is the window's own little title bar (cli/surface.js `lasBar`, shared by every page): the house on the left when there is a level above (a container agent, or the LAS page), an empty band that carries the window (nothing drawn: the band is the grip), then the size button and ✕ on the right. At small sizes the row is an outline over the cover; at the title size it sits beside the mic. No separate bar, no card-like `‹ LAS` row anywhere.
 
 It is one figure, not loose buttons. Touch targets are at least 40×40px. In the small sizes it shrinks to the wheel, the speaker and the mic, never less. Nothing else a reader must click goes in the top-right corner (about 160×140px), because the dock covers it. The pages build the dock themselves; an agent's card never adds its own mic or language switch.
 

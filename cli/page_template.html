@@ -436,11 +436,11 @@ html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-sel
     dock().append(sw);
   }
   if (shell) lasSurface({ es, shell, cover, layout, dock: dock(), carry: '.cover, .card > header, .las-panel > header', recolor: true });
-  // The top bar (cli/surface.js lasTop): close, carry and size as a widget; and the house, one level up — to the agent
+  // The dock's top row (cli/surface.js lasBar): close, carry and size as a widget; and the house, one level up — to the agent
   // whose folder holds this one (its zoom on the LAS page), or to LAS when this page was reached from there. Not in the
   // phone app (it has its own way back) nor inside the LAS page's zoom (that one has its own).
   if (!single && !archive && pageAgentName && !location.pathname.startsWith('/device/') && (window.top === window || new URLSearchParams(location.search).has('float'))) {
-    const bar = lasTop({ es, shell }), fl = new URLSearchParams(location.search).has('float') ? '?float=1' : '';
+    const bar = lasBar({ es, shell, dock: dock() }), fl = new URLSearchParams(location.search).has('float') ? '?float=1' : '';
     const cameFrom = (() => { try { const r = new URL(document.referrer); return r.origin === location.origin && r.pathname !== location.pathname; } catch { return false; } })();
     fetch(`/agents/${encodeURIComponent(pageAgentName)}/friends`, { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).catch(() => ({})).then(f => {
       if (f.container) bar.up('/' + fl + '#/' + encodeURIComponent(f.container), (es ? 'Subir a ' : 'Up to ') + f.container);

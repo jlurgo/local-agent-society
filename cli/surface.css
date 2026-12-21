@@ -24,7 +24,7 @@ html:is([data-size=notice], [data-size=glance]) .cover-text .deck { font-size: 1
 html[data-size=notice] .cover-text .glance, html[data-size=notice] .cover-text:has(.now) .deck { display: none; }
 html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock { grid-template: 44px / 44px; width: 44px; height: 44px; right: 10px; top: 10px; background: none; border: 0; box-shadow: none; }
 html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock .mic { margin: 0; place-self: center; }
-html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock > :not(.mic, .say, .set, .keys) { display: none; }
+html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .dock > :not(.mic, .say, .set, .keys, .bar) { display: none; }
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock { grid-template: 56px / 28px 44px; width: 76px; height: 56px; gap: 4px; }
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .set { border: 0; }
 html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock .mic { grid-area: 1 / 2; }
@@ -52,12 +52,6 @@ html[data-shell] body { background: transparent; }
 .grip { position: fixed; right: 0; bottom: 0; z-index: 11; width: 24px; height: 24px; cursor: nwse-resize; touch-action: none; color: var(--on-agent); opacity: .5; }
 .grip::before { content: ""; position: absolute; inset: 8px 4px 4px 8px; background: currentColor; clip-path: polygon(100% 0, 100% 100%, 0 100%); box-shadow: none; }
 .grip:hover { opacity: 1; }
-/* The top edge carries the window at any scroll. Under the dock's 16px margin, so it never covers it; a bar shows on hover. */
-.handle { position: fixed; left: 0; right: 0; top: 0; z-index: 45; height: 12px; cursor: grab; touch-action: none; }
-.handle::before { content: ""; position: absolute; left: 50%; top: 4px; width: 56px; height: 4px; margin-left: -28px; background: var(--accent); opacity: 0; transition: opacity .15s; }
-.handle:hover::before { opacity: .6; }
-.handle:active { cursor: grabbing; }
-html:is([data-door], [data-size=icon], [data-size=title]) .handle { display: none; }
 html[data-size=page] .grip { color: var(--accent); }
 
 /* ── the door: the widget's desktop is not the one on screen. The window fills that desktop and is seen from afar, in
@@ -71,32 +65,45 @@ html[data-door] .cover .masthead { display: block; width: 100%; padding: 0 8vw; 
 html[data-door] .cover :is(.cover-text, .icon) { display: none; }
 html[data-door] .cover .door { display: block; padding: 0 8vw; text-align: center; font: 800 9vmin/1 var(--display); letter-spacing: -.03em; text-wrap: balance; }
 
-/* ── the top bar, top left on every page (the dock holds the top right): close · carry · size · the way up. One solid
-   object in the page's ink, like the dock; in a browser tab only the house, when there is a level above. ── */
-.top { position: fixed; left: max(16px, env(safe-area-inset-left)); top: max(16px, env(safe-area-inset-top)); z-index: 62; display: flex; height: 44px; box-sizing: border-box;
-  background: var(--agent); color: var(--on-agent); border: 2px solid var(--on-agent); box-shadow: 0 0 0 2px var(--agent); }
-.top[hidden] { display: none; }
-.top > * { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 40px; height: 40px; cursor: pointer; }
-.top > * + * { border-left: 2px solid var(--on-agent); }
-.top > [hidden] { display: none; }
-.top svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.top .pad { cursor: grab; touch-action: none; } .top .pad:active { cursor: grabbing; }
-.top .pad svg { fill: currentColor; stroke: none; }
-.top > :is(button, .pad):hover { background: color-mix(in oklab, var(--on-agent) 22%, var(--agent)); }
-.top > button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-/* the name and the panel's header start under it, never behind it */
-html[data-top][data-size=page]:not([data-door]) .cover .masthead { padding-top: calc(max(16px, env(safe-area-inset-top)) + 44px + clamp(16px, 2.4vw, 36px)); }
-html[data-top] .las-panel > header { padding-top: 76px; }
-/* small sizes: the bar comes when the hand does, over the name; never on the door */
-html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .top { left: 8px; top: 8px; height: 36px; opacity: 0; transition: opacity .15s; }
-html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]) .top > * { width: 32px; height: 32px; }
-html:is([data-size=icon], [data-size=title], [data-size=notice], [data-size=glance]):hover .top, .top:focus-within { opacity: 1; }
-html[data-size=icon] .top { left: 2px; top: 2px; }
-html[data-size=icon] .top > :not(.x, .pad) { display: none; }
-html[data-door] .top { display: none; }
-@media (hover: none) { .top { opacity: 1 !important; } }
+/* ── the dock's top row (cli/surface.js lasBar): the window's own little title bar. The house on the left (only when
+   there is a level above), the empty band carries the window, the size button and the ✕ on the right. The dock grows
+   down to hold it; nothing in it moves. ── */
+.dock > .bar { position: absolute; left: 0; right: 0; top: 0; height: 34px; display: flex; border-bottom: 2px solid var(--dock-ink); z-index: 2; }
+.dock > .bar[hidden], .dock > .bar > [hidden] { display: none; }
+.dock:has(> .bar:not([hidden])) { padding-top: 36px; height: 116px; }
+.dock > .bar > button { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 36px; cursor: pointer; }
+.dock > .bar > .up { border-right: 2px solid var(--dock-ink); }
+.dock > .bar > :is(.size, .x) { border-left: 2px solid var(--dock-ink); }
+.dock > .bar > .drag { flex: 1; min-width: 12px; }
+html[data-shell] .dock > .bar > .drag { cursor: grab; touch-action: none; } html[data-shell] .dock > .bar > .drag:active { cursor: grabbing; }
+.dock > .bar svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.dock > .bar > button:hover { background: color-mix(in oklab, var(--dock-ink) 22%, var(--dock-bg)); }
+.dock > .bar > button:focus-visible { outline: 3px solid var(--accent, currentColor); outline-offset: -3px; }
+html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock:has(> .bar:not([hidden])) { padding-top: 28px; height: 88px; }
+html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar { height: 26px; }
+html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar > button { width: 26px; }
+html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar svg { width: 15px; height: 15px; }
+/* small, the dock has no slab of its own: the row is drawn as an outline, the window's toolbar in a line */
+html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock:has(> .bar:not([hidden])) { width: 104px; grid-template: 56px / 28px 44px; justify-content: end; }
+html[data-shell]:is([data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar { border: 2px solid var(--dock-ink); }
+/* the title alone is one line high: the row goes beside the mic (the wheel waits for a bigger size) */
+html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) { top: calc(50% - 28px); padding-top: 0; height: 56px; width: 162px; grid-template: 56px / 104px 44px; gap: 10px; }
+html[data-shell][data-size=title] .dock > .bar { position: static; grid-area: 1 / 1; align-self: center; height: 30px; width: 104px; }
+html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) :is(.set, .keys) { display: none; }
+html[data-shell][data-size=title] .dock:has(> .bar:not([hidden])) .mic { grid-area: 1 / 2; }
+/* the window's own way back to the browser lives in the wheel and in the sizes, not in the dock's corner */
+html[data-shell] .dock .float { display: none; }
+/* the icon and the door have no room for it; a browser tab at a small size neither (its dock is only the mic) */
+html:is([data-size=icon], [data-door]) .dock > .bar, html:not([data-shell]):is([data-size=title], [data-size=notice], [data-size=glance]) .dock > .bar { display: none; }
+html:is([data-size=icon], [data-door]) .dock, html:not([data-shell]):is([data-size=title], [data-size=notice], [data-size=glance]) .dock { padding-top: 0 !important; }
+html[data-shell][data-size=icon] .dock { height: 36px !important; }
+html:not([data-shell]):is([data-size=title], [data-size=notice], [data-size=glance]) .dock { height: 44px !important; }
+/* in a browser tab the float fold leaves the top corner to the row */
+.dock:has(> .bar:not([hidden])) .float:not(.back) { top: auto; bottom: -2px; }
+.dock:has(> .bar:not([hidden])) .float:not(.back)::before { clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+
 /* the size dial, while the size button is held: the named sizes on a rule, a mark where the window is */
-.dial { position: fixed; left: max(16px, env(safe-area-inset-left)); top: calc(max(16px, env(safe-area-inset-top)) + 52px); z-index: 63; width: min(360px, calc(100vw - 32px)); padding: 10px 0 18px;
+.dial { position: fixed; right: max(16px, env(safe-area-inset-right)); top: 140px; z-index: 63; width: min(360px, calc(100vw - 32px)); padding: 10px 0 18px;
   display: grid; grid-template-columns: repeat(6, 1fr); background: var(--agent); color: var(--on-agent); border: 2px solid var(--on-agent); font: 700 13px/1 var(--display); pointer-events: none; }
 .dial[hidden] { display: none; }
 .dial span { text-align: center; white-space: nowrap; overflow: hidden; }

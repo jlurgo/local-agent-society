@@ -20,18 +20,18 @@
   // Black or white, whichever reads on `hex` (cli/commands/page.py on_color): a color changed live repaints at once.
   const lasOnColor = hex => { const [r, g, b] = [1, 3, 5].map(i => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
     const l = .2126 * r + .7152 * g + .0722 * b; return (l + .05) / .05 >= 1.05 / (l + .05) ? '#000000' : '#ffffff'; };
-  // The top bar, top left on every page (the dock has the top right): close · carry · size · the way up. In a browser
-  // tab only the way up, when there is one. `up(go, label)`: the house goes one level up (a function or an address),
-  // or, with nothing, it goes away. The house sits last, so nothing else moves when it comes and goes.
-  const lasTop = ({ es, shell }) => {
+  // The dock's top row, the window's own little title bar (the same on every page): the house on the left, when
+  // there is a level above; the rest of the row carries the window (nothing drawn: the empty band is the grip); the
+  // size button and the ✕ on the right. In a browser tab there is no window to carry, size or close: the row is
+  // only there for the house. `up(go, label)`: the house goes one level up (a function or an address), or goes away.
+  const lasBar = ({ es, shell, dock }) => {
     const root = document.documentElement, svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
-    const bar = document.body.appendChild(lasMake('nav', { className: 'top' }));
-    bar.setAttribute('aria-label', es ? 'Ventana' : 'Window');
+    const bar = dock.insertBefore(lasMake('div', { className: 'bar' }), dock.firstChild);
     const knob = (cls, label, d, act) => { const b = bar.appendChild(lasMake('button', { type: 'button', className: cls, title: label, innerHTML: svg(d), onclick: act })); b.setAttribute('aria-label', label); return b; };
+    let go = null;
+    const house = knob('up', '', '<path d="M3.5 11.5L12 4l8.5 7.5"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>', () => { if (typeof go === 'function') go(); else if (go) location.href = go; });
+    bar.appendChild(lasMake('span', { className: 'drag', title: shell ? (es ? 'Arrastrá para mover · contra un borde: media pantalla; contra una esquina: un cuarto' : 'Drag to move · against an edge: half the screen; into a corner: a quarter') : '' }));
     if (shell) {
-      knob('x', es ? 'Cerrar' : 'Close', '<path d="M6 6l12 12M18 6L6 18"/>', () => shell.close());
-      const pad = bar.appendChild(lasMake('div', { className: 'pad', title: es ? 'Arrastrá para mover · contra un borde: media pantalla, contra una esquina: un cuarto' : 'Drag to move · against an edge: half the screen, into a corner: a quarter' }));
-      pad.innerHTML = svg('<circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/>');
       // Size: a tap goes to the next size (like a double-click); held and dragged it is a dial, from the icon to the whole
       // screen, live, with the window staying under the hand (right or down: bigger). Let go wide, it settles into
       // the whole screen or a half, so its corners are where they always are (widget-electron/surfaces.js dialSettle).
@@ -46,11 +46,11 @@
         const x0 = e.screenX, y0 = e.screenY;
         let s0 = null, s = null, dialing = false;
         const move = ev => {
-          const d = ev.screenX - x0 + ev.screenY - y0;
           if (!dialing && Math.abs(ev.screenX - x0) + Math.abs(ev.screenY - y0) < 5) return;
-          if (!dialing) { dialing = true; dial.hidden = false; shell.dialStart().then(v => { s0 = v; }); }
+          if (!dialing) { dialing = true; shell.dialStart().then(v => { s0 = v; }); }
           if (s0 == null) return;
-          s = Math.max(0, Math.min(1, s0 + d / 420));
+          s = Math.max(0, Math.min(1, s0 + (ev.screenX - x0 + ev.screenY - y0) / 420));
+          dial.style.top = dock.getBoundingClientRect().bottom + 10 + 'px'; dial.hidden = false;
           dial.style.setProperty('--at', s);
           shell.dial(s);
         };
@@ -61,14 +61,9 @@
         };
         sizer.addEventListener('pointermove', move); sizer.addEventListener('pointerup', up); sizer.addEventListener('pointercancel', up);
       });
+      knob('x', es ? 'Cerrar' : 'Close', '<path d="M6 6l12 12M18 6L6 18"/>', () => shell.close());
     }
-    const house = knob('up', '', '<path d="M3.5 11.5L12 4l8.5 7.5"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>', () => { if (typeof go === 'function') go(); else if (go) location.href = go; });
-    let go = null;
-    const show = () => {
-      bar.hidden = !shell && !go; house.hidden = !go;
-      if (bar.hidden) delete root.dataset.top; else root.dataset.top = '';
-      root.style.setProperty('--top-w', bar.hidden ? '0px' : bar.offsetWidth + 'px');
-    };
+    const show = () => { house.hidden = !go; bar.hidden = !shell && !go; };
     show();
     return { up: (to, label) => { go = to || null; house.title = label || ''; house.setAttribute('aria-label', house.title); show(); } };
   };
@@ -79,7 +74,8 @@
     head.style.fontSize = '100px'; head.style.width = 'max-content';
     const left = parseFloat(getComputedStyle(head).paddingLeft), text = head.offsetWidth - left * 2;
     head.style.width = '';
-    const room = cover.clientWidth - left - (door ? left : shell ? 94 : 62);
+    const dock = document.querySelector('.dock');   // the name stops short of the dock, whatever it holds
+    const room = cover.clientWidth - left - (door ? left : dock && getComputedStyle(dock).display !== 'none' ? dock.offsetWidth + 22 : shell ? 94 : 62);
     head.style.fontSize = Math.min(100 * room / text, innerHeight * (door ? .4 : size === 'title' ? .7 : size === 'notice' ? .36 : .5)) + 'px';
     return true;
   };
@@ -122,10 +118,9 @@
       for (const [t, f] of on) from.addEventListener(t, f);
       shell.gesture('start', kind, 0, 0);
     });
-    // A strip along the top edge carries the window wherever the page is scrolled: the cover is gone by then.
-    document.body.appendChild(lasMake('div', { className: 'handle', title: es ? 'Mover' : 'Move' }));
-    carry += ', .handle, .top .pad';
-    gesture(document.body, 'move', 'button, a, input, select, textarea, summary, .glance, .share-menu, .dock, .grip');
+    // The dock's top row carries the window wherever the page is scrolled (lasBar): the cover is gone by then.
+    carry += ', .dock > .bar';
+    gesture(document.body, 'move', 'button, a, input, select, textarea, summary, .glance, .share-menu, .dock > :not(.bar), .grip');
     gesture(document.body.appendChild(lasMake('div', { className: 'grip', title: es ? 'Tamaño' : 'Size' })), 'resize');
     cover.addEventListener('dblclick', e => { if (!e.target.closest('button, a, input, select, textarea, .glance')) shell.next(root.dataset.size); });
     addEventListener('contextmenu', e => { if ('panel' in root.dataset) return; e.preventDefault(); shell.menu(es); });

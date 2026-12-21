@@ -298,15 +298,16 @@ def test_las_pins_are_stored_newest_first_and_unpin_removes(tmp_path):
     assert las_pins(f) == [{"agent": "B", "card": "two"}]
 
 
-def test_the_way_up_is_the_top_bars_house_never_a_las_row_in_the_dock():
+def test_the_way_up_is_the_house_in_the_docks_top_row_never_a_las_row():
     root = Path(__file__).parent.parent / "cli"
     page = (root / "page_template.html").read_text(encoding="utf-8")
     home = (root / "society_template.html").read_text(encoding="utf-8")
     surface = (root / "surface.js").read_text(encoding="utf-8")
     assert ".dock .home" not in page and "className: 'home'" not in page       # no card-like "‹ LAS" under the dock
-    assert "const lasTop = " in surface and "knob('x'" in surface and "className: 'pad'" in surface
-    assert "lasTop({ es, shell })" in page and "/friends`" in page and "'#/' + encodeURIComponent(f.container)" in page
-    assert "lasTop({ es, shell })" in home and "topBar.up(name ? () => up() : null" in home   # in the zoom: one level up
+    assert "const lasBar = " in surface and "knob('x'" in surface and "className: 'drag'" in surface
+    assert "dock.insertBefore(lasMake('div', { className: 'bar' })" in surface   # a row of the dock, not an element of its own
+    assert "lasBar({ es, shell, dock: dock() })" in page and "/friends`" in page and "'#/' + encodeURIComponent(f.container)" in page
+    assert "lasBar({ es, shell, dock: oneMic })" in home and "topBar.up(name ? () => up() : null" in home   # in the zoom: one level up
     assert "fl = new URLSearchParams(location.search).has('float') ? '?float=1' : ''" in page  # the float stays in the float
 
 
@@ -407,3 +408,16 @@ def test_an_agent_kept_at_the_top_is_told_to_the_las_page_and_can_go_back(app):
     assert client.put("/society/top/Nobody").status_code == 404
     assert client.put("/society/top/Relay", headers={"Origin": "https://evil.example"}).status_code == 403
     assert client.delete("/society/top/Relay").json() == {"agents": []}
+
+
+def test_every_shared_helper_the_pages_call_is_defined():
+    """surface.js and panel.js are pasted into every page: a helper a page calls and they lost breaks every page at once."""
+    import re
+    root = Path(__file__).parent.parent / "cli"
+    shared = (root / "surface.js").read_text(encoding="utf-8") + (root / "panel.js").read_text(encoding="utf-8")
+    defined = set(re.findall(r"const (las[A-Z]\w*) =", shared))
+    for name in ("page_template.html", "society_template.html"):
+        text = (root / name).read_text(encoding="utf-8")
+        own = set(re.findall(r"(?:const |function |window\.)(las[A-Z]\w*)", text))
+        used = set(re.findall(r"(?<![.\w])(las[A-Z]\w*)\(", text + shared))
+        assert used <= defined | own, f"{name}: {sorted(used - defined)} not defined in surface.js / panel.js"

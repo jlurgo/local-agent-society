@@ -139,7 +139,9 @@
         }
         return group(t('Tamaños y transparencia', 'Sizes and see-through'), el('p', { className: 'why', textContent: t('Tocá un tamaño para ir a él. Debajo, cuánto se ve el escritorio a través: entre dos tamaños se mezcla. Contra un borde va a media pantalla, contra una esquina a un cuarto.', 'Touch a size to go to it. Under it, how much of the desktop shows through: between two sizes it blends. Against an edge it takes half the screen, into a corner a quarter.') }), list,
           el('div', { className: 'seg shapes' }, ...[['left', 'Mitad izq.', 'Left half'], ['right', 'Mitad der.', 'Right half'], ['tl', '¼ arriba izq.', '¼ top left'], ['tr', '¼ arriba der.', '¼ top right'], ['bl', '¼ abajo izq.', '¼ bottom left'], ['br', '¼ abajo der.', '¼ bottom right']]
-            .map(([id, a, b]) => el('button', { type: 'button', textContent: t(a, b), onclick: () => close(id) }))));
+            .map(([id, a, b]) => el('button', { type: 'button', textContent: t(a, b), onclick: () => close(id) })),
+            // the last size is off the desktop: the same page in the browser (the window closes)
+            el('button', { type: 'button', className: 'browser', textContent: t('En el navegador ↗', 'In the browser ↗'), onclick: () => shell.toBrowser() })));
       })();
 
       // This window on the desktop. Growing when its desktop is left comes first: it is what makes a desktop recognizable.

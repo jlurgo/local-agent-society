@@ -159,7 +159,6 @@ html[data-size=icon] .mast .icon { font-size: 31vw; }
 .zoom .bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 4px; padding: 8px calc(var(--gutter) - 10px); background: var(--paper); font: 600 17px/1.2 var(--display); border-bottom: 1px solid var(--line); min-height: 56px; }
 .zoom .bar :is(button, a) { padding: 8px 10px; color: var(--ink-2); white-space: nowrap; }
 .zoom .bar :is(button, a):hover { color: var(--ink); }
-.zoom .bar { padding-left: max(calc(var(--gutter) - 10px), calc(var(--top-w, 0px) + 28px)); }
 .zoom .bar .back[hidden] { display: none; }
 .zoom .bar .back { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 750; }
 .zoom .bar .back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -654,9 +653,9 @@ html[data-size=icon] .talking { display: none; }
   };
   const fade = (el, from, to, ms) => el.animate([{ opacity: from }, { opacity: to }], { duration: ms, easing: 'ease-out' }).finished.catch(() => {});
   const visible = r => { const top = Math.max(0, r.top), bottom = Math.min(innerHeight, r.bottom); return { left: r.left, top, width: r.width, height: Math.max(1, bottom - top) }; };
-  // The top bar (cli/surface.js lasTop): the house goes one level up from an agent — to the agent whose folder holds
+  // The dock's top row (cli/surface.js lasBar): the house goes one level up from an agent — to the agent whose folder holds
   // it, or to every agent; the zoom's own back button gives way to it. Not in the phone app (it has its own).
-  const topBar = device ? null : lasTop({ es, shell });
+  const topBar = device ? null : lasBar({ es, shell, dock: oneMic });
   const upTo = name => { if (!topBar) return; const p = name && byName.get(name)?.parent;
     topBar.up(name ? () => up() : null, name ? (es ? 'Subir a ' : 'Up to ') + (p || (es ? 'LAS: todos los agentes' : 'LAS: every agent')) : ''); };
   if (topBar) backBtn.hidden = true;
