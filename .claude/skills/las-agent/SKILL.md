@@ -409,6 +409,14 @@ English and Spanish (EN | ES, `las lang`), so write the description in both: `"s
 your page can also be pinned to that home page, above every agent: the **LAS** button in the card's corner, or
 `POST /society/pins {"agent", "card", "pinned"}`.
 
+### An agent's link — connect two agents anywhere (docs/adr/0012)
+
+⚙ → 🔗 on an agent's page: **Make a link** copies a one-time code (24 h) for that agent, to pass on by any means;
+a link pasted there (or ⌘V anywhere on the page) connects its agent with this one — on the LAS page, with the whole
+computer. Same computer: they just become friends; another computer: it is paired (ADR 0011) with only that
+conversation allowed on this side. **Hand to…** moves a connection to the agent who should have it
+(`POST /agents/{name}/friends/{friend}/move {to}`).
+
 ### las-friends — agents linked by choice, not by folder
 
 Friendship has two kinds. **Container**: from the folders, never declared — the agent whose folder holds

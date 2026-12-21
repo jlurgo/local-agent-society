@@ -51,6 +51,11 @@ def clean_rules(rules) -> list[dict]:
     return list(EVERYONE) if {"local": ANY, "remote": ANY} in out else out
 
 
+def merge_rules(*lists) -> list[dict]:
+    """Every rule of every list, once (a link adds a conversation to a computer, it never takes one away)."""
+    return clean_rules([r for rules in lists for r in (rules or [])])
+
+
 def _same(a: str, b: str) -> bool:
     return a == ANY or a.casefold() == b.casefold()
 
@@ -112,11 +117,14 @@ class RuleStore:
             return data["defaults"]
 
     # An invitation remembers the rules it will start with, until it is used or expires.
-    def remember_invite(self, session_id: str, rules, expires_at: int) -> None:
+    # An agent's link (ADR 0012) also keeps the rules every trusted computer had when it was made: one of them may
+    # be the one that joins, and its new rules add to what it already had instead of replacing it.
+    def remember_invite(self, session_id: str, rules, expires_at: int, agent: str = "", before: dict | None = None) -> None:
         with self.lock:
             data = self._read()
             invites = {k: v for k, v in data.get("invites", {}).items() if v.get("expiresAt", 0) > time.time() * 1000}
-            invites[session_id] = {"rules": clean_rules(rules), "expiresAt": expires_at}
+            invites[session_id] = {"rules": clean_rules(rules), "expiresAt": expires_at,
+                                   **({"agent": agent, "before": {k: clean_rules(v) for k, v in (before or {}).items()}} if agent else {})}
             data["invites"] = invites
             self._save(self.path, data)
 
@@ -193,7 +201,8 @@ class Control:
         if not invite:
             return
         if evt.get("type") == "paired" and env:
-            self.store.set_rules(env, invite["rules"])
+            had = (invite.get("before") or {}).get(env)
+            self.store.set_rules(env, merge_rules(had, invite["rules"]) if had is not None else invite["rules"])
             self.push_rules(env)
             self.log.info(f"[machines] {env} joined with an invitation: {describe(invite['rules'])}")
         if evt.get("type") in ("paired", "rejected", "expired", "cancelled"):

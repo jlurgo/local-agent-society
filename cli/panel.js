@@ -15,6 +15,16 @@
       return r.json();
     };
     const of = name => '/agents/' + encodeURIComponent(name);
+    const LINK = svg('<path d="M10.5 13.5a4.2 4.2 0 0 0 6 0l3-3a4.2 4.2 0 0 0-6-6l-1.2 1.2"/><path d="M13.5 10.5a4.2 4.2 0 0 0-6 0l-3 3a4.2 4.2 0 0 0 6 6l1.2-1.2"/>');
+    // A link pasted anywhere on the page (not into a field) connects it here: this agent, or the whole computer on
+    // the LAS page (ADR 0012). The settings open on the link box and show how it went.
+    let pendingLink = null;
+    document.addEventListener('paste', e => {
+      if (e.target.closest?.('input, textarea, [contenteditable]')) return;
+      const text = e.clipboardData?.getData('text') || '';
+      if (!/vxpair:1\?/.test(text)) return;
+      e.preventDefault(); pendingLink = text; open('config', who());
+    });
 
     let sizeWas = null, box = null, kind = null, name = null, at = 0, draft = '', turn = 0, busy = false, stopArt = () => {}, stopLog = () => {};
     const button = (cls, html, label, k) => {
@@ -66,6 +76,64 @@
     };
     const draw = () => kind === 'write' ? write() : kind === 'machines' ? machines() : config();
 
+    // ── the link (ADR 0012): connect this agent (or this computer) with an agent anywhere, by a code a person passes on ──
+    const linkBox = agent => {
+      const say = el('p', { className: 'why', role: 'status' });
+      const code = el('textarea', { className: 'code', readOnly: true, hidden: true, ariaLabel: t('El link', 'The link') });
+      const make = el('button', { type: 'button', className: 'btn', textContent: t('Crear link', 'Make a link') });
+      make.onclick = async () => {
+        make.disabled = true; say.textContent = t('Creando…', 'Making it…');
+        try {
+          const r = await api('/machines/invite', 'POST', { agent: agent || '' });
+          code.value = r.code; code.hidden = false; code.focus(); code.select();
+          const copied = await navigator.clipboard?.writeText(r.code).then(() => true, () => false);
+          say.textContent = (copied ? t('Copiado. ', 'Copied. ') : '') + t('Mandalo por donde quieras (mail, chat, en papel): sirve una vez y por 24 horas.', 'Send it any way you like (mail, chat, on paper): it works once, for 24 hours.');
+        } catch (e) { say.textContent = t('No se pudo: ', 'Could not: ') + e.message; }
+        make.disabled = false;
+      };
+      const paste = el('input', { type: 'text', className: 'paste', placeholder: t('¿Te pasaron un link? Pegalo acá', 'Got a link? Paste it here'), spellcheck: false });
+      const join = async text => {
+        paste.value = text; say.textContent = t('Conectando…', 'Connecting…');
+        try {
+          const r = await api('/machines/join', 'POST', { code: text, agent: agent || null });
+          const them = r.agent ? `${r.agent}${r.state === 'here' ? '' : '@' + r.name}` : r.name;
+          say.textContent = r.state === 'waiting'
+            ? t(`${r.name} está apagada: la conexión con ${them} queda pedida y se completa sola cuando vuelva.`, `${r.name} is off: the connection with ${them} is asked for and completes on its own when it is back.`)
+            : agent ? t(`Listo: ${agent} y ${them} ya pueden hablarse.`, `Done: ${agent} and ${them} can talk now.`)
+              : t(`Listo: esta computadora está conectada con ${them}.`, `Done: this computer is connected with ${them}.`);
+          paste.value = ''; list();
+        } catch (e) { say.textContent = t('No se pudo conectar: ', 'Could not connect: ') + e.message; }
+      };
+      paste.addEventListener('paste', e => { const text = e.clipboardData?.getData('text'); if (text) { e.preventDefault(); join(text.trim()); } });
+      paste.addEventListener('keydown', e => { if (e.key === 'Enter' && paste.value.trim()) join(paste.value.trim()); });
+      // its connections, each one movable to the agent who should have it (came in through System, belongs to Coach)
+      const rows = el('div', { className: 'links' });
+      const list = async () => {
+        rows.replaceChildren();
+        if (!agent) return;
+        const [f, all] = await Promise.all([api(of(agent) + '/friends').catch(() => null), api('/agents').catch(() => ({}))]);
+        const names = Object.keys(all || {}).filter(n => n !== agent).sort((a, b) => a.localeCompare(b));
+        for (const fr of f?.friends || []) {
+          const pick = el('select', { ariaLabel: t(`Pasar ${fr.name} a otro agente`, `Hand ${fr.name} to another agent`) },
+            el('option', { value: '', textContent: t('Pasar a…', 'Hand to…') }), ...names.map(n => el('option', { value: n, textContent: n })));
+          pick.onchange = async () => {
+            if (!pick.value) return;
+            try { await api(of(agent) + '/friends/' + encodeURIComponent(fr.name) + '/move', 'POST', { to: pick.value }); say.textContent = t(`${fr.name} ahora está con ${pick.value}.`, `${fr.name} is with ${pick.value} now.`); list(); }
+            catch (e) { say.textContent = t('No se pudo pasar: ', 'Could not hand it over: ') + e.message; pick.value = ''; }
+          };
+          rows.append(el('div', { className: 'row' }, el('span', { textContent: fr.name }), pick));
+        }
+      };
+      const box = el('section', { className: 'link', hidden: true },
+        el('h3', { textContent: agent ? t(`Conectar a ${agent}`, `Connect ${agent}`) : t('Conectar esta computadora', 'Connect this computer') }),
+        el('p', { className: 'why', textContent: agent
+          ? t(`Creá un link y pasáselo a otra persona: lo pega en su LAS y el agente que elija habla con ${agent}. Si te pasaron uno, pegalo acá, o apretá ⌘V en cualquier parte de esta página.`, `Make a link and give it to someone: they paste it in their LAS and the agent they choose talks with ${agent}. Got one? Paste it here, or press ⌘V anywhere on this page.`)
+          : t('Un link de otra persona, pegado acá, conecta su agente con esta computadora; desde la página de un agente queda para ese agente.', 'A link from someone else, pasted here, connects their agent with this computer; from an agent\'s page it goes to that agent.') }),
+        el('div', { className: 'hand' }, make, paste), code, say, rows);
+      list();
+      return { box, join, focus: () => paste.focus() };
+    };
+
     // ── the settings ──
     const toggler = (on, label, change) => {
       const b = el('button', { type: 'button', className: 'switch' });
@@ -105,7 +173,14 @@
       // LAS itself, at its widget size (a window from a window; a tab goes to it): from anywhere but LAS
       const home = location.pathname === '/' ? null
         : el('button', { type: 'button', className: 'btn', textContent: t('Abrir LAS', 'Open LAS'), onclick: () => { location.href = '/'; } });
-      box.append(el('div', { className: 'hand' }, lang, hush, ...(home ? [home] : []), el('span', { className: 'why', role: 'status' })), groups);
+      const links = linkBox(mine);
+      const chain = el('button', { type: 'button', className: 'btn chain', innerHTML: LINK, title: mine ? t(`Conectar a ${mine} con otro agente`, `Connect ${mine} with another agent`) : t('Conectar esta computadora con otra', 'Connect this computer with another') });
+      chain.setAttribute('aria-label', chain.title); chain.setAttribute('aria-pressed', 'false');
+      const reveal = on => { links.box.hidden = !on; chain.setAttribute('aria-pressed', String(on)); };
+      chain.onclick = () => { reveal(links.box.hidden); if (!links.box.hidden) links.focus(); };
+      box.append(el('div', { className: 'hand' }, lang, hush, ...(home ? [home] : []), chain, el('span', { className: 'why', role: 'status' })), groups);
+      groups.prepend(links.box);   // the first thing under the row, scrolling with the rest
+      if (pendingLink) { const code = pendingLink; pendingLink = null; reveal(true); links.join(code); }
 
       const get = path => api(path).catch(() => null);
       const [all, p, view, sessions, voice, wake, speech, update, top] = await Promise.all([get('/mute-all'), shell?.prefs(name),

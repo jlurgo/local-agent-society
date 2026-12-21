@@ -1381,14 +1381,16 @@ def _check_remote_friend(friend: str) -> str:
     if env == own_env:
         return agent
     known_envs = [e.strip() for e in os.environ.get("VORTEXIA_RELAY_ENV_NAMES", "").split(",") if e.strip()]
-    if known_envs and env not in known_envs:
+    trusted = [f.get("envName") for f in _machine_control.machines()]
+    if known_envs and env not in known_envs and env not in trusted:
         raise HTTPException(status_code=404, detail=f"no environment named {env!r} in vortex-relay (VORTEXIA_RELAY_ENV_NAMES: {', '.join(known_envs)})")
     return friend
 
 
-def _link_friend(name: str, friend: str, linked: bool) -> dict:
+def _link_friend(name: str, friend: str, linked: bool, trusted: bool = False) -> dict:
+    """`trusted`: a `Name@env` this computer just paired with (it may still be on its way): no env check."""
     registry = load_json(REGISTRY_FILE, {})
-    if linked and "@" in friend:
+    if linked and "@" in friend and not trusted:
         friend = _check_remote_friend(friend)
     file = _agent_config_file(name, registry)
     if file is None:
@@ -1416,6 +1418,35 @@ def add_friend(name: str, friend: str):
 def remove_friend(name: str, friend: str):
     """Unlink `friend` from `name` — only `name`'s side. Idempotent."""
     return _link_friend(name, friend, False)
+
+
+class MoveFriendRequest(BaseModel):
+    to: str
+
+
+@app.post("/agents/{name}/friends/{friend}/move")
+def move_friend(name: str, friend: str, body: MoveFriendRequest):
+    """Hand a connection to another agent of this computer (ADR 0012): it came in through `name`, `to` is the one
+    who should have it. A friend on another computer keeps talking: this side's rule for that computer follows."""
+    to = body.to.strip()
+    registry = load_json(REGISTRY_FILE, {})
+    if to not in registry:
+        raise HTTPException(404, f"no agent named {to!r} is registered")
+    if to == name:
+        return _friends_view(name)
+    remote, _, env = friend.partition("@")
+    _link_friend(to, friend, True, trusted=bool(env))
+    _link_friend(name, friend, False)
+    if env and any(f.get("envName") == env for f in _machine_control.machines()):
+        rules = _rules_for(env)
+        if not _machines.allows(rules, to, remote):
+            moved = [{"local": to if r["local"].casefold() == name.casefold() and r["remote"] != _machines.ANY and r["remote"].casefold() == remote.casefold() else r["local"], "remote": r["remote"]} for r in rules]
+            if not _machines.allows(moved, to, remote):
+                moved.append({"local": to, "remote": remote})
+            rules = _machines.clean_rules(moved)
+            _machine_rules.set_rules(env, rules)
+            _machine_control.push_rules(env)
+    return {"from": _friends_view(name), "to": _friends_view(to)}
 
 
 # ── the map: elements an agent added by hand (docs/adr/0007) ────────────────
@@ -3616,7 +3647,10 @@ def _parse_invite(text: str) -> dict:
     one = lambda k: (q.get(k) or [""])[0]
     if one("role") != "env":
         raise HTTPException(400, "that code is for pairing a phone, not a computer")
-    return {"uri": m.group(0), "name": one("env"), "fingerprint": _machines_fingerprint(one("pk"))}
+    # `a`: the agent an agent's link (ADR 0012) is for; vortexia ignores it, LAS strips it before handing the code on
+    agent = one("a").strip()
+    uri = re.sub(r"&a=[^&]*", "", m.group(0))
+    return {"uri": uri, "name": one("env"), "fingerprint": _machines_fingerprint(one("pk")), "agent": agent}
 
 
 def _remote_agents(env: str) -> list[str]:
@@ -3655,25 +3689,33 @@ class MachineRules(BaseModel):
 class InviteRequest(BaseModel):
     rules: Optional[list[dict]] = None   # None: this machine's template (defaults)
     label: str = ""
+    agent: str = ""   # an agent's link (ADR 0012): this agent, with whoever joins
 
 
 class JoinRequest(BaseModel):
     code: str
     rules: Optional[list[dict]] = None
+    agent: Optional[str] = None   # where the link is pasted: this agent (None: the whole computer)
 
 
 @app.post("/machines/invite")
 def invite_machine(body: InviteRequest, request: Request):
     """A single-use code to send by chat; the computer that enters it joins (ADR 0011 §1)."""
     _loopback_only(request)
-    rules = _machines.clean_rules(body.rules) if body.rules is not None else _machine_rules.defaults()
+    agent = body.agent.strip()
+    if agent and agent not in load_json(REGISTRY_FILE, {}):
+        raise HTTPException(404, f"no agent named {agent!r} here")
+    rules = (_machines.clean_rules(body.rules) if body.rules is not None
+             else [{"local": agent, "remote": _machines.ANY}] if agent else _machine_rules.defaults())
     res = _machine_control.request(_machines.PAIR_START, {"role": "env", "label": body.label[:64], "ttlMs": _machines.INVITE_TTL_MS, "autoAccept": True, "rules": rules})
     if not res:
         raise HTTPException(503, "vortexia did not answer — is it running? (las status)")
     if not res.get("ok"):
         raise HTTPException(409, f"vortexia: {res.get('error') or 'could not make an invitation'}")
-    _machine_rules.remember_invite(res["sessionId"], rules, int(res.get("expiresAt") or 0))
-    return {"code": res["uri"], "expiresAt": res.get("expiresAt"), "sessionId": res["sessionId"], "rules": rules, "summary": _machines.describe(rules)}
+    before = {f.get("envName"): _rules_for(f.get("envName")) for f in _machine_control.machines()} if agent else None
+    _machine_rules.remember_invite(res["sessionId"], rules, int(res.get("expiresAt") or 0), agent, before)
+    code = res["uri"] + ("&a=" + urllib.parse.quote(agent, safe="") if agent else "")
+    return {"code": code, "agent": agent or None, "expiresAt": res.get("expiresAt"), "sessionId": res["sessionId"], "rules": rules, "summary": _machines.describe(rules)}
 
 
 @app.delete("/machines/invites/{session_id}")
@@ -3696,7 +3738,24 @@ def join_machine(body: JoinRequest, request: Request):
     """Join the computer that sent this code. This side's rules for it: the ones given, else the template."""
     _loopback_only(request)
     info = _parse_invite(body.code)
-    rules = _machines.clean_rules(body.rules) if body.rules is not None else _machine_rules.defaults()
+    here = (body.agent or "").strip() or None
+    if here and here not in load_json(REGISTRY_FILE, {}):
+        raise HTTPException(404, f"no agent named {here!r} here")
+    them = info["agent"]
+    if them and info["name"] == _me()["name"]:
+        # a link from this same computer: no pairing, the two agents simply become friends
+        if not here:
+            return {"ok": True, "name": info["name"], "state": "here", "agent": them, "friend": None, "summary": f"{them} is on this computer"}
+        if here == them:
+            raise HTTPException(422, "that is this agent's own link")
+        _link_friend(here, them, True)
+        return {"ok": True, "name": info["name"], "state": "here", "agent": them, "friend": them, "summary": f"{here} ↔ {them}"}
+    if them and body.rules is None:
+        # an agent's link: this side adds one conversation (here or anyone ↔ that agent) to what it had with that computer
+        known = any(f.get("envName") == info["name"] for f in _machine_control.machines())
+        rules = _machines.merge_rules(_rules_for(info["name"]) if known else [], [{"local": here or _machines.ANY, "remote": them}])
+    else:
+        rules = _machines.clean_rules(body.rules) if body.rules is not None else _machine_rules.defaults()
     res = _machine_control.request(_machines.PAIR_REDEEM, {"uri": info["uri"], "label": info["name"], "rules": rules}, 45.0)
     if not res:
         raise HTTPException(503, "vortexia on this computer can't join with a code yet (it needs its update: las update)")
@@ -3704,8 +3763,13 @@ def join_machine(body: JoinRequest, request: Request):
         raise HTTPException(409, f"{info['name']}: {res.get('error') or 'the invitation was refused'}")
     env = res.get("envName") or info["name"]
     _machine_rules.set_rules(env, rules)
+    friend = None
+    if them and here:
+        friend = f"{them}@{env}"
+        _link_friend(here, friend, True, trusted=True)
     # "waiting": the other computer is off; vortexia keeps trying (across restarts) and joins when it is back.
-    return {"ok": True, "name": env, "state": res.get("state") or "paired", "rules": rules, "summary": _machines.describe(rules)}
+    return {"ok": True, "name": env, "state": res.get("state") or "paired", "rules": rules, "summary": _machines.describe(rules),
+            "agent": them or None, "friend": friend}
 
 
 @app.put("/machines/defaults")

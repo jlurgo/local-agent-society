@@ -123,3 +123,55 @@ def test_vortexias_rules_are_the_ones_shown_and_checked_once_it_keeps_them(main,
     assert main._rules_for("javier-mac") == [{"local": "Coach", "remote": "*"}]
     assert main._machine_refusal("Monkey", "x@javier-mac") and main._machine_refusal("Coach", "x@javier-mac") is None
     assert main._machine_view(main._machine_control.friends[0])["fingerprint"] == "AAAA·BBBB"
+
+
+# ── an agent's link (docs/adr/0012) ──
+
+def test_an_agents_link_names_its_agent_and_vortexia_gets_the_code_without_it(main):
+    info = main._parse_invite("vxpair:1?env=uy-mac&pk=b98fd7165fc8db3ca02b207b0e8bb849&t=x&role=env&r=wss%3A%2F%2Fnos.lol&a=Coach%20Bot")
+    assert info["agent"] == "Coach Bot" and info["name"] == "uy-mac"
+    assert "&a=" not in info["uri"] and info["uri"].endswith("nos.lol")
+
+
+def test_a_link_that_re_pairs_a_known_computer_adds_its_conversation_and_takes_none_away(store, monkeypatch):
+    ctl = m.Control(lambda: 1, store, _Log())
+    monkeypatch.setattr(ctl, "request", lambda topic, body, timeout=6.0: {"ok": True})
+    store.remember_invite("s1", [{"local": "DataLake", "remote": "*"}], 10 ** 15, "DataLake",
+                          {"uy-mac": [{"local": "dev-LAS", "remote": "System"}]})
+    ctl._on(m.PAIR_EVENTS_TOPIC, json.dumps({"type": "paired", "sessionId": "s1", "envName": "uy-mac"}).encode())
+    assert store.rules("uy-mac") == [{"local": "dev-LAS", "remote": "System"}, {"local": "DataLake", "remote": "*"}]
+    store.remember_invite("s2", [{"local": "DataLake", "remote": "*"}], 10 ** 15, "DataLake", {"uy-mac": m.EVERYONE})
+    ctl._on(m.PAIR_EVENTS_TOPIC, json.dumps({"type": "paired", "sessionId": "s2", "envName": "uy-mac"}).encode())
+    assert store.rules("uy-mac") == m.EVERYONE, "everyone with everyone stays everyone"
+
+
+def _agents(main, tmp_path, monkeypatch, *names):
+    registry = {}
+    for n in names:
+        d = tmp_path / n
+        d.mkdir()
+        (d / ".las-agent.json").write_text(json.dumps({"name": n}))
+        registry[n] = {"path": str(d)}
+    reg = tmp_path / "registry.json"
+    reg.write_text(json.dumps(registry))
+    monkeypatch.setattr(main, "REGISTRY_FILE", reg)
+    monkeypatch.setattr(main, "_me", lambda: {"name": "ba-mac", "fingerprint": ""})
+
+
+def test_a_link_from_this_same_computer_just_makes_the_two_agents_friends(main, tmp_path, monkeypatch):
+    _agents(main, tmp_path, monkeypatch, "System", "DataLake")
+    req = type("R", (), {"client": type("C", (), {"host": "127.0.0.1"})()})()
+    res = main.join_machine(main.JoinRequest(code="vxpair:1?env=ba-mac&pk=aa&t=x&role=env&a=DataLake", agent="System"), req)
+    assert res["state"] == "here" and res["friend"] == "DataLake"
+    assert [f["name"] for f in main._friends_view("System")["friends"]] == ["DataLake"]
+
+
+def test_a_connection_is_handed_to_the_agent_who_should_have_it_and_its_rule_follows(main, tmp_path, monkeypatch):
+    _agents(main, tmp_path, monkeypatch, "System", "Coach")
+    monkeypatch.setattr(main._machine_control, "friends", [{"envName": "javier-mac", "role": "env"}])
+    monkeypatch.setattr(main._machine_control, "push_rules", lambda env: None)
+    main._machine_rules.set_rules("javier-mac", [{"local": "System", "remote": "Tito"}])
+    main._link_friend("System", "Tito@javier-mac", True, trusted=True)
+    res = main.move_friend("System", "Tito@javier-mac", main.MoveFriendRequest(to="Coach"))
+    assert [f["name"] for f in res["from"]["friends"]] == [] and [f["name"] for f in res["to"]["friends"]] == ["Tito@javier-mac"]
+    assert main._machine_rules.rules("javier-mac") == [{"local": "Coach", "remote": "Tito"}]

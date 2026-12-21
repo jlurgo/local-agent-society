@@ -112,3 +112,15 @@ html[data-panel] .dock .float { display: none; }
 .las-panel form .go { width: 52px; height: 52px; display: grid; place-items: center; background: var(--on-agent); color: var(--agent); }
 .las-panel form .go svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
 .las-panel form .note { grid-column: 1 / -1; margin: 0; font-size: 15px; font-weight: 500; }
+
+/* the link (ADR 0012): make one, paste one, hand a connection to another agent */
+.las-panel .link { padding: 0; grid-column: 1 / -1; }
+.las-panel .link[hidden] { display: none; }
+.las-panel .link h3 { margin: 0 0 6px; font: 800 20px/1.1 var(--display); }
+.las-panel .link .hand { padding: 6px 0 10px; }
+.las-panel .link input.paste { flex: 1 1 220px; min-height: 40px; padding: 8px 12px; background: transparent; border: 2px solid currentColor; border-radius: 0; font-weight: 600; }
+.las-panel .link input.paste::placeholder { color: inherit; opacity: .65; }
+.las-panel .link textarea.code { margin-bottom: 8px; }
+.las-panel .link textarea.code[hidden] { display: none; }
+.las-panel .link .links .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; font-weight: 700; }
+.las-panel .btn.chain { padding: 9px 11px; }
