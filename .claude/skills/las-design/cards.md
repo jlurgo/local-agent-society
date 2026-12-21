@@ -62,6 +62,8 @@ SVG classes: `box` (quiet shape), `key` (solid in the agent's ink) with `on-key`
 
 In the agent's `locale`, with exact technical names kept. The title is the subject, short, and stays true as the card grows. Chart and section titles state the conclusion ("Half the delay is the network"), not the topic ("Latency"). Short sentences, plain verbs. Say what is confirmed and what is suspected. Never invent a figure to fill a chart; say where the numbers come from.
 
+**A pull request or an issue is never a bare number.** Next to its number, in a few words, what it is about — and the repo when more than one is in play: `relay-core #162 (relay-main ignored nav commands while a cloud ack was slow)`, never `#162` alone. Everywhere on a card: titles, tables, decision rows, SVG labels, captions, the cover's `now` and `glance` lines. A reader meets the card weeks later, on a phone, with no terminal beside it: the number alone says nothing (Javier, 2026-12-21).
+
 ## Growing a card
 
 Rewrite it so it is true *today*, as if written once. Replace the old diagram, don't add a second one under it. Keep a past state only when the change is itself the lesson, as a before and after. Split a card only when it has become two subjects.

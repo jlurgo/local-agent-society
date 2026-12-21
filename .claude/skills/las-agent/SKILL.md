@@ -675,6 +675,8 @@ las page sync [--all]         # give existing pages the current look and script 
 
 **Mirror a card into another agent's page — this machine or another one.** `las page send <card-id> --to Name@env` sends the card itself; the receiving machine's LAS puts it in that agent's page on its own, marked "From <agent> on <machine> · date". It works both ways: the copy can be edited over there and sent back with the same command, and it comes home as an update of the original (the version it replaced goes to the archive). A card of the receiver's own with the same id is never overwritten: the received one gets `<id>-<env>`. A message that carries a card shows as `[las-card] {…}`: LAS already installed it, so do nothing with the JSON (tell the human if it matters). Max ~60 KB with images inlined; bigger goes as a file with `las page share`. Use it for sibling agents on two machines (one builds, the other audits).
 
+**A pull request or an issue on a card is never a bare number.** Put a few words of what it is about next to the number, and the repo when several are in play: `relay-core #162 (relay-main ignored nav commands while a cloud ack was slow)`, never `#162` alone — in titles, tables, SVG labels, captions and the cover's `now`/`glance` lines alike (las-design cards.md, The words).
+
 **Copy is built in.** Every block, table, row, column and the whole card has a copy button that puts its text on the clipboard with a `[Agent — Card title]` reference, so the human can paste it into any terminal to point at exactly that. Write tables with a `<th>` header row so this works (page-design.md).
 
 **When it gets long** (about ten cards), archive the ones nobody has touched in longest. Archived is not deleted, and `las page card ID` brings one back to its place.
