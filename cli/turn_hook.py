@@ -148,8 +148,9 @@ def page_is_live(cfg: dict, folder: Path | None) -> bool:
 def live_nudge_text(name: str, cfg: dict, codex: bool = False) -> str:
     spanish = str(cfg.get("locale", "")).lower().startswith("es")
     verb = "Reportando" if spanish else "Reporting"
-    ending = (f"then speak your closing report: las speak \"{verb}: <what you did>\" --name {shlex.quote(name)}" if codex
-              else "then end with your closing report as the first paragraph of your final message, as always")
+    del verb, codex   # one text for every runtime: the report was already spoken, from the work's own words
+    ending = ("then end with one short line. Your closing report was ALREADY spoken from your final message, so the "
+              "human never hears about this: say nothing about the page, the card, or whether anything changed")
     return (f"{LIVE_MARK} Your page is live (live_page): before this turn ends, make it say where things stand — "
             "with judgment, only what this turn changed. (1) The card `estado` is the state: "
             "`las page card estado \"Estado\"`, edit it, `las page done estado`. First what needs the human's attention, "
@@ -332,16 +333,23 @@ def claude_stop(payload: dict, fetch=None, speak_post=None) -> dict | None:
     ts, text = prompt
     if is_housekeeping(text) or re.search(r"<command-name>|<local-command", text):
         return None
-    folder = agent_folder(cwd, session=True)
-    if not nudged and not system_turn(text) and page_is_live(cfg, folder) and not page_touched_since(folder, ts):
-        return {"decision": "block", "reason": live_nudge_text(name, cfg)}
-    if spoke_since(name, ts, fetch) is not False:
-        return None
+    if nudged:
+        return None   # a continued turn: its words are never spoken — the page's, or the report it spoke itself
+    spoke = spoke_since(name, ts, fetch)
     final = payload.get("last_assistant_message") or last_assistant_text(Path(payload.get("transcript_path") or ""), ts)
-    report = report_text(name, cfg, final)
+    report = None if spoke is not False else report_text(name, cfg, final)
+    folder = agent_folder(cwd, session=True)
+    if not system_turn(text) and page_is_live(cfg, folder) and not page_touched_since(folder, ts) and (spoke or report):
+        # The report first, from the work's own words — the human hears what was done, never about the page —
+        # then the page: the continued turn is silent.
+        if report:
+            speak_report(name, report, speak_post)
+        return {"decision": "block", "reason": live_nudge_text(name, cfg)}
+    if spoke is not False:
+        return None
     if report and speak_report(name, report, speak_post):
         return None
-    return None if nudged else {"decision": "block", "reason": nudge_text(name, cfg)}
+    return {"decision": "block", "reason": nudge_text(name, cfg)}
 
 
 # ── Claude Code: UserPromptSubmit hook ──────────────────────────────────────
@@ -401,13 +409,16 @@ def codex_notify(payload: dict, fetch=None, send=None, now=time.time, post=None,
         return False
     if asked.strip() and "[LAS message from" not in asked:
         note_terminal_input(name, post)  # typed in the TUI: voice back on the Mac
+    spoke = spoke_since(name, since, fetch)
+    report = None if spoke is not False else report_text(name, cfg, str(payload.get("last-assistant-message") or ""))
     folder = agent_folder(payload.get("cwd") or os.getcwd())
-    if not system_turn(asked) and page_is_live(cfg, folder) and not page_touched_since(folder, since):
-        # the page first; that turn speaks the report itself (its text says so) and is never nudged again
+    if not system_turn(asked) and page_is_live(cfg, folder) and not page_touched_since(folder, since) and (spoke or report):
+        # the report first, from the work's own words; then the page, in a silent turn (housekeeping: never reported)
+        if report:
+            speak_report(name, report, speak_post)
         return _send_nudge({"message": live_nudge_text(name, cfg, codex=True), "to": name, "session": "codex", "source": "system", "from_agent": "LAS"}, send)
-    if spoke_since(name, since, fetch) is not False:
+    if spoke is not False:
         return False
-    report = report_text(name, cfg, str(payload.get("last-assistant-message") or ""))
     if report and speak_report(name, report, speak_post):
         return False
     return _send_nudge({"message": nudge_text(name, cfg), "to": name, "session": "codex", "source": "system", "from_agent": "LAS"}, send)

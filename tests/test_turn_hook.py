@@ -249,17 +249,20 @@ def test_a_live_page_left_untouched_holds_the_stop_once_then_the_report_is_spoke
     d = agent_dir(tmp_path, live_page=True)
     stale_page(d)
     p = {"cwd": str(d), "transcript_path": str(transcript(tmp_path, "fix the bug")), "last_assistant_message": "Arreglado el bug.\n\nDetalle."}
-    got = th.claude_stop(p, fetch=chat("message"))
+    spoken = []
+    got = th.claude_stop(p, fetch=chat("message"), speak_post=spoken.append)
     assert got["decision"] == "block" and got["reason"].startswith(th.LIVE_MARK)
     assert "estado" in got["reason"] and 'class=\"now\"' in got["reason"] and 'class=\"icon\"' in got["reason"]
-    assert "closing report as the first paragraph" in got["reason"]
-    # the continued turn: never held again, and its final message is the spoken report
-    spoken = []
-    assert th.claude_stop({**p, "stop_hook_active": True, "last_assistant_message": "Página al día y bug arreglado."},
+    # the report is spoken FIRST, from the work's own words — the human never hears about the page
+    assert spoken == [{"text": "Reportando: Arreglado el bug. Alpha.", "name": "Alpha"}]
+    assert "ALREADY spoken" in got["reason"] and "say nothing about the page" in got["reason"] and "las speak" not in got["reason"]
+    # the continued turn: never held again, and its words are never spoken
+    assert th.claude_stop({**p, "stop_hook_active": True, "last_assistant_message": "Página al día."},
                           fetch=chat("message"), speak_post=spoken.append) is None
-    assert spoken == [{"text": "Reportando: Página al día y bug arreglado. Alpha.", "name": "Alpha"}]
-    # and a continued turn with no final text is let through too (no second nudge, ever)
-    assert th.claude_stop({**p, "stop_hook_active": True, "last_assistant_message": ""}, fetch=chat("message")) is None
+    assert th.claude_stop({**p, "stop_hook_active": True, "last_assistant_message": ""}, fetch=chat("message"), speak_post=spoken.append) is None
+    assert len(spoken) == 1
+    # no words to report from: the page is not asked for; the old one-time report nudge instead
+    assert th.claude_stop({**p, "last_assistant_message": ""}, fetch=chat("message"))["reason"].startswith(th.NUDGE_MARK)
 
 
 def test_a_page_saved_during_the_turn_or_missing_is_not_asked_for(tmp_path):
@@ -292,8 +295,10 @@ def test_a_codex_turn_with_a_live_page_is_asked_for_the_page_and_speaks_its_own_
     stale_page(d, at=100)   # the Codex clock here is now=1000 s, and the turn began 10 min before
     sent = []
     turn = {"type": "agent-turn-complete", "thread-id": "t1", "cwd": str(d), "input-messages": ["fix it"], "last-assistant-message": "Done."}
-    assert th.codex_notify(turn, fetch=chat(), send=sent.append, now=lambda: 1000.0, post=lambda _u: None)
-    assert sent[0]["to"] == "Alpha" and sent[0]["message"].startswith(th.LIVE_MARK) and "las speak" in sent[0]["message"]
+    spoken = []
+    assert th.codex_notify(turn, fetch=chat(), send=sent.append, now=lambda: 1000.0, post=lambda _u: None, speak_post=spoken.append)
+    assert spoken == [{"text": "Reporting: Done. Alpha.", "name": "Alpha"}], "the report first, about the work"
+    assert sent[0]["to"] == "Alpha" and sent[0]["message"].startswith(th.LIVE_MARK) and "las speak" not in sent[0]["message"]
     nudge_turn = {**turn, "input-messages": [sent[0]["message"]]}
     assert not th.codex_notify(nudge_turn, fetch=chat(), send=sent.append, now=lambda: 1010.0, post=lambda _u: None)
     assert len(sent) == 1
