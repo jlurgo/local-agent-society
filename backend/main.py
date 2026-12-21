@@ -931,7 +931,22 @@ def _config_view(name: str) -> dict:
     file = _agent_config_file(name)
     config = read_agent_config(file) if file else {}
     return {"agent": name, "file": str(file) if file else None, "config": config, "sessions": sessions_config(config),
-            "security_mode": security_mode_of(config), "main_screen": on_main_screen(config)}
+            "security_mode": security_mode_of(config), "main_screen": on_main_screen(config), "voices": _voices_by_lang(name, config)}
+
+
+def _voices_by_lang(name: str, config: dict) -> dict:
+    """The agent's voice in each language (cli/language_switch.pairs): the voice window speaks a clip in the voice
+    of the language its words are in — a Spanish answer in Spanish, an English one in English (2026-12-21)."""
+    if not config:
+        return {}
+    from cli import language_switch
+    registry = load_json(REGISTRY_FILE, {})
+    files = {n: f for n in registry if (f := _agent_config_file(n, registry))}
+    try:
+        return language_switch.pairs(name, config, files)
+    except Exception as exc:
+        logger.warning(f"voices by language for {name}: {exc}")
+        return {}
 
 
 @app.get("/agents/{name}/config")

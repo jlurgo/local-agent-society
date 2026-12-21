@@ -1863,14 +1863,16 @@ function ttsSpeedOf(config) {
 async function fetchVoiceConfig(name) {
   try {
     const res = await fetch(`${REGISTRY_URL}/agents/${encodeURIComponent(name)}/config`);
-    if (!res.ok) return { locale: 'en-US', ttsVoice: null, ttsSpeed: 1 };
+    if (!res.ok) return { locale: 'en-US', ttsVoice: null, ttsSpeed: 1, voices: {} };
     const view = await res.json();
     const config = (view && view.config) || {};
     const pinned = typeof config.tts_voice === 'string' && config.tts_voice.trim() ? config.tts_voice.trim() : null;
     const locale = (typeof config.locale === 'string' && config.locale) || LEGACY_VOICE_LOCALES[config.voice] || 'en-US';
-    return { locale, ttsVoice: pinned, ttsSpeed: ttsSpeedOf(config) };
+    // its voice in each language (backend: cli/language_switch.pairs) — a clip is spoken in the voice of the language its words are in
+    const voices = view && view.voices && typeof view.voices === 'object' ? view.voices : {};
+    return { locale, ttsVoice: pinned, ttsSpeed: ttsSpeedOf(config), voices };
   } catch {
-    return { locale: 'en-US', ttsVoice: null, ttsSpeed: 1 };
+    return { locale: 'en-US', ttsVoice: null, ttsSpeed: 1, voices: {} };
   }
 }
 

@@ -62,3 +62,21 @@ def test_a_broken_file_is_never_rewritten(tmp_path):
     f = d / ".las-agent.json"; f.write_text('{"name": "Bad", "locale": "es-ES",}')
     assert language_switch.switch("en", {"Bad": f}) == []
     assert f.read_text() == '{"name": "Bad", "locale": "es-ES",}'
+
+
+# ── pairs(): the voice in each language, for the voice window to speak a clip in the language of its words ──
+
+def test_pairs_gives_the_active_voice_the_kept_one_and_a_chosen_one_for_a_language_never_spoken(tmp_path):
+    f = _agent(tmp_path, "Dev", "en-US", "af_sky")
+    other = _agent(tmp_path, "Ops", "es-ES", "ef_dora+af_sky")   # the Spanish blend of af_sky is taken
+    p = language_switch.pairs("Dev", _read(f), {"Dev": f, "Ops": other})
+    assert p["en"] == {"locale": "en-US", "tts_voice": "af_sky"}
+    assert p["es"]["locale"].startswith("es") and voice_catalog.find(p["es"]["tts_voice"])
+    assert p["es"]["tts_voice"] != "ef_dora+af_sky", "unique among the agents of this machine, like a switch"
+    assert _read(f) == {"name": "Dev", "locale": "en-US", "tts_voice": "af_sky"}, "nothing is written"
+    # once a switch kept a pair, pairs() returns exactly that
+    language_switch.switch("es", {"Dev": f})
+    language_switch.switch("en", {"Dev": f})
+    cfg = _read(f)
+    assert language_switch.pairs("Dev", cfg, {"Dev": f}) == {"en": {"locale": "en-US", "tts_voice": "af_sky"},
+                                                             "es": cfg["languages"]["es"]}

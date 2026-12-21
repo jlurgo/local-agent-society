@@ -66,6 +66,51 @@ def pick_voice(current: str | None, target: str, used: set[str]) -> str | None:
     return (singles or free or [None])[0]
 
 
+def _taken(target: str, configs) -> set[str]:
+    """Voices already taken in `target`: those speaking it now, and those kept for it."""
+    used = set()
+    for cfg in configs:
+        if lang_of(cfg.get("locale")) == target and cfg.get("tts_voice"):
+            used.add(cfg["tts_voice"])
+        kept = ((cfg.get("languages") or {}).get(target) or {}).get("tts_voice")
+        if kept:
+            used.add(kept)
+    return used
+
+
+def pairs(name: str, cfg: dict, files: dict[str, Path]) -> dict[str, dict]:
+    """`name`'s voice in every language: {"es": {locale, tts_voice}, "en": {...}} — the active pair, the kept
+    ones, and for a language it never spoke the voice `switch` would choose (not written: chosen the same way
+    each time until a switch keeps it). The voice window reads this to speak each clip in the voice of the
+    language its words are in, whatever the agent's language of the moment."""
+    locale = voice_catalog.locale_of(cfg)
+    voice = cfg.get("tts_voice") or voice_catalog.voice_of(name, cfg)[0]
+    out = {k: {"locale": v.get("locale"), "tts_voice": v["tts_voice"]} for k, v in (cfg.get("languages") or {}).items()
+           if isinstance(v, dict) and voice_catalog.find(v.get("tts_voice") or "")}
+    out[lang_of(locale)] = {"locale": locale, "tts_voice": voice}
+    others = None
+    for target in LANGS:
+        if target in out:
+            continue
+        if others is None:
+            others = []
+            for other, f in files.items():
+                if other == name:
+                    continue
+                try:
+                    c = read_agent_config(f, strict=True)
+                except Exception:
+                    continue
+                if c:
+                    others.append(c)
+        new_voice = pick_voice(voice, target, _taken(target, others))
+        if not new_voice:
+            continue
+        found = voice_catalog.find(new_voice) or {}
+        out[target] = {"locale": found.get("lang") or ("es-ES" if target == "es" else "en-US"), "tts_voice": new_voice}
+    return out
+
+
 def switch(target: str, files: dict[str, Path]) -> list[dict]:
     """Put every agent in `files` ({name: .las-agent.json}) on `target` ("es" | "en").
 
@@ -81,14 +126,7 @@ def switch(target: str, files: dict[str, Path]) -> list[dict]:
             continue
         if not configs[name][1]:
             del configs[name]
-    # voices already taken in the target language: those speaking it now, and those kept for it
-    used = set()
-    for _, cfg in configs.values():
-        if lang_of(cfg.get("locale")) == target and cfg.get("tts_voice"):
-            used.add(cfg["tts_voice"])
-        kept = ((cfg.get("languages") or {}).get(target) or {}).get("tts_voice")
-        if kept:
-            used.add(kept)
+    used = _taken(target, (cfg for _, cfg in configs.values()))
     changed = []
     for name, (f, cfg) in configs.items():
         locale = voice_catalog.locale_of(cfg)

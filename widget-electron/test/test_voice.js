@@ -109,7 +109,7 @@ function loadVoice({ prefs = {}, info = {}, synth = null, ackPlaying = null } = 
     window, navigator, FakeAudio, URL, class { constructor(parts, opts) { this.parts = parts; this.opts = opts; } }, FakeAudioContext,
     fakeSetTimeout, () => {});
   const phases = (id) => acks.filter((a) => a[0] === id).map((a) => (a[2] ? `${a[1]}:${a[2]}` : a[1]));
-  return { on, acks, calls, audios, phases, longTimers };
+  return { on, acks, calls, audios, phases, longTimers, guess: window.lasGuessLang };
 }
 
 const env = (id, to = 'Arca', extra = {}) => ({ kind: 'speak', id, to, text: `hello from ${to}`, ts: 1, ...extra });
@@ -257,6 +257,44 @@ test('a speak envelope is claimed at once (started), then plays with the speaker
   v.audios[0].fire('ended');
   await settle();
   assert.deepEqual(v.phases('s1'), ['started', 'playing', 'done']);
+});
+
+test('the words pick the voice: a Spanish answer in the agent\'s Spanish voice, an English one in its English voice', async () => {
+  const voices = { en: { locale: 'en-US', tts_voice: 'af_sky' }, es: { locale: 'es-ES', tts_voice: 'ef_dora+af_sky' } };
+  const v = loadVoice({ info: { locale: 'en-US', ttsVoice: 'af_sky', ttsSpeed: 1, voices } });
+  v.on.speak(env('es1', 'Arca', { text: 'Reporting: el nombre ya no queda tapado por la barra, y los globos tienen su propio switch.' }));
+  await settle();
+  assert.equal(v.calls.synth[0][1], 'ef_dora+af_sky', 'Spanish words: the Spanish voice');
+  assert.equal(v.calls.synth[0][2], 'es', 'and Spanish phonemes');
+  v.audios[0].fire('ended'); await settle();
+  v.on.speak(env('en1', 'Arca', { text: 'Reporting: the name is never covered by the dock, and the bubbles have a switch of their own.' }));
+  await settle();
+  assert.equal(v.calls.synth[1][1], 'af_sky', 'English words: its own voice');
+  assert.equal(v.calls.synth[1][2], 'en-us');
+  v.audios[1].fire('ended'); await settle();
+  v.on.speak(env('x1', 'Arca', { text: 'OK 42' }));
+  await settle();
+  assert.equal(v.calls.synth[2][1], 'af_sky', 'nothing to go on: its own voice');
+  // an agent in Spanish answering in English: its English voice
+  const w = loadVoice({ info: { locale: 'es-ES', ttsVoice: 'ef_dora+af_sky', ttsSpeed: 1, voices } });
+  w.on.speak(env('en2', 'Arca', { text: 'The build is done and the tests are green.' }));
+  await settle();
+  assert.equal(w.calls.synth[0][1], 'af_sky');
+  // no voice kept for that language: its own, whatever the words
+  const u = loadVoice({ info: { locale: 'en-US', ttsVoice: 'af_sky', ttsSpeed: 1, voices: {} } });
+  u.on.speak(env('es2', 'Arca', { text: 'Ya está la rama y el PR abierto.' }));
+  await settle();
+  assert.equal(u.calls.synth[0][1], 'af_sky');
+});
+
+test('guessing the language of a line: accents and the commonest words; nothing to go on is null', () => {
+  const v = loadVoice();
+  const guess = v.guess;
+  assert.equal(guess('Ya está la rama y el PR abierto.'), 'es');
+  assert.equal(guess('Reporting: the name is never covered by the dock.'), 'en');
+  assert.equal(guess('Reporting: el nombre ya no queda tapado por la barra.'), 'es', 'one English word does not outweigh a Spanish line');
+  assert.equal(guess('OK 42'), null);
+  assert.equal(guess(''), null);
 });
 
 test('the agent\'s voice: the name hash over the hash pool, or the pinned tts_voice, with its speed', async () => {

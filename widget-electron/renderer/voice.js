@@ -100,6 +100,36 @@ function durationOf(audio) {
   });
 }
 
+// Spanish or English, from the words themselves: accents and the commonest words of each. Null when there is
+// nothing to go on (a name, a number, "OK").
+const ES_WORDS = new Set(('el la los las de del que y en un una es está están con para por no se su sus al lo como más pero le ya o '
+  + 'este esta esto sí porque muy sin sobre también hasta hay donde quien desde todo todos nos ni ese eso ante ellos mi tiene '
+  + 'fue era son ser hacer puede ahora cuando bien').split(' '));
+const EN_WORDS = new Set(('the and is are of to in that it with for on as was at by this be from or an have not but they which you we '
+  + 'their has will can all were there been if more when one so what about out up its into than them then some would could '
+  + 'now just here done').split(' '));
+function guessLang(text) {
+  const t = String(text || '').toLowerCase();
+  let es = (t.match(/[áéíóúñü¿¡]/g) || []).length * 3, en = 0;
+  for (const w of t.split(/[^a-záéíóúñü']+/)) {
+    if (ES_WORDS.has(w)) es += 1;
+    else if (EN_WORDS.has(w)) en += 1;
+  }
+  return es === en ? null : es > en ? 'es' : 'en';
+}
+window.lasGuessLang = guessLang;
+
+/** The voice a clip is spoken with: the agent's own, or the one it has in the language the words are in — an
+ *  answer in Spanish in a Spanish voice, one in English in an English voice (the pairs come from the backend:
+ *  cli/language_switch.pairs; `las lang` keeps them per agent). */
+function voiceFor(name, info, text) {
+  const own = { ttsVoice: info.ttsVoice, locale: info.locale || 'en-US' };
+  const said = guessLang(text);
+  if (!said || said === String(own.locale).split('-')[0].toLowerCase()) return own;
+  const pair = info.voices && info.voices[said];
+  return pair && pair.tts_voice ? { ttsVoice: pair.tts_voice, locale: pair.locale || own.locale, said } : own;
+}
+
 /** One clip, start to end. Resolves when it is over, played or not. */
 async function speak(env) {
   const name = env.to;
@@ -107,9 +137,11 @@ async function speak(env) {
   if (prefs.mute) return ack(env, 'skipped', 'muted');
   // Read every time: `las lang` changes every agent's language and voice at once.
   const info = await voice.agentInfo(name).catch(() => null) || {};
-  const pinned = info.ttsVoice ? voice.voices.find((v) => v && v.name === info.ttsVoice) : null;
-  if (info.ttsVoice && !pinned) log('warn', `${name}: tts_voice "${info.ttsVoice}" is not a Kokoro voice — using the one its name hashes into`);
-  const { voice: chosen } = pinned ? { voice: pinned } : voice.pickVoice(name, info.locale || 'en-US', voice.hashPool || voice.voices);
+  const want = voiceFor(name, info, env.text);
+  if (want.said) log('info', `${name}: the words are in ${want.said} — spoken with ${want.ttsVoice}`);
+  const pinned = want.ttsVoice ? voice.voices.find((v) => v && v.name === want.ttsVoice) : null;
+  if (want.ttsVoice && !pinned) log('warn', `${name}: tts_voice "${want.ttsVoice}" is not a Kokoro voice — using the one its name hashes into`);
+  const { voice: chosen } = pinned ? { voice: pinned } : voice.pickVoice(name, want.locale, voice.hashPool || voice.voices);
   if (!chosen) return ack(env, 'skipped', 'no-voice');
   const route = typeof env.route === 'string' && env.route ? env.route : 'mac';
   let result;

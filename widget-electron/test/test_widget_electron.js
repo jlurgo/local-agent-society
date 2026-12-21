@@ -915,16 +915,28 @@ test("main.js's agent:info takes locale and tts_voice from the agent's own .las-
   const make = (config, ok = true) => new Function('fetch', 'REGISTRY_URL',
     `${legacy}\nfunction ttsSpeedOf(config) ${speedOf}\nreturn async function fetchVoiceConfig(name) ${body};`)(
     async (url) => { assert.match(url, /\/agents\/Some%20One\/config$/); return { ok, json: async () => ({ config }) }; }, 'http://x');
-  assert.deepEqual(await make({ locale: 'es-MX', tts_voice: ' em_alex+am_onyx ' })('Some One'), { locale: 'es-MX', ttsVoice: 'em_alex+am_onyx', ttsSpeed: 1 });
+  assert.deepEqual(await make({ locale: 'es-MX', tts_voice: ' em_alex+am_onyx ' })('Some One'), { locale: 'es-MX', ttsVoice: 'em_alex+am_onyx', ttsSpeed: 1, voices: {} });
   // a file not yet normalized: the legacy macOS name still gives the language
-  assert.deepEqual(await make({ voice: 'Jorge' })('Some One'), { locale: 'es-ES', ttsVoice: null, ttsSpeed: 1 });
-  assert.deepEqual(await make({})('Some One'), { locale: 'en-US', ttsVoice: null, ttsSpeed: 1 });
-  assert.deepEqual(await make({}, false)('Some One'), { locale: 'en-US', ttsVoice: null, ttsSpeed: 1 });
+  assert.deepEqual(await make({ voice: 'Jorge' })('Some One'), { locale: 'es-ES', ttsVoice: null, ttsSpeed: 1, voices: {} });
+  assert.deepEqual(await make({})('Some One'), { locale: 'en-US', ttsVoice: null, ttsSpeed: 1, voices: {} });
+  assert.deepEqual(await make({}, false)('Some One'), { locale: 'en-US', ttsVoice: null, ttsSpeed: 1, voices: {} });
   // tts_speed: the agent's rate, within Kokoro's 0.5–2; anything else is normal speed
   assert.equal((await make({ tts_speed: 0.8 })('Some One')).ttsSpeed, 0.8);
   for (const bad of [0.2, 3, 'slow', null]) assert.equal((await make({ tts_speed: bad })('Some One')).ttsSpeed, 1);
   assert.match(src, /ipcMain\.handle\('agent:info', async \(_event, name\) => fetchVoiceConfig\(name\)\);/);
   assert.doesNotMatch(src, /\/voices\/\$\{encodeURIComponent\(voice\)\}/, 'no macOS voice-name lookup left');
+});
+
+test("main.js's agent:info passes on the agent's voice in each language (the backend's `voices`), for the clip's own language", async () => {
+  const src = readSrc('main.js');
+  const legacy = src.slice(src.indexOf('const LEGACY_VOICE_LOCALES'), src.indexOf('});', src.indexOf('const LEGACY_VOICE_LOCALES')) + 3);
+  const body = extractFunctionBody(src, 'async function fetchVoiceConfig(name) {');
+  const speedOf = extractFunctionBody(src, 'function ttsSpeedOf(config) {');
+  const make = (view) => new Function('fetch', 'REGISTRY_URL',
+    `${legacy}\nfunction ttsSpeedOf(config) ${speedOf}\nreturn async function fetchVoiceConfig(name) ${body};`)(async () => ({ ok: true, json: async () => view }), 'http://x');
+  const voices = { en: { locale: 'en-US', tts_voice: 'af_sky' }, es: { locale: 'es-ES', tts_voice: 'ef_dora+af_sky' } };
+  assert.deepEqual((await make({ config: { locale: 'en-US', tts_voice: 'af_sky' }, voices })('A')).voices, voices);
+  assert.deepEqual((await make({ config: {}, voices: 'nope' })('A')).voices, {}, 'anything but an object is nothing');
 });
 
 // ── children: which connected session hears the mic (docs/adr/0005) ────────
@@ -1086,7 +1098,7 @@ test('pin-only Spanish female blends are pinnable but never in the hash pool', (
   // The hash pool is exactly the voices that were there before — no agent's hashed voice moves.
   assert.equal(KOKORO_HASH_POOL.length, KOKORO_VOICES.filter((v) => !v.pinOnly).length);
   assert.equal(KOKORO_HASH_POOL.length, 37, "the hashed pool keeps its 37 original voices");
-  assert.match(readSrc('renderer', 'voice.js'), /voice\.pickVoice\(name, info\.locale \|\| 'en-US', voice\.hashPool \|\| voice\.voices\)/, 'a name hashes into the pool, never into a pin-only voice');
+  assert.match(readSrc('renderer', 'voice.js'), /voice\.pickVoice\(name, want\.locale, voice\.hashPool \|\| voice\.voices\)/, 'a name hashes into the pool, never into a pin-only voice');
   assert.match(readSrc('voice-preload.js'), /hashPool: KOKORO_HASH_POOL/);
 });
 
