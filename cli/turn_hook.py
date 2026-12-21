@@ -133,6 +133,12 @@ def page_touched_since(folder: Path | None, since_ms: int) -> bool:
         return False
 
 
+def system_turn(text: str) -> bool:
+    """A turn started by LAS itself (a language switch, a speech-queue merge, any origin="system" event): the human
+    said nothing, so the page has nothing new to say — never a reason to ask for it."""
+    return 'origin="system"' in text or text.lstrip().startswith("[speech queue]")
+
+
 def page_is_live(cfg: dict, folder: Path | None) -> bool:
     """`live_page` for this agent (its own, else the machine's switch) — and it has a page to keep."""
     from cli import society
@@ -327,7 +333,7 @@ def claude_stop(payload: dict, fetch=None, speak_post=None) -> dict | None:
     if is_housekeeping(text) or re.search(r"<command-name>|<local-command", text):
         return None
     folder = agent_folder(cwd, session=True)
-    if not nudged and page_is_live(cfg, folder) and not page_touched_since(folder, ts):
+    if not nudged and not system_turn(text) and page_is_live(cfg, folder) and not page_touched_since(folder, ts):
         return {"decision": "block", "reason": live_nudge_text(name, cfg)}
     if spoke_since(name, ts, fetch) is not False:
         return None
@@ -396,7 +402,7 @@ def codex_notify(payload: dict, fetch=None, send=None, now=time.time, post=None,
     if asked.strip() and "[LAS message from" not in asked:
         note_terminal_input(name, post)  # typed in the TUI: voice back on the Mac
     folder = agent_folder(payload.get("cwd") or os.getcwd())
-    if page_is_live(cfg, folder) and not page_touched_since(folder, since):
+    if not system_turn(asked) and page_is_live(cfg, folder) and not page_touched_since(folder, since):
         # the page first; that turn speaks the report itself (its text says so) and is never nudged again
         return _send_nudge({"message": live_nudge_text(name, cfg, codex=True), "to": name, "session": "codex", "source": "system", "from_agent": "LAS"}, send)
     if spoke_since(name, since, fetch) is not False:

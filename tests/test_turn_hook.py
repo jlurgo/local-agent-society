@@ -297,3 +297,16 @@ def test_a_codex_turn_with_a_live_page_is_asked_for_the_page_and_speaks_its_own_
     nudge_turn = {**turn, "input-messages": [sent[0]["message"]]}
     assert not th.codex_notify(nudge_turn, fetch=chat(), send=sent.append, now=lambda: 1010.0, post=lambda _u: None)
     assert len(sent) == 1
+
+
+def test_a_turn_las_itself_started_never_asks_for_the_page(tmp_path):
+    d = agent_dir(tmp_path, live_page=True)
+    stale_page(d)
+    spoken = []
+    for prompt in ('<channel source="las" kind="message" sender="LAS" origin="system" msg_id="1" ts="1" agent="Alpha">LAS ahora está en castellano.</channel>',
+                   "[speech queue] 2 of your voice messages piled up unplayed"):
+        p = {"cwd": str(d), "transcript_path": str(transcript(tmp_path, prompt)), "last_assistant_message": "Entendido."}
+        assert th.claude_stop(p, fetch=chat("message"), speak_post=spoken.append) is None, prompt[:20]
+    human = '<channel source="las" kind="message" sender="LasDev" origin="human" msg_id="2" ts="2" agent="Alpha">dale</channel>'
+    p = {"cwd": str(d), "transcript_path": str(transcript(tmp_path, human)), "last_assistant_message": "Listo."}
+    assert th.claude_stop(p, fetch=chat("message"))["reason"].startswith(th.LIVE_MARK), "the human's words still do"
