@@ -1,6 +1,6 @@
   // ── shared by every page that is also a widget (cli/surface.js, put here when the page is rendered) ──
   // The door (a desktop left behind, seen as a Mission Control thumbnail): the halftone that much closer.
-  const LAS_DOOR_ZOOM = 3.4;
+  const LAS_DOOR_ZOOM = 9;
   const lasMake = (tag, props = {}) => Object.assign(document.createElement(tag), props);
   // One page for every size of window: its name goes in html[data-size] and surface.css does the rest.
   const lasSize = (w, h) => w <= 140 && h <= 140 ? 'icon' : h < 130 ? 'title' : h < 280 ? 'notice' : h < 480 && w <= 600 ? 'glance' : 'page';

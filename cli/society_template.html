@@ -880,7 +880,7 @@ html[data-size=icon] .talking { display: none; }
       if (bottom <= top) return;
       const door = 'door' in root.dataset, z = door ? LAS_DOOR_ZOOM : 1;   // the door: zoomed in, seen from afar
       const step = Math.max(12, CW / 90) * z, m = Math.max(CW, CH) * z, narrow = CW < 900, name = head.offsetTop + head.offsetHeight + step;
-      g.fillStyle = MINT; g.globalAlpha = door ? .95 : narrow ? .2 : .95; g.beginPath();
+      g.fillStyle = MINT; g.globalAlpha = door ? .09 : narrow ? .2 : .95; g.beginPath();
       const row = step * .866, r0 = Math.max(0, Math.floor((top - box.top) / row) - 1);
       for (let r = r0, py = r0 * row; py + box.top < bottom + step; py += row, r++) {
         const y = py + box.top;
@@ -889,7 +889,7 @@ html[data-size=icon] .talking { display: none; }
           // the cover keeps its quiet zone for LAS and its text; below it the field opens to the right ~58% of the
           // sheet (behind the cards), easing over 400px so it never starts at a hard edge
           const k = Math.min(1, Math.max(0, (py - CH) / 400)), q = quiet + (CW * .42 - quiet) * k;
-          const edge = door ? Math.min(1, Math.max(0, (py - name) / 160)) : narrow ? 1 : Math.min(1, Math.max(0, (x - q) / (CW * .2)));
+          const edge = door ? 1 : narrow ? 1 : Math.min(1, Math.max(0, (x - q) / (CW * .2)));
           const rad = step * .6 * edge * Math.max(0, (a / 3 + .85) / 1.85);
           if (rad > .5) { g.moveTo(x + rad, y); g.arc(x, y, rad, 0, 7); }
         }

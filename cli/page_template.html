@@ -311,15 +311,15 @@ html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-sel
   const size = () => { const d = Math.min(devicePixelRatio, 2); W = cover.clientWidth; H = cover.clientHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); };
   const draw = t => {
     // The door is only ever seen from afar, a thumbnail in Mission Control: there the print is zoomed in (LAS_DOOR_ZOOM),
-    // a few big soft blots instead of a dust of dots.
+    // a few huge, soft blots in a shade barely off the color (never dark dots): the color with a slow tide in it.
     const door = 'door' in root.dataset, z = door ? LAS_DOOR_ZOOM : 1;
     const step = Math.max(12, W / 95) * z, m = Math.max(W, H) * z, top = head.offsetTop + head.offsetHeight + step, quiet = Math.min(660, W), note = door && $('.cover > .door'), bottom = (note && note.offsetHeight ? note.offsetTop + note.offsetHeight : head.offsetTop + head.offsetHeight) + step;
-    g.clearRect(0, 0, W, H); g.fillStyle = getComputedStyle(root).getPropertyValue('--on-agent'); g.globalAlpha = door ? .9 : W < 900 ? .12 : .9; g.beginPath();
+    g.clearRect(0, 0, W, H); g.fillStyle = getComputedStyle(root).getPropertyValue('--on-agent'); g.globalAlpha = door ? .1 : W < 900 ? .12 : .9; g.beginPath();
     for (let r = 0, y = 0; y < H + step; y += step * .866, r++) for (let x = r % 2 * step / 2; x < W + step; x += step) {
       let a = 0; for (const s of src) a += Math.sin(Math.hypot(x - s.x * W, y - s.y * H) / m * s.k * 2 - t * s.v);
-      // the door: a clean band behind the centered name (and .door), dots above and below it
+      // the door: the faint tint runs under the name too, edge to edge (it is too light to cost any contrast)
       const band = door ? Math.max(head.offsetTop - step - y, y - bottom) : y - top;
-      const edge = Math.min(1, Math.max(0, band / 160)) * (door || W < 900 ? 1 : Math.min(1, Math.max(0, (x - quiet) / (W * .3))));
+      const edge = door ? 1 : Math.min(1, Math.max(0, band / 160)) * (W < 900 ? 1 : Math.min(1, Math.max(0, (x - quiet) / (W * .3))));
       const rad = step * .56 * edge * Math.max(0, (a / 3 + .75) / 1.75);
       if (rad > .5) { g.moveTo(x + rad, y); g.arc(x, y, rad, 0, 7); }
     }
