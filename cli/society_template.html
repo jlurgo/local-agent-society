@@ -904,6 +904,8 @@ html[data-size=icon] .talking { display: none; }
       head.style.fontSize = ''; if (!device) lasFitSmall(head, cover, !!shell);
       size(); draw(last / 1400); };
     layout(); document.fonts.ready.then(layout); addEventListener('resize', layout);
+    // a tab opened behind another can be laid out at a provisional tiny size and never told it grew: check again when shown
+    addEventListener('pageshow', layout); document.addEventListener('visibilitychange', () => { if (!document.hidden) layout(); });
     if (shell) lasSurface({ es, shell, cover, layout, dock: oneMic, carry: '.mast, .hero, .band > h2, .las-panel > header', muteLabel: es ? 'Silenciar a todos los agentes' : 'Mute every agent' });
     new ResizeObserver(() => layout()).observe(cover);   // the cover's text arrives with the state
     // still: drawn once, and again on every scroll (it is the page's print, it must move with it)

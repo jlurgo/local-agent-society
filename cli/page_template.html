@@ -330,6 +330,8 @@ html[data-shell] :is(.cover, .card > header) { cursor: default; -webkit-user-sel
   if (archive) cv.remove(), fit();
   else {
     layout(); document.fonts.ready.then(layout); addEventListener('resize', layout);
+    // a tab opened behind another can be laid out at a provisional tiny size and never told it grew: check again when shown
+    addEventListener('pageshow', layout); document.addEventListener('visibilitychange', () => { if (!document.hidden) layout(); });
     new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(cover);
     if (!still) requestAnimationFrame(loop);
   }
