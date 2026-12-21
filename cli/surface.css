@@ -119,3 +119,9 @@ html:not([data-shell]):is([data-size=title], [data-size=notice], [data-size=glan
 .dial i { position: absolute; left: calc(8.33% + var(--at, 0) * 83.33%); bottom: 5px; width: 4px; height: 8px; margin-left: -2px; background: currentColor; }
 .dial::before { content: ""; position: absolute; left: 8.33%; right: 8.33%; bottom: 8px; height: 2px; background: currentColor; opacity: .5; }
 html:is([data-size=icon], [data-size=title]) .dial { display: none; }
+
+/* as a window, at every size, the dock is the same plain box as at the small ones: one slab, no outline and no lines
+   between its buttons (a tab in the browser keeps the printed figure) */
+html[data-shell] .dock:has(> .bar:not([hidden])) { border: 0; outline: 0; box-shadow: none; }
+html[data-shell] .dock:has(> .bar:not([hidden])) .set, html[data-shell] .dock:has(> .bar:not([hidden])) .set button + button,
+html[data-shell] .dock:has(> .bar:not([hidden])) .keys { border: 0; }
