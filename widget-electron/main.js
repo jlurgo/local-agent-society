@@ -2225,7 +2225,9 @@ function createVoiceWindow() {
   win.webContents.on('console-message', (_event, _level, message) => console.log('[voice]', message));
   // A crash must not leave every agent silent (nor the mic held): back in a moment.
   win.webContents.on('render-process-gone', (_e, d) => {
-    log.error('voice', `voice window gone (${d && d.reason}) — reopening`);
+    // `las stop` / an update end the app by killing its processes, renderers first: that is not a crash.
+    if (appQuitting) return;
+    (d && d.reason === 'killed' ? log.warn : log.error)('voice', `voice window gone (${d && d.reason}) — reopening`);
     setTimeout(() => { if (voiceWin === win) { voiceWin = null; createVoiceWindow(); } }, 1000);
   });
   win.on('closed', () => { if (voiceWin === win) voiceWin = null; });
@@ -2659,6 +2661,8 @@ app.on('window-all-closed', () => {
   // tray (agents can be reopened from the tray menu or via the protocol).
 });
 
+let appQuitting = false;
 app.on('before-quit', async () => {
+  appQuitting = true;
   if (voiceClient) await voiceClient.close().catch(() => {});
 });
